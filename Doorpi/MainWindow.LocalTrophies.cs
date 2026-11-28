@@ -168,7 +168,7 @@ public partial class MainWindow
 
         var timeout = _localTrophyTimeout!;
         timeout.Stop();
-        timeout.Interval = TimeSpan.FromSeconds(stack.Children.Count == 1 ? 5 : 6.5);
+        timeout.Interval = TimeSpan.FromSeconds(8);
         timeout.Start();
 
         if (!created) return;

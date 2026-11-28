@@ -1,48 +1,48 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1795824405193,
-  "publishedAt": "2026-11-28T00:08:07.1112015Z",
-  "expiresAt": "2026-12-12T00:08:07.1112015Z",
+  "manifestVersion": 1795894919417,
+  "publishedAt": "2026-11-28T19:44:46.2566100Z",
+  "expiresAt": "2026-12-12T19:44:46.2566100Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.7.43",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.43/doorpi-0.7.43.doorpiupdate.zip",
-    "sha256": "c9575ab9469ec46771eaf43f1cf2f5cf6999a123c0ea00f19831ae0a49dc0aa8",
-    "sizeBytes": 138519939,
+    "version": "0.7.44",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.44/doorpi-0.7.44.doorpiupdate.zip",
+    "sha256": "f6697ad478e9f85f48b90a2dd60c0f3857ad39c1f9181697e493d9dca9292d9a",
+    "sizeBytes": 138705876,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.43/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "1b0539556252d29c840e4701bbf90930b2f8bab3869707a7cf4ff2441bd94704",
-    "sizeBytes": 73560421,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.44/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "bf6a43ae6cbef47a80458c33422e226ad647f3d589203b722221bbb425c0568a",
+    "sizeBytes": 73560423,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.7.43",
-      "title": "Doorpi 0.7.43",
+      "version": "0.7.44",
+      "title": "Doorpi 0.7.44",
       "items": [
-        "Agora você pode desbloquear troféus em qualquer jogo Steam, mesmo que ele não esteja na sua conta.",
-        "Corrigido o cadastro da chave da SteamGridDB."
+        "Atualizados os efeitos sonoros e o visual das notificações de troféus.",
+        "Adicionada a visualização do progresso de troféus na Home."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.7.43",
+          "title": "Doorpi 0.7.44",
           "items": [
-            "Agora você pode desbloquear troféus em qualquer jogo Steam, mesmo que ele não esteja na sua conta.",
-            "Corrigido o cadastro da chave da SteamGridDB."
+            "Atualizados os efeitos sonoros e o visual das notificações de troféus.",
+            "Adicionada a visualização do progresso de troféus na Home."
           ]
         },
         "en": {
-          "title": "Doorpi 0.7.43",
+          "title": "Doorpi 0.7.44",
           "items": [
-            "Unlock trophies for any Steam game, even if it isn't on your Steam account.",
-            "Fixed issues when setting up a SteamGridDB API key."
+            "Updated trophy notification sound effects and visuals.",
+            "Added trophy progress visibility to the Home screen."
           ]
         }
       }
@@ -51,6 +51,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "ChKYUML72sjmh0ycf2Kkju+2E+jrMVINzCcLKBRzOVIuR1HPcRR1E5L6zH3l0q+oaXTAZeEfOP/REwkj5TZZ/sI0n87TdW8PyfWmIyKiVc7gloYAkoPJuPlXoLMH5gR0pO0N9x57vy85dh/haoKBOp1JOG8wCJWL8iCYYWWXb73SpWu1/AxDtovHAwdRIXPamax2TwYbDE1C9s6NI9Ngqs3MXUDpacTz/SDUcFUJySheSTBzO8Jmc3IIMNp6u+1nWQvhvoDEkSe4yiNWeS3tznMyJxR8Qljp5m2cWkYwvBGmsiV2gkYlfiTM9FdMQJiGeohRlldjBG754Zg4X/Nw5WsqKg+OaacyKChxHrSm0d7zhR9+252mZ80r/xgExg1We55TXh3Vqu6BjWZTIrU6NvlOepk7TUIj44Gtfa4HmkEgJz0czTZead+BsXVJtCOzyeN2UFPLRQeEuj0mkEpbSz1Nl0bAY5TXZGPUhuVbxxiSrBB65nkANJCu0uvfLaMY"
+    "value": "U7PcoYJY4w/qhMa1zrFqoE3BGb8sMWRmGEHApjuWkTaYIzC4DJCmoM0Ih1TyIfnxVx0bW5NNkaaNtAsknzKQCKm8uZyeOHBhISHZnvHikItfLApUTwRfTZ2CASfc9wqYHtpahH9yDYh8fe6TEGxQrzH/8uiakdifw++L0AHR8F+D/7BpovGM/ukCMageWhaLGJNOOnmoxVQV80OkrBuRiSDsv3t3kwWcPzIMmXuVIGkVjMcrN/msn46nOBm5tPonbZwmP99AfQUNKtuZDKGBIKmw2shddvX7Y9AvTNIVav6xCIcedexvNNrIMy/GZehzGIVruYlvAJc6TEvoH0MHofT3amNnn7JrehSfqsATYFrUjIZDCrkJYWArgZKY5Tu824hFw9zLSCu4D6OzMsk5nBqfTkrbJxScpHd0jBDldj+aJMACXj4fWyjUPrdW2DzNZN7f4EkGmp/IkDwaxR4xqwBhsJq13QzR3ns6nnDhcg/JoEfiDbPYJSv+HEhovNAZ"
   }
 }
