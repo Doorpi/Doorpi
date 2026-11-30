@@ -460,3 +460,5 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+Doorpi/Steam/PhantomBladeCatalog.json
+showcase/auditoria-showcase.md
