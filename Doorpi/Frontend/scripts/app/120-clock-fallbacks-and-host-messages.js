@@ -473,6 +473,14 @@
                     });
                 }
             }
+            else if (data.type === 'gameAdditionProgress') {
+                let label = document.querySelector('#gameGrid .library-loading-copy');
+                if (!label) {
+                    window.showLoadingCards?.(1, 'games', true);
+                    label = document.querySelector('#gameGrid .library-loading-copy');
+                }
+                if (label) label.textContent = t(data.stage, data.name);
+            }
             else if (data.type === 'clearLoadingCards') {
                 clearLoadingCards(data.tab || 'games');
                 if (!data.tab) clearLoadingCards('media');

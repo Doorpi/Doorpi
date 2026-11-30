@@ -244,6 +244,7 @@ namespace Doorpi
                 type = "doorpiFileBrowserOpen",
                 sessionId,
                 title,
+                source,
                 mode = selectFolder ? "folder" : "file",
                 filterLabel,
                 startPath,
@@ -648,7 +649,7 @@ namespace Doorpi
             ReadDoorpiFileBrowserDirectory(DoorpiFileBrowserSession session, string requestedPath)
         {
             if (string.IsNullOrWhiteSpace(requestedPath))
-                return ("", null, ReadDoorpiFileBrowserRoots());
+                return ("", null, ReadDoorpiFileBrowserRoots(session.Source));
 
             string fullPath = Path.GetFullPath(requestedPath);
             if (!Directory.Exists(fullPath))
@@ -724,7 +725,7 @@ namespace Doorpi
             return (directory.FullName, parentPath, entries);
         }
 
-        private static List<DoorpiFileBrowserEntry> ReadDoorpiFileBrowserRoots()
+        private static List<DoorpiFileBrowserEntry> ReadDoorpiFileBrowserRoots(string source)
         {
             var entries = new List<DoorpiFileBrowserEntry>();
 
@@ -739,6 +740,7 @@ namespace Doorpi
 
             AddLocation("Área de Trabalho", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
             AddLocation("Documentos", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            if (source == "profileSaves") AddLocation("AppData", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "AppData"));
             AddLocation("Downloads", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
             AddLocation("Imagens", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
             AddLocation("Arquivos de Programas", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
@@ -1680,7 +1682,7 @@ namespace Doorpi
             if (mediaApp)
                 await Task.Run(async () => await AddMultipleMediaAppsAsync(new List<InstalledApp> { item }));
             else
-                await Task.Run(async () => await AddMultipleGamesAsync(new List<InstalledApp> { item }));
+                await AddMultipleGamesAsync(new List<InstalledApp> { item });
         }
 
         private static string FriendlyDoorpiFileBrowserOperationError(Exception ex) => ex switch

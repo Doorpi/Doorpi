@@ -186,6 +186,7 @@
             window.DoorpiQuickPanel.close();
         state.sessionId = String(data.sessionId || '');
         state.mode = data.mode === 'folder' ? 'folder' : (data.mode === 'explorer' ? 'explorer' : 'file');
+        state.profileSaves = data.source === 'profileSaves';
         state.path = '';
         state.parentPath = null;
         state.selectedPath = '';
@@ -205,9 +206,12 @@
         window._doorpiNativeDialogSuppressUntil = 0;
         window._doorpiPointerSuppressUntil = 0;
 
-        element('dfbTitle').textContent = data.title || (state.mode === 'folder' ? 'Selecionar pasta' : 'Selecionar arquivo');
-        element('dfbFilter').textContent = state.mode === 'folder' ? 'Pastas' : (data.filterLabel || 'Arquivos');
-        element('dfbCancel').textContent = state.mode === 'explorer' ? 'Fechar' : 'Cancelar';
+        element('dfbTitle').textContent = state.profileSaves ? t('profileSavesPickerTitle')
+            : data.title || (state.mode === 'folder' ? 'Selecionar pasta' : 'Selecionar arquivo');
+        element('dfbFilter').textContent = state.profileSaves ? data.title
+            : state.mode === 'folder' ? 'Pastas' : (data.filterLabel || 'Arquivos');
+        element('dfbCancel').textContent = state.profileSaves ? t('profileSavesCancel')
+            : state.mode === 'explorer' ? 'Fechar' : 'Cancelar';
         updateConfirmState();
         window.refreshDoorpiGamepadHints?.();
         overlay.classList.add('visible');
@@ -916,9 +920,12 @@
             element('dfbStartHint').textContent = 'Confirmar';
         } else {
             confirm.hidden = false;
-            confirm.textContent = state.mode === 'folder' ? 'Adicionar esta pasta' : 'Selecionar arquivo';
-            element('dfbStartHint').textContent = state.mode === 'folder' ? 'Adicionar esta pasta' : 'Confirmar arquivo';
+            confirm.textContent = state.profileSaves ? t('profileSavesPickerUse')
+                : state.mode === 'folder' ? 'Adicionar esta pasta' : 'Selecionar arquivo';
+            element('dfbStartHint').textContent = state.profileSaves ? t('profileSavesPickerUse')
+                : state.mode === 'folder' ? 'Adicionar esta pasta' : 'Confirmar arquivo';
             confirm.disabled = state.loading || state.operationBusy || (state.mode === 'file' && !state.selectedPath);
+            if (state.profileSaves && !state.path) confirm.disabled = true;
         }
         element('dfbPath').classList.toggle('selected-file', !!state.selectedPath);
     }

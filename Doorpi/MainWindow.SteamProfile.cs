@@ -95,6 +95,14 @@ public partial class MainWindow
                     ? _sessionTrophyIds.Where(item => knownApps.Contains(item.Value.App))
                         .ToDictionary(item => item.Key, item => item.Value.App)
                     : new Dictionary<string, int>();
+                var names=ProfileGameNames(directory,LoadGameHistoryForOwner(owner));
+                foreach (var game in LoadGames())
+                {
+                    int historyId=HistoryAppId(game,game.Name,names);
+                    if (!knownApps.Contains(historyId)) continue;
+                    foreach(var alias in new[]{game.Id,game.Path,game.LaunchUrl})
+                        if (!string.IsNullOrEmpty(alias)) libraryAliases.TryAdd(alias,historyId);
+                }
                 if (owner == currentUserId && generation == _themeProfileGeneration)
                     PostProfileSyncMessage(new { type = "homeTrophyProgress", profileId = owner, requestId, progress, libraryAliases });
                 return true;

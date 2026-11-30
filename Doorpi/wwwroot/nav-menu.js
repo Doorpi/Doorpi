@@ -448,6 +448,7 @@ window.isNavMenuOpen = false;
             card.className = `nav-vertical-card nav-skeleton${isAdminLocked ? ' admin-locked' : ''}`;
             card.tabIndex = -1;
             card.dataset.idx     = String(idx);
+            card.dataset.channel = this.catId;
             card.dataset.gameId  = item.LaunchUrl || item.Path || item.Url || '';
             card.dataset.path = item.Path || '';
             card.dataset.launchUrl = item.LaunchUrl || '';

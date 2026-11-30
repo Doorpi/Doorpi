@@ -1851,6 +1851,7 @@
     let _sessionConflictClosePayload = null;
     let _sessionConflictReturnFocusEl = null;
 
+
     function _ensureSessionConflictOverlay() {
         if (_sessionConflictOverlay) return _sessionConflictOverlay;
 
@@ -4750,6 +4751,14 @@
                         }
                     });
                 }
+            }
+            else if (data.type === 'gameAdditionProgress') {
+                let label = document.querySelector('#gameGrid .library-loading-copy');
+                if (!label) {
+                    window.showLoadingCards?.(1, 'games', true);
+                    label = document.querySelector('#gameGrid .library-loading-copy');
+                }
+                if (label) label.textContent = t(data.stage, data.name);
             }
             else if (data.type === 'clearLoadingCards') {
                 clearLoadingCards(data.tab || 'games');
@@ -12241,6 +12250,7 @@ function renderFolderList(folders) {
                 <span class="ctx-icon">=</span> <span data-i18n="accountSharingLabel">${t('accountSharingLabel')}</span>
             </button>
             <div class="ctx-separator"></div>
+            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">${t('profileSavesTitle')}</button>
             <button class="ctx-item" id="ctxEdit" role="menuitem">
                 <span class="ctx-icon">✎</span> <span data-i18n="ctxEditName">${t('ctxEditName')}</span>
             </button>
@@ -12648,6 +12658,8 @@ function renderFolderList(folders) {
             _ctxMenu.style.top = Math.max(10, Math.min(_ctxMenu.offsetTop, innerHeight - _ctxMenu.offsetHeight - 10)) + 'px';
             secondary[0]?.focus();
         };
+        document.getElementById('ctxProfileSaves').style.display =
+            card.dataset.gameId && !isStoreCard && !isScreenshot && !isHistoryCard && !card.dataset.appId ? 'flex' : 'none';
         _syncCtxMenuSeparators();
         _ctxMenu.style.display = 'flex';
         requestAnimationFrame(() => {
@@ -12873,6 +12885,166 @@ function renderFolderList(folders) {
         });
     });
 
+
+    let profileSaveReturnCard;
+
+    document.getElementById('ctxProfileSaves').onclick = () => {
+        const card = _ctxCard;
+        _closeCtxMenu({ restoreFocus: false });
+        openProfileSavePanel(card);
+    };
+
+    function openProfileSavePanel(card) {
+        const id = card?.dataset.id || card?.dataset.gameId || card?.dataset.launchUrl || card?.dataset.path;
+        if (!id) return;
+        profileSaveReturnCard = card;
+        postToHost({ action: 'profileSavePanel', id });
+    }
+
+    window.renderProfileSavePanel = function (data) {
+        const previous = document.getElementById('profileSaveDialog');
+        if (previous?.open) previous.close();
+        previous?.remove();
+
+        const dialog = document.createElement('dialog');
+        dialog.id = 'profileSaveDialog';
+        dialog.className = 'profile-save-dialog';
+        dialog.setAttribute('aria-labelledby', 'profileSaveHeading');
+        dialog.setAttribute('aria-describedby', 'profileSaveDescription');
+        dialog.innerHTML = `
+            <header class="profile-save-heading">
+                <span data-save-kicker></span>
+                <h2 id="profileSaveHeading"></h2>
+                <p id="profileSaveDescription"></p>
+            </header>
+            <div class="profile-save-details"></div>
+            <div class="profile-save-actions"></div>
+            <footer class="profile-save-hints">
+                <span class="gp-hint-item"><span class="gp-face-btn gp-a" aria-hidden="true">A</span><span data-save-confirm></span></span>
+                <span class="gp-hint-item"><span class="gp-face-btn gp-b" aria-hidden="true">B</span><span data-save-back></span></span>
+            </footer>`;
+        const find = selector => dialog.querySelector(selector);
+        const details = find('.profile-save-details');
+        const list = find('.profile-save-actions');
+        const close = value => dialog.close(value ?? '');
+        const send = (action, extra = {}) => postToHost({ action, id: data.id, profile: data.profile, ...extra });
+        const addAction = (key, click, { note, danger = false, stamp } = {}) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'profile-save-action';
+            if (danger) button.classList.add('is-danger');
+            const copy = document.createElement('span');
+            const title = document.createElement('strong');
+            title.textContent = stamp ? t(key) + " (" + stamp + ")" : t(key);
+            copy.append(title);
+            if (note) {
+                const caption = document.createElement('small');
+                caption.textContent = t(note);
+                copy.append(caption);
+            }
+            button.append(copy);
+            button.addEventListener('click', click);
+            list.append(button);
+        };
+
+        const addDetail = (labelKey, value) => {
+            if (!value) return;
+            const block = document.createElement('div');
+            block.className = 'profile-save-detail';
+            const label = document.createElement('span');
+            const text = document.createElement('p');
+            label.textContent = t(labelKey);
+            text.textContent = value;
+            block.append(label, text);
+            details.append(block);
+        };
+
+        find('[data-save-kicker]').textContent = data.name || t('profileSavesTitle');
+        find('#profileSaveHeading').textContent = t(data.titleKey || 'profileSavesTitle');
+        find('#profileSaveDescription').textContent = t(data.bodyKey || (data.intro ? 'profileSavesIntro'
+            : data.folder ? (data.owner ? 'profileSavesActive' : 'profileSavesManaged') : 'profileSavesInactive'));
+        find('[data-save-confirm]').textContent = t('hintConfirm');
+        find('[data-save-back]').textContent = t('hintBack');
+        addDetail('profileSavesFolderLabel', data.folder);
+        addDetail('profileSavesTechnicalDetails', data.detail);
+
+        let handingOff = false;
+        if (data.ticket) {
+            data.choices.forEach((choice, index) => addAction(choice.key, () => close(String(index)), choice));
+        } else if (data.intro) {
+            addDetail('profileSavesCloudLabel', t('profileSavesCloudNote'));
+            addAction('profileSavesContinue', () => send('profileSaveIntroDone'));
+            addAction('navBack', () => close());
+        } else {
+            if (!data.folder) {
+                addAction('profileSavesChoose', () => {
+                    handingOff = true;
+                    close();
+                    send('configureGameSaves');
+                }, { note: 'profileSavesChooseNote' });
+                addAction('profileSavesSearch', () => send('profileSaveSearch'));
+            } else {
+                addAction("saveReset", () => { handingOff = true; close(); send("resetGameSaves"); }, { danger:true });
+                if (data.owner)
+                addAction('profileSavesDisable', () => {
+                    handingOff = true;
+                    close();
+                    send('configureGameSaves');
+                }, { danger: true });
+            }
+            addAction('navBack', () => close());
+        }
+
+        dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+        dialog.addEventListener('close', () => {
+            if (data.ticket) send('profileSaveAnswer', { ticket: data.ticket, answer: dialog.returnValue });
+            dialog.remove();
+            if (!handingOff && !data.ticket && !document.getElementById('profileSaveDialog'))
+                profileSaveReturnCard?.focus();
+        });
+        dialog.addEventListener('keydown', event => {
+            if (event.key === 'Backspace') {
+                event.preventDefault();
+                event.stopPropagation();
+                close();
+                return;
+            }
+            if (/^Arrow(Up|Down|Left|Right)$/.test(event.key)) {
+                event.preventDefault();
+                event.stopPropagation();
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+                    dialog.moveSaveFocus(event.key === 'ArrowUp' ? -1 : 1);
+            }
+        });
+        dialog.moveSaveFocus = delta => {
+            const items = [...list.querySelectorAll('button')];
+            const index = items.indexOf(document.activeElement);
+            items[Math.max(0, Math.min(items.length - 1, index + delta))]?.focus();
+        };
+        document.body.append(dialog);
+        dialog.showModal();
+        list.querySelector('button')?.focus();
+    };
+
+    window.showProfileSaveStatus = function (key, detail) {
+        let panel = document.getElementById('profileSaveStatus');
+        if (!key) { panel?.remove(); return; }
+        const text = detail ? t(key, detail) : t(key);
+        if (document.getElementById('gameLaunchOverlay')?.classList.contains('doorpi-game-closing')) {
+            panel?.remove();
+            const status = document.getElementById('overlayStatusText');
+            if (status) status.textContent = text;
+            return;
+        }
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = 'profileSaveStatus';
+            panel.className = 'profile-save-status';
+            panel.innerHTML = '<div role="status"><i aria-hidden="true"></i><span></span></div>';
+            document.body.append(panel);
+        }
+        panel.querySelector('span').textContent = text;
+    };
     // ══════════════════════════════════════════════════════════════════════════
     // Deleção
     // ══════════════════════════════════════════════════════════════════════════
@@ -13550,7 +13722,7 @@ function renderFolderList(folders) {
         const isMediaTabActive = typeof window.getCurrentHomeTab === 'function' && window.getCurrentHomeTab() === 'media';
         const isMediaCard = !isStoreCard && (card.hasAttribute('data-app-id') ||
             card.closest('#mediaGrid') !== null ||
-            isMediaTabActive);
+            card.dataset.channel === 'media' || (!card.dataset.channel && !card.dataset.gameId && isMediaTabActive));
 
         // Textos Dinâmicos Baseados no Tipo
         const modalTitle = isStoreCard
@@ -13643,11 +13815,13 @@ function renderFolderList(folders) {
             </button>
         ` : '';
 
-        const mediaExtras = (canManageSharing || canManageBrowser) ? `
+        const savesButton = !isMediaCard && !isStoreCard
+            ? `<button class="edit-shortcut-card" id="editGameSaves" type="button">${t('profileSavesTitle')}</button>` : "";
+        const mediaExtras = (canManageSharing || canManageBrowser || savesButton) ? `
             <div class="edit-modal-field" style="margin-top: 8px;">
                 <label class="edit-modal-label">${typeof t === 'function' ? t('editShortcutsLabel', 'Atalhos do Sistema') : 'Atalhos do Sistema'}</label>
                 <div class="edit-shortcuts-grid">
-                    ${sharingBtnHtml}
+                    ${savesButton}${sharingBtnHtml}
                     ${extensionsBtnHtml}
                 </div>
             </div>
@@ -13772,6 +13946,19 @@ function renderFolderList(folders) {
         input.value = currentName;
         const commandInput = overlay.querySelector('#editLaunchCommandInput');
         if (commandInput) commandInput.value = currentLaunchTarget;
+        const gridButton = overlay.querySelector('#editArtworkSteamGridBtn');
+        const localButton = overlay.querySelector('#editArtworkLocalBtn');
+        const lastField = canConfigureMediaHistory ? overlay.querySelector('#editCategoryDisabledBtn') : commandInput || input;
+        if (commandInput) input.dataset.navDown = '#editLaunchCommandInput';
+        lastField.dataset.navDown = '#editArtworkSteamGridBtn';
+        gridButton.dataset.navUp = '#' + lastField.id;
+        gridButton.dataset.navRight = '#editArtworkLocalBtn';
+        localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
+        const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
+        if (trailerButton) {
+            gridButton.dataset.navDown = localButton.dataset.navDown = '#editTrailerSearchBtn';
+            trailerButton.dataset.navUp = '#editArtworkSteamGridBtn';
+        }
         if (isStoreCard) {
             input.disabled = true;
             input.setAttribute('aria-readonly', 'true');
@@ -13828,6 +14015,11 @@ function renderFolderList(folders) {
         overlay.querySelector('#editExtensionsBtn')?.addEventListener('click', () => {
             doClose();
             window.openExtensionsManager?.();
+        });
+
+        overlay.querySelector('#editGameSaves')?.addEventListener('click', () => {
+            doClose();
+            openProfileSavePanel(card);
         });
 
         overlay.querySelector('#editSharingBtn')?.addEventListener('click', () => {

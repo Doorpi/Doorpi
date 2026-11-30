@@ -1,4 +1,4 @@
-﻿using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
@@ -620,9 +620,46 @@ namespace Doorpi
                         webView.CoreWebView2.PostWebMessageAsString(
                             JsonSerializer.Serialize(new { type = "showLoadingCards", count = selectedApps.Count, tab = "games" }));
 
-                        _ = Task.Run(async () => await AddMultipleGamesAsync(selectedApps));
+                        await AddMultipleGamesAsync(selectedApps);
                     }
                 }
+                else if (action is "profileSavePanel" or "profileSaveSearch" or "profileSaveIntroDone")
+                {
+                    string id = GetStr(root,"id");
+                    var game = LoadGames().FirstOrDefault(g => g.Id == id || g.Path == id || g.LaunchUrl == id);
+                    if (game == null) return;
+                    bool english = !System.Globalization.CultureInfo.CurrentCulture.Name.StartsWith("pt",StringComparison.OrdinalIgnoreCase);
+                    string profile = currentUserId;
+                    if (string.IsNullOrEmpty(profile)) return;
+                    if (action != "profileSavePanel" && GetStr(root, "profile") != profile) return;
+                    var introPath = System.IO.Path.Combine(dataFolder,"users",ProfileSync.GoogleOAuthClient.SafeProfileId(profile),"save-intro.json");
+                    if (action == "profileSaveIntroDone")
+                    {
+                        if (GetStr(root,"profile") != profile) return;
+                        Doorpi.Storage.StateStorage.WriteAllText(introPath,"true");
+                    }
+                    if (action == "profileSaveSearch")
+                    {
+                        string query = english ? game.Name + " save file location Windows" : "onde fica a pasta de saves de " + game.Name + " no Windows";
+                        await OpenWebViewInlineAsync("https://www.google.com/search?q=" + Uri.EscapeDataString(query),false,game.Name,"","",true);
+                        if (_webAppWindow is { } browser)
+                        {
+                            var overlay = new ScreenshotShareReturnOverlay(() => browser.Close(), !english, saveSearch:true) { Owner = browser };
+                            browser.Closed += (_,_) => overlay.CloseForReturn();
+                            overlay.Show();
+                        }
+                    }
+                    else
+                    {
+                        await ShowProfileGameSavePanel(id, game, profile);
+                    }
+                }
+                else if (action == "profileSaveAnswer")
+                {
+                    if (_savePrompts.TryGetValue(GetStr(root,"ticket"), out var prompt))
+                        prompt.TrySetResult(GetStr(root,"answer"));
+                }
+                else if (action is "configureGameSaves" or "resetGameSaves") await ConfigureGameSaves(GetStr(root,"id"), GetStr(root,"profile"), action == "resetGameSaves");
                 else if (action == "launch" && root.TryGetProperty("path", out var pathElement))
                 {
                     string errorMsg = GetStr(root, "errorMsg", "Erro ao iniciar jogo: ");
@@ -1614,11 +1651,9 @@ namespace Doorpi
                         if (game != null)
                         {
                             bool changed = false;
+                            string previousGameName=game.Name;
                             if (hasNewName && !string.IsNullOrEmpty(newName))
                             {
-                                string previousName = game.Name;
-                                if (!string.Equals(previousName, newName, StringComparison.Ordinal))
-                                    RenameGameHistoryEntry(currentUserId, game, previousName, newName);
                                 game.Name = newName;
                                 changed = true;
                                 Debug.WriteLine($"[editGame] '{game.Path}' renomeado para: {newName}");
@@ -1663,8 +1698,16 @@ namespace Doorpi
                             }
                             if (changed)
                             {
-                                SaveGames(games);
+                                bool renamed=previousGameName!=game.Name;
+                                lock (_gamesFileLock)
+                                lock (_gameHistoryFileLock)
+                                    Doorpi.Storage.StateStorage.ExecuteTransaction(() =>
+                                    {
+                                        if (renamed) RenameGameHistoryEntry(currentUserId,game,previousGameName,game.Name);
+                                        SaveGames(games);
+                                    });
                                 SendGameUpdateToUI(game);
+                                if (renamed) PublishTrophyChange(currentUserId);
                             }
                         }
                         else

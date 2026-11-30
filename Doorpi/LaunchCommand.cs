@@ -84,7 +84,7 @@ namespace Doorpi
         public static string ExecutablePathOrName(string? commandLine)
             => TryParse(commandLine, out var spec) && spec != null ? spec.FileName : "";
 
-        private static bool TryParseExistingFilePrefix(string raw, out string fileName, out string remainder)
+        internal static bool TryParseExistingFilePrefix(string raw, out string fileName, out string remainder)
         {
             fileName = "";
             remainder = "";
@@ -166,11 +166,11 @@ namespace Doorpi
         private static IReadOnlyList<string> ParseArguments(string commandLine)
         {
             if (string.IsNullOrWhiteSpace(commandLine))
-                return Array.Empty<string>();
+                return System.Array.Empty<string>();
 
             IntPtr argv = CommandLineToArgvW(commandLine, out int argc);
             if (argv == IntPtr.Zero || argc <= 0)
-                return Array.Empty<string>();
+                return System.Array.Empty<string>();
 
             try
             {

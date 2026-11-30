@@ -27,6 +27,7 @@
                 <span class="ctx-icon">=</span> <span data-i18n="accountSharingLabel">${t('accountSharingLabel')}</span>
             </button>
             <div class="ctx-separator"></div>
+            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">${t('profileSavesTitle')}</button>
             <button class="ctx-item" id="ctxEdit" role="menuitem">
                 <span class="ctx-icon">✎</span> <span data-i18n="ctxEditName">${t('ctxEditName')}</span>
             </button>
@@ -434,6 +435,8 @@
             _ctxMenu.style.top = Math.max(10, Math.min(_ctxMenu.offsetTop, innerHeight - _ctxMenu.offsetHeight - 10)) + 'px';
             secondary[0]?.focus();
         };
+        document.getElementById('ctxProfileSaves').style.display =
+            card.dataset.gameId && !isStoreCard && !isScreenshot && !isHistoryCard && !card.dataset.appId ? 'flex' : 'none';
         _syncCtxMenuSeparators();
         _ctxMenu.style.display = 'flex';
         requestAnimationFrame(() => {
@@ -658,4 +661,5 @@
             });
         });
     });
+
 

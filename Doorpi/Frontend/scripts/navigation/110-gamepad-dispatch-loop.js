@@ -39,6 +39,17 @@
             });
         }
 
+        const saveDialog = document.querySelector('#profileSaveDialog[open]');
+        if (saveDialog) {
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            const direction = axisDirection(gamepad, 0.55);
+            if (direction !== _currentDirection && (direction === 'up' || direction === 'down'))
+                saveDialog.moveSaveFocus?.(direction === 'up' ? -1 : 1);
+            _currentDirection = direction;
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL)) saveDialog.close('');
+            else if (primaryJustPressed(buttons, GAMEPAD)) saveDialog.querySelector('button:focus')?.click();
+            return;
+        }
         if (window.DoorpiIntro?.isRunning?.()) {
             const introButtons = gamepad.buttons;
             buttonJustPressed(introButtons[NAV.GAMEPAD.BTN_CONFIRM], NAV.GAMEPAD.BTN_CONFIRM);
