@@ -9,6 +9,7 @@ namespace Doorpi
     public class GameModel
     {
         public string Id { get; set; } = "";
+        public int LocalSteamAppId { get; set; }
         public string Name { get; set; } = "";
         public string Path { get; set; } = "";
         public string LaunchUrl { get; set; } = "";

@@ -4,6 +4,20 @@ using Doorpi;
 using Doorpi.Storage;
 using Microsoft.Data.Sqlite;
 
+if (args.SequenceEqual(new[] { "--save-job-child" })) { Thread.Sleep(30000); return; }
+if (args.Length == 2 && args[0] == "--interrupt-guest-save")
+{
+    StateStorage.Initialize(args[1]);
+    var store = new ProfileGameSaves(Path.Combine(args[1],"Data"));
+    store.Begin("game","bruno");
+    File.WriteAllText(Path.Combine(store.Get("game")!.Folder,"slot.bin"),"guest");
+    Environment.Exit(24);
+}
+if (args.SequenceEqual(new[] { "--save-job-parent" }))
+{
+    Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--save-job-child") { UseShellExecute=false, CreateNoWindow=true })!.Dispose();
+    return;
+}
 if (args.Length == 2 && args[0] == "--interrupt-transaction")
 {
     string root = args[1];
@@ -39,6 +53,157 @@ object? Scalar(string root, string sql)
 }
 JsonArray Array(string json) => JsonNode.Parse(json) as JsonArray ?? throw new Exception("Expected array");
 
+if (OperatingSystem.IsWindows()) tests.Add(("save launch route uses the effective command and treats unknown launchers conservatively", () =>
+{
+    var exe = Environment.ProcessPath!;
+    Assert(SaveLaunchRoute.Resolve("Folder","",exe,$"\"{exe}\" -windowed") == "", "Direct command with arguments classified as a store");
+    Assert(SaveLaunchRoute.Resolve("Steam","steam://run/42",exe,"") == "Steam","Steam URI lost");
+    Throws<IOException>(()=>SaveLaunchRoute.Resolve("Steam","steam://run/42",exe,"eaDesktop.exe"),"Override ignored");
+    Throws<IOException>(()=>SaveLaunchRoute.Resolve("Rockstar","steam://run/42",exe,""),"Additional launcher ignored");
+    foreach (string client in new[]{"UbisoftConnect.exe","EADesktop.exe","LariLauncher.exe","PlayGTAV.exe","GameLaunchHelper.exe"})
+        Throws<IOException>(()=>SaveLaunchRoute.CheckGuestExecutable(client),"External client accepted: "+client);
+    Throws<IOException>(()=>SaveLaunchRoute.Resolve("Folder","unknown://launch/42",exe,""),"Unknown URI accepted");
+}));
+
+tests.Add(("Epic guest launch requires a matching offline installation without authentication", () =>
+{
+    string root = Root("epic-guest");
+    string exe = Path.Combine(root, "Game.exe");
+    File.WriteAllBytes(exe, []);
+    string manifest = Path.Combine(root, "game.item");
+    var item = new JsonObject
+    {
+        ["CatalogNamespace"] = "ns", ["CatalogItemId"] = "item", ["AppName"] = "app",
+        ["InstallLocation"] = root, ["LaunchExecutable"] = "Game.exe",
+        ["bCanRunOffline"] = true, ["bRequiresAuth"] = false
+    };
+    const string url = "com.epicgames.launcher://apps/ns%3Aitem%3Aapp?action=launch";
+    string Resolve() => SaveLaunchRoute.EpicGuestExecutable(url, exe, root);
+    void Write() => File.WriteAllText(manifest, item.ToJsonString());
+    Write();
+    Assert(Resolve() == exe, "Direct launch lost the installed executable");
+    item["bRequiresAuth"] = true;
+    Write();
+    Throws<IOException>(() => Resolve(), "Offline capability overrode authentication");
+    item.Remove("bRequiresAuth");
+    Write();
+    Throws<IOException>(() => Resolve(), "Unknown authentication treated as optional");
+    item["bRequiresAuth"] = false;
+    item["CatalogNamespace"] = "other";
+    Write();
+    Throws<IOException>(() => Resolve(), "Different catalog identity accepted");
+    item["CatalogNamespace"] = "ns";
+    item["LaunchCommand"] = "--launcher";
+    Write();
+    Throws<IOException>(() => Resolve(), "Additional command was silently discarded");
+    item.Remove("LaunchCommand");
+    Write();
+    File.Copy(manifest, Path.Combine(root, "duplicate.item"));
+    Throws<IOException>(() => Resolve(), "Ambiguous installation accepted");
+}));
+
+if (OperatingSystem.IsWindows()) tests.Add(("save session job tracks descendants and waits for actual exit", () =>
+{
+    var id = Guid.NewGuid().ToString("N");
+    using var job = new SaveSessionJob(id);
+    using var parent = job.Start(Environment.ProcessPath!,"--save-job-parent");
+    Assert(parent.WaitForExit(10000),"Fixture launcher did not exit");
+    Assert(!job.Empty,"Child escaped the session");
+    Throws<IOException>(()=>new SaveSessionJob(id).Dispose(),"Second owner stole running job");
+    job.Stop();
+    Assert(SpinWait.SpinUntil(()=>job.Empty,10000),"Backup could start before descendant exit");
+}));
+if (OperatingSystem.IsWindows()) tests.Add(("save watcher waits for confirmed processes and closes only the observed session", () =>
+{
+    using var job = new SaveSessionJob(Guid.NewGuid().ToString("N"));
+    using var parent = Process.Start(Environment.ProcessPath!, "--save-job-child")!;
+    using var child = Process.Start(Environment.ProcessPath!, "--save-job-child")!;
+    try
+    {
+        job.ObserveStartup(new() { Environment.ProcessId }, "", new() { [parent.Id] = Environment.ProcessId, [child.Id] = Environment.ProcessId });
+        job.ObserveLauncherWindow(child.Id);
+        job.ConfirmGameplay(parent.Id);
+        using var late = Process.Start(Environment.ProcessPath!, "--save-job-child")!;
+        job.ObserveChildren(new() { [late.Id] = child.Id });
+        parent.Kill();
+        parent.WaitForExit();
+        Assert(!job.Empty, "Backup started with a tracked child alive");
+        job.Seal(true);
+        Assert(child.WaitForExit(5000) && job.Empty, "Observed child survived explicit close");
+        Assert(job.GameplayExited && !late.HasExited, "Late application was included in the session");
+        late.Kill();
+    }
+    finally
+    {
+        if (!parent.HasExited) parent.Kill();
+        if (!child.HasExited) child.Kill();
+    }
+}));
+tests.Add(("resident saves survive restart, verify previous profile and support deferred import", () =>
+{
+    string root = Root("profile-saves");
+    StateStorage.Initialize(root);
+    string folder = Path.Combine(Path.GetDirectoryName(root)!, "Game", "saves");
+    Directory.CreateDirectory(folder);
+    string slot = Path.Combine(folder,"slot.bin");
+    File.WriteAllText(slot,"owner");
+    var store = new ProfileGameSaves(Path.Combine(root,"Data"));
+    const string game = "game";
+    store.Configure(game,"ana",folder,Path.Combine(root,"game.exe"));
+    Assert(!File.Exists(Data(root,"game-save-profiles.json")),"Internal catalog escaped SQLite");
+    var child = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute=false, CreateNoWindow=true };
+    child.ArgumentList.Add("--interrupt-guest-save");
+    child.ArgumentList.Add(root);
+    using (var interrupted = Process.Start(child)!)
+        Assert(interrupted.WaitForExit(15000) && interrupted.ExitCode == 24,"Guest fixture did not reach interruption point");
+    var restarted = new ProfileGameSaves(Path.Combine(root,"Data"));
+    Assert(restarted.Interrupted().Contains(game),"Interrupted game not discoverable");
+    restarted.Finish(game);
+    Assert(File.ReadAllText(slot) == "guest","Session end changed active files");
+    restarted.Begin(game,"ana");
+    Assert(File.ReadAllText(slot) == "owner","Owner snapshot lost");
+    restarted.Finish(game);
+    File.WriteAllText(slot,"external");
+    Throws<IOException>(()=>restarted.Begin(game,"bruno"),"Unknown active bytes overwritten");
+    File.WriteAllText(slot,"owner");
+    restarted.Begin(game,"bruno");
+    Assert(File.ReadAllText(slot) == "guest","Guest snapshot lost");
+    restarted.Finish(game);
+    restarted.Link(game,"other-route");
+    Assert(restarted.Resolve("other-route") == game,"Linked card lost configuration");
+    File.WriteAllText(slot,"externally updated progress");
+    var activeBeforeReset = File.ReadAllText(slot);
+    restarted.ResetProfile(game,"bruno");
+    Assert(File.ReadAllText(slot) == activeBeforeReset,"Reset modified live folder");
+    restarted.Begin(game,"bruno");
+    Assert(File.ReadAllText(slot) == activeBeforeReset,"Cache reset replaced the active save at launch");
+    restarted.Finish(game);
+    restarted.Begin(game,"ana");
+    Assert(File.ReadAllText(slot) == "owner","Reset lost another profile");
+    restarted.Finish(game);
+    foreach (bool keepLocal in new[] {false,true})
+    {
+        string before = File.ReadAllText(slot);
+        restarted.Begin(game,"ana");
+        File.WriteAllText(slot,"after power loss");
+        ProfileGameSaves.Conflict? conflict = null;
+        try { restarted.Begin(game,"ana"); }
+        catch (ProfileGameSaves.Conflict ex) { conflict = ex; }
+        Assert(conflict?.SavedAt != null && conflict.Profile == "ana","Interrupted session silently imported changes");
+        Assert(File.ReadAllText(slot) == "after power loss","Detection changed the live files");
+        restarted.Begin(game,"ana",conflict,keepLocal);
+        Assert(File.ReadAllText(slot) == (keepLocal ? "after power loss" : before),"Recovery applied wrong version");
+        var copy = restarted.Get(game)!.Copies["ana"];
+        var storedSlot = Path.Combine(root,"Data","save-backups",ProfileGameSaves.Key("ana"),ProfileGameSaves.Key(game),copy.Version,"slot.bin");
+        Assert(File.ReadAllBytes(storedSlot).SequenceEqual(File.ReadAllBytes(slot)),"Profile and game diverged before launch");
+        restarted.Finish(game);
+    }
+    restarted.Disable(game,"ana");
+    restarted.Configure(game,"ana",folder,"",importNow:false);
+    restarted.Begin(game,"first");
+    restarted.Finish(game);
+    Assert(restarted.Get(game)!.Copies.ContainsKey("first") && !restarted.Get(game)!.Copies.ContainsKey("ana"),"Deferred import assigned to configurator");
+}));
 tests.Add(("uninstall evidence uses the Steam app ID and the actual install directory", () =>
 {
     const string uninstall = "\"C:\\Steam\\steam.exe\" \"steam://uninstall/1234\"";

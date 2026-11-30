@@ -281,7 +281,7 @@ function getNavigableItems() {
                 .filter(el => el.offsetWidth > 0 && el.offsetHeight > 0 && !el.disabled);
         }
 
-        return Array.from(document.querySelectorAll('.edit-modal-input, .edit-category-option, .edit-artwork-btn, .doorpi-choice-trigger, .doorpi-choice-option, #editSharingBtn, #editExtensionsBtn, .edit-toggle-row, .edit-modal-actions button'))
+        return Array.from(document.querySelector('.edit-modal-overlay')?.querySelectorAll('input:not([tabindex="-1"]), button, .doorpi-choice-trigger, .doorpi-choice-option, .edit-toggle-row') || [])
             .filter(el => el.offsetWidth > 0 && !el.disabled && !el.closest('.doorpi-choice-wrap.is-disabled'));
     }
     if (window.isSessionConflictPopupOpen?.()) {
@@ -2187,6 +2187,17 @@ window.addEventListener('blur', () => { window.isDoorpiFocused = false; });
             });
         }
 
+        const saveDialog = document.querySelector('#profileSaveDialog[open]');
+        if (saveDialog) {
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            const direction = axisDirection(gamepad, 0.55);
+            if (direction !== _currentDirection && (direction === 'up' || direction === 'down'))
+                saveDialog.moveSaveFocus?.(direction === 'up' ? -1 : 1);
+            _currentDirection = direction;
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL)) saveDialog.close('');
+            else if (primaryJustPressed(buttons, GAMEPAD)) saveDialog.querySelector('button:focus')?.click();
+            return;
+        }
         if (window.DoorpiIntro?.isRunning?.()) {
             const introButtons = gamepad.buttons;
             buttonJustPressed(introButtons[NAV.GAMEPAD.BTN_CONFIRM], NAV.GAMEPAD.BTN_CONFIRM);

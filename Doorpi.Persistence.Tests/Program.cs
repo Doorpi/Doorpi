@@ -103,5 +103,6 @@ namespace Doorpi
             => SaveGames(games, new Dictionary<string, string?> { [path] = content }, new Dictionary<string, long> { [path] = revision });
         private static bool IsRemoteArtworkUrl(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
         private void ScheduleProfileSync(string profileId) { }
+        private static Dictionary<int, Steam.SteamGameData>? ReadProfileCatalogs(string directory) => null;
     }
 }

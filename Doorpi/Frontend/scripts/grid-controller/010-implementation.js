@@ -153,7 +153,7 @@ window.GridController = (() => {
 
     // Domínio total dos skeletons (Substitui funções de app.js)
     // Domínio total dos skeletons (Substitui funções de app.js)
-    window.showLoadingCards = function (count, tab = 'games') {
+    window.showLoadingCards = function (count, tab = 'games', showLabel = false) {
         const gridId = tab === 'games' ? 'gameGrid' : 'mediaGrid';
         const grid = document.getElementById(gridId);
 
@@ -172,7 +172,7 @@ window.GridController = (() => {
             document.head.appendChild(style);
         }
 
-        if ((count || 0) > 3) {
+        if (showLabel || (count || 0) > 3) {
             const card = document.createElement('div');
             card.className = 'card loading-card library-loading-card';
             card.setAttribute('aria-live', 'polite');

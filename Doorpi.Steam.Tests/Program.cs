@@ -7,6 +7,23 @@ using Doorpi.ProfileSync;
 using Doorpi.Steam;
 using Doorpi.Storage;
 
+if(args is ["--check-local-progress",var appNumber,var sourcePath])
+{
+    using var http=new HttpClient();
+    var catalog=await LocalSteamCatalog.FetchAsync(http,int.Parse(appNumber),"Teste");
+    foreach(var row in LocalTrophySession.Read(sourcePath))
+        Console.WriteLine($"{row.Key} {row.Value} => {catalog.Achievements.Find(a=>a.ApiName.Equals(row.Key,StringComparison.OrdinalIgnoreCase))?.ApiName}");
+    return;
+}
+if(args is ["--check-installed-catalog",var installedExe])
+{
+    int app=LocalSteamCatalog.Identify(new GameModel{Path=installedExe});
+    if(app<=0)throw new InvalidDataException("No AppID");
+    using var http=new HttpClient();
+    var game=await LocalSteamCatalog.FetchAsync(http,app,Path.GetFileNameWithoutExtension(installedExe));
+    Console.WriteLine($"AppID {app}, {game.Achievements.Count} achievements, {game.Achievements.Count(a=>a.IconUrl!=null)} icons, {LocalTrophySession.Sources(app,installedExe).Count(File.Exists)} progress sources on disk");
+    return;
+}
 if(args is ["--check-public-catalog", var publicApp])
 {
     using var catalogClient=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false});
@@ -203,6 +220,42 @@ var installDir=Path.Combine(root,"game-fixture");
 Directory.CreateDirectory(installDir);
 string executable=Path.Combine(installDir,"Game.exe");
 File.WriteAllText(executable,"fixture");
+var sdkFolder=Path.Combine(installDir,"Engine","Binaries","ThirdParty","Steamworks","Steamv157","Win64");
+Directory.CreateDirectory(sdkFolder);
+var config=Path.Combine(sdkFolder,"tenoke.ini");
+File.WriteAllText(config,"[TENOKE]\nid = 4197610 # title\n[ACHIEVEMENTS.ONE]\nid = 42");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==4197610,"Nested runtime AppID missing");
+var runtime=Path.Combine(sdkFolder,"SteamData","user_stats.ini");
+Directory.CreateDirectory(Path.GetDirectoryName(runtime)!);
+File.WriteAllText(runtime,"[ACHIEVEMENTS]\n\"ONE\" = { unlocked = true, time = 1700000000 }\n\"TWO\" = { unlocked = false, progress = 8 }");
+Check(LocalTrophySession.Sources(4197610,executable).Contains(runtime) && LocalTrophySession.Read(runtime).Single() is {Key:"ONE",Value:1700000000},"TENOKE unlock not read from runtime state");
+File.Delete(config);
+var progressFile=Path.Combine(installDir,"Achievements.ini");
+File.WriteAllText(progressFile,"[ach_survivor_day]\nachieved=true\ntimestamp=1796060764\n[OLD]\nTimeUnlocked=1700000\nAchieved=True\n[LOCKED]\nachieved=false\ntimestamp=1796060764\n[CODEX]\nUnlockTime=1700000001\nAchieved=1");
+var rows=LocalTrophySession.Read(progressFile);
+Check(rows.Count==3 && rows["ach_survivor_day"]==1796060764 && rows["OLD"]==1700000000 && rows["CODEX"]==1700000001,"INI achievement formats or timestamps changed");
+var progressJson=Path.ChangeExtension(progressFile,"json");
+File.WriteAllText(progressJson,"""[{"name":"WON","earned":true,"earned_time":123},{"name":"LOCKED","earned":false}]""");
+Check(LocalTrophySession.Read(progressJson).Single() is {Key:"WON",Value:123},"Array achievement state misread");
+var fixConfig = Path.Combine(installDir,"OnlineFix.ini");
+File.WriteAllText(fixConfig,"[Main]\nFakeAppId=480\nRealAppId=123456\n");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==123456,"Expected the declared game identity");
+File.WriteAllText(fixConfig,"[Main]\nFakeAppId=480\n");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==0,"A transport identity was credited as a game");
+File.Delete(fixConfig);
+var earlySession = new LocalTrophySession(DateTimeOffset.UtcNow);
+earlySession.SetBaseline("progress",new(){["EXISTING"]=0});
+Check(earlySession.Observe("progress",new(){["EXISTING"]=0,["EARLY"]=0}).Keys.SequenceEqual(new[]{"EARLY"}),"Lost the unlock between process launch and window detection");
+var custom=Path.Combine(installDir,"unknown","layout","level3","level4","level5","plugins");
+Directory.CreateDirectory(custom);
+File.WriteAllText(Path.Combine(custom,"steam_api64.dll"),"fixture");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==0,"DLL alone attributed an AppID");
+File.WriteAllText(Path.Combine(custom,"steam_appid.txt"),"620");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==620,"Deep DLL discovery missed valid AppID");
+var other=Directory.CreateDirectory(Path.Combine(custom,"other")).FullName;
+File.WriteAllText(Path.Combine(other,"steam_api.dll"),"fixture");
+File.WriteAllText(Path.Combine(other,"steam_appid.txt"),"123");
+Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==0,"Ambiguous deep AppIDs credited a game");
 File.WriteAllText(Path.Combine(installDir,"steam_appid.txt"),"620");
 Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==620,"Local Steam ID not detected");
 foreach(string source in new[]{"Epic","GOG Galaxy","Xbox","Steam"})

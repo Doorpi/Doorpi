@@ -17,7 +17,7 @@
         const isMediaTabActive = typeof window.getCurrentHomeTab === 'function' && window.getCurrentHomeTab() === 'media';
         const isMediaCard = !isStoreCard && (card.hasAttribute('data-app-id') ||
             card.closest('#mediaGrid') !== null ||
-            isMediaTabActive);
+            card.dataset.channel === 'media' || (!card.dataset.channel && !card.dataset.gameId && isMediaTabActive));
 
         // Textos Dinâmicos Baseados no Tipo
         const modalTitle = isStoreCard
@@ -110,11 +110,13 @@
             </button>
         ` : '';
 
-        const mediaExtras = (canManageSharing || canManageBrowser) ? `
+        const savesButton = !isMediaCard && !isStoreCard
+            ? `<button class="edit-shortcut-card" id="editGameSaves" type="button">${t('profileSavesTitle')}</button>` : "";
+        const mediaExtras = (canManageSharing || canManageBrowser || savesButton) ? `
             <div class="edit-modal-field" style="margin-top: 8px;">
                 <label class="edit-modal-label">${typeof t === 'function' ? t('editShortcutsLabel', 'Atalhos do Sistema') : 'Atalhos do Sistema'}</label>
                 <div class="edit-shortcuts-grid">
-                    ${sharingBtnHtml}
+                    ${savesButton}${sharingBtnHtml}
                     ${extensionsBtnHtml}
                 </div>
             </div>
@@ -239,6 +241,19 @@
         input.value = currentName;
         const commandInput = overlay.querySelector('#editLaunchCommandInput');
         if (commandInput) commandInput.value = currentLaunchTarget;
+        const gridButton = overlay.querySelector('#editArtworkSteamGridBtn');
+        const localButton = overlay.querySelector('#editArtworkLocalBtn');
+        const lastField = canConfigureMediaHistory ? overlay.querySelector('#editCategoryDisabledBtn') : commandInput || input;
+        if (commandInput) input.dataset.navDown = '#editLaunchCommandInput';
+        lastField.dataset.navDown = '#editArtworkSteamGridBtn';
+        gridButton.dataset.navUp = '#' + lastField.id;
+        gridButton.dataset.navRight = '#editArtworkLocalBtn';
+        localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
+        const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
+        if (trailerButton) {
+            gridButton.dataset.navDown = localButton.dataset.navDown = '#editTrailerSearchBtn';
+            trailerButton.dataset.navUp = '#editArtworkSteamGridBtn';
+        }
         if (isStoreCard) {
             input.disabled = true;
             input.setAttribute('aria-readonly', 'true');
@@ -295,6 +310,11 @@
         overlay.querySelector('#editExtensionsBtn')?.addEventListener('click', () => {
             doClose();
             window.openExtensionsManager?.();
+        });
+
+        overlay.querySelector('#editGameSaves')?.addEventListener('click', () => {
+            doClose();
+            openProfileSavePanel(card);
         });
 
         overlay.querySelector('#editSharingBtn')?.addEventListener('click', () => {

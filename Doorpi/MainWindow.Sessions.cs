@@ -350,6 +350,7 @@ namespace Doorpi
 
         private void ClearGameWindowSession()
         {
+            _ = FinishProfileSaveSession();
             StopPlaytimeCheckpointTimer();
             StopGameLaunchStoreMouseMode();
             ResetSteamAccountSelectionInputState();

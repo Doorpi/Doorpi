@@ -251,7 +251,9 @@ public partial class MainWindow
             _trophySessionOwner=currentUserId;
             _trophySessionGeneration=_themeProfileGeneration;
             _recentTrophyUntil=default;
-            _localSession=new Doorpi.Steam.LocalTrophySession(session.StartedUtc);
+            _localSession = Interlocked.Exchange(ref _awaitingTrophyClock,null) is {} prepared && prepared.Owner == currentUserId &&
+                prepared.Generation == _themeProfileGeneration && prepared.Identifier == gameId
+                ? prepared.Session : new Doorpi.Steam.LocalTrophySession(session.StartedUtc);
 
             _playtimeCheckpointTimer ??= new System.Threading.Timer(
                 _ => QueueActiveSessionCheckpoint(),
