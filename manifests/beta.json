@@ -1,48 +1,48 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1795894919417,
-  "publishedAt": "2026-11-28T19:44:46.2566100Z",
-  "expiresAt": "2026-12-12T19:44:46.2566100Z",
+  "manifestVersion": 1796080009484,
+  "publishedAt": "2026-11-30T23:08:28.7862041Z",
+  "expiresAt": "2026-12-14T23:08:28.7862041Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.7.44",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.44/doorpi-0.7.44.doorpiupdate.zip",
-    "sha256": "f6697ad478e9f85f48b90a2dd60c0f3857ad39c1f9181697e493d9dca9292d9a",
-    "sizeBytes": 138705876,
+    "version": "0.8.44",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.8.44/doorpi-0.8.44.doorpiupdate.zip",
+    "sha256": "afecc49e803cd013e8b3b2ec6795c9844cfa0bfc812cfaef63f0bfc98e3e162c",
+    "sizeBytes": 138755292,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.7.44/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "bf6a43ae6cbef47a80458c33422e226ad647f3d589203b722221bbb425c0568a",
-    "sizeBytes": 73560423,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.8.44/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "b83fb7cfb4945d707395322b55c7b7af0e4abe0dbe2af6c1524f445d0b997083",
+    "sizeBytes": 73571399,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.7.44",
-      "title": "Doorpi 0.7.44",
+      "version": "0.8.44",
+      "title": "Doorpi 0.8.44",
       "items": [
-        "Atualizados os efeitos sonoros e o visual das notificações de troféus.",
-        "Adicionada a visualização do progresso de troféus na Home."
+        "Corrigidos problemas com conquistas em jogos locais.",
+        "Adicionado o gerenciamento de saves por perfil."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.7.44",
+          "title": "Doorpi 0.8.44",
           "items": [
-            "Atualizados os efeitos sonoros e o visual das notificações de troféus.",
-            "Adicionada a visualização do progresso de troféus na Home."
+            "Corrigidos problemas com conquistas em jogos locais.",
+            "Adicionado o gerenciamento de saves por perfil."
           ]
         },
         "en": {
-          "title": "Doorpi 0.7.44",
+          "title": "Doorpi 0.8.44",
           "items": [
-            "Updated trophy notification sound effects and visuals.",
-            "Added trophy progress visibility to the Home screen."
+            "Fixed achievement tracking for local games.",
+            "Added per-profile save management."
           ]
         }
       }
@@ -51,6 +51,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "U7PcoYJY4w/qhMa1zrFqoE3BGb8sMWRmGEHApjuWkTaYIzC4DJCmoM0Ih1TyIfnxVx0bW5NNkaaNtAsknzKQCKm8uZyeOHBhISHZnvHikItfLApUTwRfTZ2CASfc9wqYHtpahH9yDYh8fe6TEGxQrzH/8uiakdifw++L0AHR8F+D/7BpovGM/ukCMageWhaLGJNOOnmoxVQV80OkrBuRiSDsv3t3kwWcPzIMmXuVIGkVjMcrN/msn46nOBm5tPonbZwmP99AfQUNKtuZDKGBIKmw2shddvX7Y9AvTNIVav6xCIcedexvNNrIMy/GZehzGIVruYlvAJc6TEvoH0MHofT3amNnn7JrehSfqsATYFrUjIZDCrkJYWArgZKY5Tu824hFw9zLSCu4D6OzMsk5nBqfTkrbJxScpHd0jBDldj+aJMACXj4fWyjUPrdW2DzNZN7f4EkGmp/IkDwaxR4xqwBhsJq13QzR3ns6nnDhcg/JoEfiDbPYJSv+HEhovNAZ"
+    "value": "LlEJ6egkYITphi5QGFRZY+ZlkO+9Bcw0M2d8WZbBZ/AxiYhqmKeH6vH2ySMYyRFqngqolsUouVf4YSTz00VifSBRuyQ4luBOxE8eFBs2j9f+EaJHlJyMiB/azU2AzjZNJLqWuFMmnIU4SXl7LpM7KjPOw+eFPDlYRvU7zoMU6IYBW04C4Ijgi+pnrmMTuoe7g91sGuLyOo+RezXhWWBMb2UbiQ9AVpSx2qOAZ4H2DhZQhF8IgzzAM4HgEV3RhtL2RsTSgQhUNSLm0D0GZEiDbOdHqLb/4pfuUZlQ5Lbe/t55XEFbF5A567+3IrKGqPBDeSwgKF2Me1c/fiF8bMrReDLTJru2DdPpsnu718UzIwv5XW+w9h/XSJcSL37c6AOB5upInW3y1TciZRIPUAEaq3OJbqvX3pm6BiROghbAZ8WrV+InhOWvWR5h+9bAdhuGSrLQ6HIW7EmyPGYXurB9RkTJyNRP6AnPwxJclwnRJloVKFJxxAWRq2Vo5LGHlR7A"
   }
 }
