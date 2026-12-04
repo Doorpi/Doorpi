@@ -13,15 +13,11 @@
             overlay.style.display = 'flex';
             document.body.classList.remove('quick-menu-unavailable');
             document.body.classList.add('quick-panel-open');
-            postToHost?.({ action: 'requestUpdateStatus' });
-            postToHost?.({ action: 'requestWindowsUpdateStatus' });
-            postToHost?.({ action: 'requestGpuUpdateStatus' });
-            postToHost?.({ action: 'requestSoundStatus' });
             render(requestedSection ? contentFocusFor(requestedSection) : '.dq-menu-btn');
-            if (requestedSection === 'storage') requestStorageDataAfterPaint();
+            requestSectionStatusAfterPaint(requestedSection);
         }
 
-        function openMenu() {
+        function openMenu(focusSection) {
             if (!canOpen()) return;
             section = null;
             updateView = 'hub';
@@ -32,11 +28,7 @@
             overlay.style.display = 'flex';
             document.body.classList.remove('quick-menu-unavailable');
             document.body.classList.add('quick-panel-open');
-            postToHost?.({ action: 'requestUpdateStatus' });
-            postToHost?.({ action: 'requestWindowsUpdateStatus' });
-            postToHost?.({ action: 'requestGpuUpdateStatus' });
-            postToHost?.({ action: 'requestSoundStatus' });
-            render('.dq-menu-btn');
+            render(typeof focusSection === 'string' ? `.dq-menu-btn[data-section="${CSS.escape(focusSection)}"]` : '.dq-menu-btn');
         }
 
         function toggle() {
@@ -133,9 +125,21 @@
                 window.DoorpiScreenshotGallery.moveViewer?.(direction);
                 return true;
             }
+            const active = document.activeElement;
+            const sidebar = active?.closest?.('#doorpiQuickPanel .dq-sidebar');
+            if (sidebar && active.matches('.dq-menu-btn')) {
+                if (direction === 'UP' || direction === 'DOWN') {
+                    const rows = [...sidebar.querySelectorAll('.dq-menu-btn')];
+                    rows[rows.indexOf(active) + (direction === 'DOWN' ? 1 : -1)]?.focus();
+                    return true;
+                }
+                if (direction === 'RIGHT') {
+                    enterSection(active.dataset.section);
+                    return true;
+                }
+            }
             if (section === 'screenshots') return window.DoorpiScreenshotGallery?.moveGalleryFocus?.(direction) === true;
             if (section === 'sound' && window.DoorpiSoundUI?.handleDirection?.('quick', direction)) return true;
-            const active = document.activeElement;
             if (section === 'updates' && active?.matches('.dq-release-notes') && (direction === 'DOWN' || direction === 'UP')) {
                 const down = direction === 'DOWN';
                 if (down ? active.scrollTop + active.clientHeight < active.scrollHeight - 1 : active.scrollTop > 1) {
@@ -287,18 +291,6 @@
                     target?.focus();
                     return true;
                 }
-            }
-            if (active?.closest?.('#doorpiQuickPanel .dq-sidebar') && direction === 'RIGHT') {
-                const contentItems = getQuickPanelContentItems();
-                if (section && contentItems.length) {
-                    depth = 'content';
-                    const preferred = document.querySelector(
-                        `#doorpiQuickPanel ${contentFocusFor(section)}`);
-                    (preferred && contentItems.includes(preferred) ? preferred : contentItems[0])?.focus();
-                    return true;
-                }
-                close();
-                return true;
             }
             return false;
         }

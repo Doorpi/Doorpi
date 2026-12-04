@@ -188,20 +188,6 @@ namespace Doorpi
             EnsureCursorVisible();
         }
 
-        private async Task PrewarmDoorpiFileBrowserOverlayAsync()
-        {
-            try
-            {
-                await Task.Delay(250);
-                if (_isGenericBrowserMode && !_ytClosing && _webAppWindow != null)
-                    await EnsureDoorpiFileBrowserOverlayAsync();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[FileBrowser] Falha no pre-aquecimento da interface: " + ex.Message);
-            }
-        }
-
         private async Task<string?> ShowDoorpiFileBrowserAsync(
             string title,
             bool selectFolder,

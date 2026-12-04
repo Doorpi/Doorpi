@@ -52,7 +52,33 @@ Check(machineBefore.Documents.All(item => StateStorage.ReadAllText(item.Key) == 
 for (int i = 0; i < 12; i++) await store.CreateBackupAsync(incoming, "retention-" + i);
 Check(StateStorage.EnumerateDocuments(Path.Combine(a, "sync-backups"), "cloud-profile.json").Count == 10, "backup retention keeps ten SQL snapshots");
 Check(!Directory.Exists(a) || !Directory.EnumerateFiles(a, "*.json", SearchOption.AllDirectories).Any(), "profile writes and backups do not create JSON files");
-Console.WriteLine("PASS: 16 profile sync storage, machine isolation and interruption recovery checks");
+var metadata = new RemoteAppDataFile { Id = "drive-file", Revision = "17" };
+var verified = new ProfileSyncState { IsConnected = true, LastSyncedAtUtc = DateTimeOffset.UtcNow,
+    RemoteProfileFileId = metadata.Id, RemoteProfileRevision = metadata.Revision,
+    VerifiedSnapshot = oldProfile.VerificationKey(metadata) };
+oldProfile.UpdatedAtUtc = DateTimeOffset.UtcNow;
+oldProfile.LastModifiedDeviceId = "another-device";
+Check(verified.MatchesVerifiedSnapshot(oldProfile, metadata), "snapshot envelope does not trigger a download");
+Check(!verified.MatchesVerifiedSnapshot(oldProfile, new() { Id = "replacement", Revision = "17" }),
+    "recreated Drive file invalidates snapshot");
+Check(!verified.MatchesVerifiedSnapshot(oldProfile, new() { Id = metadata.Id, Revision = "18" }),
+    "remote revision invalidates snapshot");
+oldProfile.Games.Add(new() { ShowcaseVerticalImageUrl = "https://example.com/new.png" });
+Check(!verified.MatchesVerifiedSnapshot(oldProfile, metadata), "local artwork changes invalidate snapshot");
+oldProfile.Games.Clear();
+verified.PendingAction = ProfileSyncAction.DownloadRemote;
+Check(!verified.MatchesVerifiedSnapshot(oldProfile, metadata), "pending apply always takes the recovery path");
+var revisions = StateStorage.ReadRevisions(observed);
+Check(StateStorage.ReadSnapshot(observed).Revisions.All(item => revisions[item.Key] == item.Value),
+    "metadata-only reads return the same SQLite revisions as document snapshots");
+verified.PendingAction = null;
+await store.SaveSynchronizedAsync(verified, oldProfile, localWrites: new Dictionary<string,string?> { [controlsA] = "{\"profiles\":[]}" },
+    expectedRevisions: revisions, verifiedRemoteVersions: "observed-versions");
+var checkpoint = store.ReadVerification();
+Check(checkpoint?.RemoteVersions == "observed-versions" && checkpoint.Stamp == store.SourceStamp(),
+    "successful apply commits the Drive checkpoint for the resulting SQLite revisions");
+StateStorage.WriteAllText(controlsA, "{\"profiles\":[{\"id\":\"changed\"}]}");
+Check(checkpoint!.Stamp != store.SourceStamp(), "a subsequent local edit invalidates the Drive checkpoint");
 Console.WriteLine("Database test root: " + root);
 
 static void Check(bool condition, string description)

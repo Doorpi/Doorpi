@@ -194,6 +194,7 @@
     async function _loadJSONs() {
         const requestedProfile = String(window._doorpiCurrentUserId || '');
         const requestedRevision = _menuReloadToken;
+        const current = () => requestedProfile === String(window._doorpiCurrentUserId || '') && requestedRevision === _menuReloadToken;
         const domCards = Array.from(document.querySelectorAll('#gameGrid .card:not(.add-card)'));
         if (domCards.length > 0 && _menuData.games.length > 0) {
             const domMeta = new Map();
@@ -221,67 +222,41 @@
         let loadedGamesFromJson = false;
         let loadedMediaFromJson = false;
         try {
-            const ts = new Date().getTime();
-            const [uRes, gRes, hRes, mhRes, mRes, eRes] = await Promise.allSettled([
-                fetch(`https://data.local/user.json?t=${ts}`),
-                fetch(`https://data.local/games.json?t=${ts}`),
-                fetch(`https://data.local/game-history.json?t=${ts}`),
-                fetch(`https://data.local/media-history.json?t=${ts}`),
-                fetch(`https://data.local/media.json?t=${ts}`),
-                fetch(`https://data.local/emulators.json?t=${ts}`)
-            ]);
-
-            if (uRes.status === 'fulfilled' && uRes.value.ok) {
-                const storedUser = await uRes.value.json();
+            const read = async path => {
+                const response = await fetch('https://data.local/' + path + '.json', {cache:'no-store'});
+                return response.ok ? await response.json() : null;
+            };
+            const results = await Promise.allSettled(['user','games','game-history','media-history','media','emulators'].map(read));
+            if (!current()) return;
+            const [storedUser, games, history, mediaHistory, media, emulators] =
+                results.map(result => result.status === 'fulfilled' ? result.value : null);
+            if (storedUser) {
                 const liveUser = window._doorpiProfile || {};
                 _menuData.user = {
-                    ...storedUser,
-                    ...liveUser,
+                    ...storedUser, ...liveUser,
                     HasSteamGridApiKey: !!(liveUser.HasSteamGridApiKey ?? storedUser.SteamGridApiKey),
-                    HasPin: !!(liveUser.HasPin ?? storedUser.PinCode),
-                    SteamGridApiKey: '',
-                    PinCode: ''
+                    HasPin: !!(liveUser.HasPin ?? storedUser.PinCode), SteamGridApiKey: '', PinCode: ''
                 };
             }
-            if (gRes.status === 'fulfilled' && gRes.value.ok) {
-                const games = await gRes.value.json();
-                if (requestedProfile !== String(window._doorpiCurrentUserId || '') || requestedRevision !== _menuReloadToken) return;
-                _menuData.gamesTotal = Array.isArray(games) ? games.length : null;
-                _menuData.games = Array.isArray(games)
-                    ? games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'))
-                    : games;
+            if (Array.isArray(games)) {
+                _menuData.gamesTotal = games.length;
+                _menuData.games = games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'));
                 loadedGamesFromJson = true;
             }
-            if (hRes.status === 'fulfilled' && hRes.value.ok) {
-                const history = await hRes.value.json();
-                _menuData.history = Array.isArray(history) ? history : [];
-            }
-            if (mhRes.status === 'fulfilled' && mhRes.value.ok) {
-                const mediaHistory = await mhRes.value.json();
-                _menuData.mediaHistory = Array.isArray(mediaHistory) ? mediaHistory : [];
-            }
-            if (mRes.status === 'fulfilled' && mRes.value.ok) {
-                _menuData.media = await mRes.value.json();
-                loadedMediaFromJson = true;
-            }
-            if (eRes.status === 'fulfilled' && eRes.value.ok) {
-                const emulators = await eRes.value.json();
-                _menuData.emulators = Array.isArray(emulators) ? emulators : [];
-            }
-            if ((!_menuData.emulators || _menuData.emulators.length === 0) && window._doorpiCurrentUserId) {
-                try {
-                    const userId = encodeURIComponent(String(window._doorpiCurrentUserId));
-                    const userEmulators = await fetch(`https://data.local/users/${userId}/emulators.json?t=${ts}`);
-                    if (userEmulators.ok) {
-                        const emulators = await userEmulators.json();
-                        _menuData.emulators = Array.isArray(emulators) ? emulators : [];
-                    }
-                } catch (_) { }
+            if (Array.isArray(history)) _menuData.history = history;
+            if (Array.isArray(mediaHistory)) _menuData.mediaHistory = mediaHistory;
+            if (Array.isArray(media)) { _menuData.media = media; loadedMediaFromJson = true; }
+            if (Array.isArray(emulators)) _menuData.emulators = emulators;
+            if (!_menuData.emulators?.length && requestedProfile) {
+                const perUser = await read('users/' + encodeURIComponent(requestedProfile) + '/emulators');
+                if (!current()) return;
+                if (Array.isArray(perUser)) _menuData.emulators = perUser;
             }
         } catch (e) {
             console.warn("Fetch bloqueado pelo WebView (CORS). Usando fallback local...", e);
         }
 
+        if (!current()) return;
         if (!_menuData.user || Object.keys(_menuData.user).length === 0) {
             _menuData.user = window._doorpiProfile || {};
         }

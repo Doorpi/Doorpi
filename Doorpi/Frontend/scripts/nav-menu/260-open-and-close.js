@@ -1,42 +1,3 @@
-    // Prepare only the initial games viewport, behind Entrando. No focus,
-    // history/settings reads, inactive app grid or remaining card batches.
-    window.prepareDoorpiNavMenuEntry = async function (sessionValid = () => true) {
-        if (!window._userSwitching || _navMenuPhase !== 'closed') return;
-        const profile = String(window._doorpiCurrentUserId || '');
-        const revision = _menuReloadToken;
-        const valid = () => sessionValid() && window._userSwitching &&
-            profile === String(window._doorpiCurrentUserId || '') && revision === _menuReloadToken &&
-            _navMenuPhase === 'closed';
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 900);
-        try {
-            const response = await fetch(`https://data.local/games.json?t=${Date.now()}`, { signal: controller.signal });
-            if (!response.ok || !valid()) return;
-            const games = await response.json();
-            if (!valid() || !Array.isArray(games)) return;
-            _menuData.gamesTotal = games.length;
-            _menuData.games = games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'));
-            _buildOverlay();
-            _overlay.inert = true;
-            _overlay.style.display = 'flex';
-            _attachDualPane(document.getElementById('navContentBody'));
-            _applyPaneVisibility('games');
-            await Promise.race([
-                _lazyGrid?.warmInitialPage?.() || Promise.resolve(),
-                new Promise(resolve => setTimeout(resolve, 400))
-            ]);
-        } catch (error) {
-            // Optional preparation: normal opening retains its loading fallback.
-            if (error.name !== 'AbortError') console.warn('Nav-menu preparation deferred', error);
-        } finally {
-            clearTimeout(timeout);
-            if (_navMenuPhase === 'closed' && _overlay) {
-                _overlay.style.display = 'none';
-                _overlay.inert = false;
-            }
-        }
-    };
-
     // ── Abrir / Fechar ────────────────────────────────────────────────────────
     async function open(startIdx = 0) {
         if (window.isDoorpiUpdatePromptOpen?.() || document.querySelector('.doorpi-update-prompt.is-visible')) return;
@@ -63,12 +24,12 @@
         _overlay.style.display = 'flex';
         window.updateNavHint?.();
         const loading = _loadJSONs();
-        if (!_dualPaneContainer) await loading;
+        if (!_dualPaneContainer || _dirtyLibraryPanes.size) await loading;
         if (lifecycleToken !== _navMenuLifecycleToken || !window.isNavMenuOpen || _navMenuPhase !== 'opening') return;
 
         const body = document.getElementById('navContentBody');
-        if (body) {
-            const initialPane = CATS[_catIdx]?.id === 'media' ? 'media' : 'games';
+        const initialPane = CATS[_catIdx]?.id;
+        if (body && (initialPane === 'games' || initialPane === 'media')) {
             _attachDualPane(body);
             _applyPaneVisibility(initialPane);
             const initialGrid = initialPane === 'media' ? _lazyGridMedia : _lazyGrid;
@@ -99,9 +60,10 @@
         }));
     }
 
-    function close() {
+    function close(afterClose) {
         if (!window.isNavMenuOpen || _navMenuPhase === 'closing') return;
         _clearProfileOverviewCarousel();
+        _stopPersonalizationPreview();
         _stopLibraryDirectionHold({ settle: false });
         if (_settingsSubView === 'bluetooth' && _bluetoothUpdateStatus?.discovering)
             postToHost?.({ action: 'stopBluetoothDiscovery' });
@@ -128,6 +90,7 @@
             _navMenuPhase = 'closed';
             window._navMenuPhase = _navMenuPhase;
             window.resumeDoorpiArtworkAfterTransition?.(_lastFocus);
+            if (typeof afterClose === 'function') afterClose();
         });
         _overlay?.classList.remove('visible');
     }

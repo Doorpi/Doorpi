@@ -1,242 +1,129 @@
-    // ── SEAMLESS WEB AUDIO PLAYER (WAKE + LOOP COMBINADOS) ────────────────
+    // Stream the soundscape. Only the short overlap at the loop boundary needs two voices.
     class SeamlessPlayer {
         constructor(maxVolume) {
-            this.ctx = null;
-            this.wakeBuffer = null;
-            this.ambienceBuffer = null;
-            this.wakeNode = null;
-            this.ambienceNode = null;
-            this.ambienceNodes = [];
-            this.ambienceScheduler = null;
-            this.nextAmbienceStart = 0;
-            this.scheduleAheadTime = 5.0;
-            this.ambienceCrossfadeTime = 0.12;
-            this.gainNode = null;
-            this.isLoaded = false;
-            this.isPlaying = false;
             this.maxVolume = maxVolume;
-            this.volumeScale = 1;
             this.volume = maxVolume;
-            this.suspendTimeout = null;
+            this.crossfade = 0.12;
+            this.requested = false;
+            this.current = null;
+            this.voices = [];
         }
 
-        async init() {
-            try {
-                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-                this.gainNode = this.ctx.createGain();
-                this.gainNode.gain.value = 0; // Começa totalmente mutado
-                this.gainNode.connect(this.ctx.destination);
-
-                const [wakeRes, ambienceRes] = await Promise.all([
-                    fetch('./wake.wav'),
-                    fetch('./ambience.wav')
-                ]);
-                const [wakeArray, ambienceArray] = await Promise.all([
-                    wakeRes.arrayBuffer(),
-                    ambienceRes.arrayBuffer()
-                ]);
-
-                this.wakeBuffer = await this.ctx.decodeAudioData(wakeArray);
-                this.ambienceBuffer = await this.ctx.decodeAudioData(ambienceArray);
-
-                // Cria e conecta as fontes de áudio uma única vez
-                this.wakeNode = this.ctx.createBufferSource();
-                this.wakeNode.buffer = this.wakeBuffer;
-                this.wakeNode.connect(this.gainNode);
-
-                // Inicia a execução imediatamente em background
-                const now = this.ctx.currentTime;
-                this.wakeNode.start(now);
-                const ambienceStart = now + this.wakeBuffer.duration;
-                this.ambienceNode = this.scheduleAmbienceNode(ambienceStart, { fadeIn: false });
-                this.nextAmbienceStart = ambienceStart + this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-                this.startAmbienceScheduler();
-
-                // Suspende o contexto inicialmente para não consumir recursos
-                await this.ctx.suspend();
-
-                this.isLoaded = true;
-                window._startSystemAudio();
-
-            } catch (e) {
-                console.warn("Falha ao inicializar buffers da Web Audio API:", e);
-            }
+        context() {
+            return this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
         }
 
-        trackAmbienceNode(node, nodeGain) {
-            const entry = { node, nodeGain };
-            this.ambienceNodes.push(entry);
-            node.onended = () => {
-                this.ambienceNodes = this.ambienceNodes.filter(item => item !== entry);
-                try { node.disconnect(); } catch { }
-                try { nodeGain.disconnect(); } catch { }
-            };
+        createVoice(file) {
+            const ctx = this.context();
+            const media = new Audio();
+            media.preload = 'metadata';
+            media.src = './' + file;
+            const gain = ctx.createGain();
+            ctx.createMediaElementSource(media).connect(gain);
+            gain.connect(this.master);
+            const voice = { media, gain, file };
+            const schedule = () => this.scheduleBoundary(voice);
+            media.addEventListener('playing', schedule);
+            media.addEventListener('durationchange', schedule);
+            media.addEventListener('ended', () => this.advance(voice));
+            this.voices.push(voice);
+            return voice;
         }
 
-        scheduleAmbienceNode(startAt, options = {}) {
-            if (!this.ctx || !this.gainNode || !this.ambienceBuffer) return;
-
-            const node = this.ctx.createBufferSource();
-            const nodeGain = this.ctx.createGain();
-            const fade = Math.min(this.ambienceCrossfadeTime, this.ambienceBuffer.duration / 4);
-            const endAt = startAt + this.ambienceBuffer.duration;
-            const fadeIn = options.fadeIn !== false;
-
-            node.buffer = this.ambienceBuffer;
-            node.loop = false;
-            node.connect(nodeGain);
-            nodeGain.connect(this.gainNode);
-
-            if (fadeIn) {
-                nodeGain.gain.setValueAtTime(0.0001, startAt);
-                nodeGain.gain.linearRampToValueAtTime(1, startAt + fade);
-            } else {
-                nodeGain.gain.setValueAtTime(1, startAt);
-            }
-            nodeGain.gain.setValueAtTime(1, Math.max(startAt + fade, endAt - fade));
-            nodeGain.gain.linearRampToValueAtTime(0.0001, endAt);
-
-            node.start(startAt);
-            this.trackAmbienceNode(node, nodeGain);
-            return node;
-        }
-
-        startAmbienceScheduler() {
-            if (this.ambienceScheduler) {
-                clearInterval(this.ambienceScheduler);
-            }
-
-            const schedule = () => {
-                if (!this.ctx || !this.ambienceBuffer || !this.isPlaying) return;
-
-                const horizon = this.ctx.currentTime + this.scheduleAheadTime;
-                if (this.nextAmbienceStart > 0 && this.nextAmbienceStart < this.ctx.currentTime) {
-                    this.nextAmbienceStart = this.ctx.currentTime + 0.02;
-                }
-                while (this.nextAmbienceStart > 0 && this.nextAmbienceStart < horizon) {
-                    this.scheduleAmbienceNode(this.nextAmbienceStart);
-                    this.nextAmbienceStart += this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-                }
-            };
-
-            schedule();
-            this.ambienceScheduler = setInterval(schedule, 500);
-        }
-
-        stopSources() {
-            if (this.ambienceScheduler) {
-                clearInterval(this.ambienceScheduler);
-                this.ambienceScheduler = null;
-            }
-
-            [this.wakeNode, this.ambienceNode].forEach(node => {
-                try { node?.stop(); } catch { }
-                try { node?.disconnect(); } catch { }
-            });
-            this.ambienceNodes.forEach(entry => {
-                try { entry.node?.stop(); } catch { }
-                try { entry.node?.disconnect(); } catch { }
-                try { entry.nodeGain?.disconnect(); } catch { }
-            });
-            this.wakeNode = null;
-            this.ambienceNode = null;
-            this.ambienceNodes = [];
-            this.nextAmbienceStart = 0;
-        }
-
-        startSources(startAt) {
-            if (!this.ctx || !this.gainNode || !this.wakeBuffer || !this.ambienceBuffer) return;
-
-            this.wakeNode = this.ctx.createBufferSource();
-            this.wakeNode.buffer = this.wakeBuffer;
-            this.wakeNode.connect(this.gainNode);
-
-            this.wakeNode.start(startAt);
-            const ambienceStart = startAt + this.wakeBuffer.duration;
-            this.ambienceNode = this.scheduleAmbienceNode(ambienceStart, { fadeIn: false });
-            this.nextAmbienceStart = ambienceStart + this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-            this.startAmbienceScheduler();
-        }
-
-        async restartFromBeginning() {
-            if (!this.isLoaded) return;
-            this.isPlaying = true;
-
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-                this.suspendTimeout = null;
-            }
-
-            if (this.ctx.state === 'suspended') {
-                await this.ctx.resume();
-            }
-
-            this.stopSources();
+        ramp(gain, target, seconds) {
             const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(0, now);
-            this.startSources(now);
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 1.2);
+            gain.cancelAndHoldAtTime(now);
+            gain.linearRampToValueAtTime(target, now + seconds);
         }
 
-        async play() {
-            if (!this.isLoaded) return;
-            this.isPlaying = true;
+        scheduleBoundary(voice) {
+            if (voice !== this.current || !this.requested || voice.media.paused) return;
+            clearTimeout(this.boundaryTimer);
+            if (voice.file === 'wake.wav' || !Number.isFinite(voice.media.duration)) return;
+            const remaining = voice.media.duration - voice.media.currentTime;
+            this.boundaryTimer = setTimeout(() => {
+                if (voice.media.duration - voice.media.currentTime > this.crossfade + 0.02)
+                    this.scheduleBoundary(voice);
+                else this.advance(voice);
+            }, Math.max(0, remaining - this.crossfade) * 1000);
+        }
 
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-                this.suspendTimeout = null;
-            }
-
-            // Retoma o contexto de áudio nativo do navegador
-            if (this.ctx.state === 'suspended') {
-                await this.ctx.resume();
-            }
-
+        advance(previous) {
+            if (previous !== this.current || !this.requested || !this.volume) return;
+            let next = this.voices.find(v => v.file === 'ambience.wav' && v !== previous);
+            next ??= this.createVoice('ambience.wav');
+            this.current = next;
+            next.media.currentTime = 0;
+            const overlap = !previous.media.ended && previous.file === 'ambience.wav';
             const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            // Fade-in de 1.2 segundos para entrada suave
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 1.2);
+            next.gain.gain.cancelScheduledValues(now);
+            next.gain.gain.setValueAtTime(overlap ? 0 : 1, now);
+            if (overlap) {
+                this.ramp(next.gain.gain, 1, this.crossfade);
+                this.ramp(previous.gain.gain, 0, this.crossfade);
+            }
+            this.startVoice(next);
+        }
+
+        startVoice(voice) {
+            voice.media.play().catch(error => {
+                if (error.name !== 'AbortError') console.warn('Falha na reprodução do ambiente', error);
+            });
+        }
+
+        play() {
+            this.requested = true;
+            clearTimeout(this.pauseTimer);
+            if (!this.volume) return;
+            const ctx = this.context();
+            if (!this.master) {
+                this.master = ctx.createGain();
+                this.master.gain.value = 0;
+                this.master.connect(ctx.destination);
+                this.current = this.createVoice('wake.wav');
+            }
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            this.ramp(this.master.gain, this.volume, 1.2);
+            if (this.current.media.ended) this.advance(this.current);
+            else if (this.current.media.paused) this.startVoice(this.current);
+            else this.scheduleBoundary(this.current);
+        }
+
+        restartFromBeginning() {
+            clearTimeout(this.boundaryTimer);
+            for (const { media } of this.voices) { media.pause(); media.currentTime = 0; }
+            this.current = this.voices[0] ?? null;
+            this.play();
         }
 
         pause(durationMs = 800) {
-            if (!this.isLoaded) return;
-            this.isPlaying = false;
+            this.requested = false;
+            this.fadeOut(durationMs);
+        }
 
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-            }
-
-            const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            // Fade-out suave
-            this.gainNode.gain.linearRampToValueAtTime(0, now + (durationMs / 1000));
-
-            // Suspende a execução de hardware após terminar o fade-out
-            this.suspendTimeout = setTimeout(async () => {
-                if (!this.isPlaying && this.ctx.state === 'running') {
-                    await this.ctx.suspend();
-                }
-            }, durationMs + 50);
+        fadeOut(durationMs) {
+            clearTimeout(this.boundaryTimer);
+            clearTimeout(this.pauseTimer);
+            if (!this.master) return;
+            this.ramp(this.master.gain, 0, durationMs / 1000);
+            this.pauseTimer = setTimeout(() => {
+                for (const { media } of this.voices) media.pause();
+                this.ctx.suspend().catch(() => {});
+            }, durationMs + 30);
         }
 
         setVolumeScale(scale) {
-            const safe = Math.max(0, Math.min(1, Number(scale) || 0));
-            this.volumeScale = safe;
-            this.volume = this.maxVolume * safe;
-            if (!this.gainNode || !this.ctx || !this.isPlaying) return;
-            const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 0.12);
+            const old = this.volume;
+            this.volume = this.maxVolume * Math.max(0, Math.min(1, Number(scale) || 0));
+            if (!this.requested || old === this.volume) return;
+            if (!this.volume) this.fadeOut(120);
+            else if (!old) this.play();
+            else if (this.master) this.ramp(this.master.gain, this.volume, 0.12);
         }
     }
 
     const MAX_AMBIENCE_VOLUME = 0.4;
     window._audioPlayer = new SeamlessPlayer(MAX_AMBIENCE_VOLUME);
-    window._audioPlayer.init();
 
     window._isIntroComplete = false;
     window._doorpiOfficialReturnSuppressUntil = 0;
@@ -384,7 +271,7 @@
         window.DoorpiUiSoundConfig = uiSound;
 
         function ctx() {
-            return window._audioPlayer?.ctx || null;
+            return window._audioPlayer?.context() || null;
         }
 
         function ensureMaster(context) {

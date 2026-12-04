@@ -106,12 +106,14 @@ namespace Doorpi
             base.OnExit(e);
         }
 
-        private void CreateMainWindow()
+        private Doorpi.MainWindow CreateMainWindow(bool deferRuntime = false)
         {
-            MainWindow = new MainWindow();
+            var window = new MainWindow(deferRuntime);
+            MainWindow = window;
             if (LocalTestMode.Enabled) MainWindow.Title = "Doorpi — TESTE SQLITE ISOLADO";
             ShutdownMode = ShutdownMode.OnMainWindowClose;
-            MainWindow.Show();
+            window.Show();
+            return window;
         }
 
         private async Task<bool> PrepareApplicationStateAsync()

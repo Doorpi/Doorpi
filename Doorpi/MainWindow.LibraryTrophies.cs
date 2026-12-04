@@ -205,6 +205,7 @@ public partial class MainWindow
         bool busy=false;
         bool fetching=false;
         var nextScan=DateTimeOffset.MinValue;
+        var nextCatalogCheck=DateTimeOffset.MinValue;
         var retry=new Dictionary<int,DateTimeOffset>();
         long scannedRevision=-1;
         var probes=new Dictionary<string,int>();
@@ -225,7 +226,7 @@ public partial class MainWindow
                     retry.Clear();nextScan=DateTimeOffset.MinValue;scannedRevision=-1;
                     var index=Path.Combine(dir,"local-steam-scan-v1.json");
                     probes=StateStorage.Exists(index) ? JsonSerializer.Deserialize<Dictionary<string,int>>(StateStorage.ReadAllText(index)) ?? throw new InvalidDataException() : new();
-                    if(StateStorage.Exists(cache)) { _localCatalogs=ReadProfileCatalogs(dir)!; ScheduleProfileSync(owner); }
+                    if(StateStorage.Exists(cache)) _localCatalogs=ReadProfileCatalogs(dir)!;
                 }
                 var userPath=Path.Combine(dir,"user.json");
                 var revision=StateStorage.GetRevision(userPath);
@@ -279,11 +280,12 @@ public partial class MainWindow
                         StateStorage.WriteBatchIfRevision(new Dictionary<string,string?>{[indexPath]=JsonSerializer.Serialize(refreshed)},new Dictionary<string,long>{[indexPath]=indexRevision,[userPath]=revision,[gamesPath]=libraryRevision});
                     probes=refreshed;scannedRevision=libraryRevision;_sessionTrophyIds=sessions;
                     _registeredSteamGames=discovered;
-                    nextScan=DateTimeOffset.UtcNow.AddSeconds(30);
+                    nextScan=DateTimeOffset.UtcNow.AddMinutes(5);
+                    nextCatalogCheck=DateTimeOffset.MinValue;
                     ReconcileTrophyObservations(dir,owner,revision,ReadSteamPresentation(dir,generation));
                     if(changed) PublishTrophyChange(owner);
                 }
-                if (!fetching)
+                if (!fetching && _registeredSteamGames.Count > 0 && DateTimeOffset.UtcNow >= nextCatalogCheck)
                 {
                     fetching=true;
                     _ = RefreshCatalogAsync();
@@ -297,7 +299,11 @@ public partial class MainWindow
                         var playing=CurrentTrophySession().App;
                         var candidate=_registeredSteamGames.OrderByDescending(pair=>pair.Key==playing).FirstOrDefault(pair=>!(LocalSteamCatalog.IsStoreGame(pair.Value) && officialData?.Games.Any(g=>g.AppId==pair.Key && g.AchievementsCheckedUtc.HasValue)==true) && retry.GetValueOrDefault(pair.Key)<=DateTimeOffset.UtcNow &&
                             (!_localCatalogs.TryGetValue(pair.Key,out var c) || c.AchievementsCheckedUtc<DateTimeOffset.UtcNow.AddDays(-7)));
-                        if(candidate.Key==0) return;
+                        if(candidate.Key==0)
+                        {
+                            nextCatalogCheck = DateTimeOffset.UtcNow.AddMinutes(1);
+                            return;
+                        }
                         retry[candidate.Key]=DateTimeOffset.UtcNow.AddHours(1);
                         long cacheRevision=StateStorage.GetRevision(cache);
                         var fetched=await Task.Run(()=>FetchLibraryCatalogAsync(candidate.Key,candidate.Value.Name));
@@ -324,7 +330,6 @@ public partial class MainWindow
             long generation = _themeProfileGeneration;
             string dir=Path.Combine(dataFolder,"users",ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
             string userPath=Path.Combine(dir,"user.json");
-            long revision=StateStorage.GetRevision(userPath);
             try
             {
                 watching=true;
@@ -334,6 +339,7 @@ public partial class MainWindow
                 var game = prepared?.Session == _localSession && prepared?.App == id ? prepared.Game : _registeredSteamGames.GetValueOrDefault(id);
                 if (id > 0 && !active.Official && game != null)
                 {
+                    long revision=StateStorage.GetRevision(userPath);
                     var session=_localSession;
                     if(session==null)return;
                     var observed=new Dictionary<string,long>();

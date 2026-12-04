@@ -25,6 +25,7 @@ public partial class MainWindow
     }
 
     private string BootPresentationScript() =>
+        IntroChoiceScript() +
         $"window.__doorpiBootstrapManaged = {((BootSessionClient.IsPresentationManaged || _useNativeBootIntro) ? "true" : "false")}; " +
         $"window.__doorpiSkipBootIntro = {((BootSessionClient.SkipIntro || Volatile.Read(ref _bootInteractiveReady) == 1) ? "true" : "false")}; " +
         $"window.__doorpiPresentationReleased = {(Volatile.Read(ref _bootInteractiveReady) == 1 ? "true" : "false")};";
@@ -44,12 +45,39 @@ public partial class MainWindow
         _ = ObserveBootReadinessAsync();
     }
 
+    private async Task TraceSettledProfileMemoryAsync(string owner, long generation)
+    {
+        try
+        {
+            foreach (int delay in new[] { 30, 90 })
+            {
+                await Task.Delay(TimeSpan.FromSeconds(delay));
+                if (!IsCurrentSession(owner, generation) || webView?.CoreWebView2 == null) return;
+                string stage = delay == 30 ? "profile-memory-30s" : "profile-memory-120s";
+                var heap = GC.GetGCMemoryInfo();
+                BootStartupTrace.Record(stage + "-gc", JsonSerializer.Serialize(new
+                {
+                    allocatedBytes = GC.GetTotalAllocatedBytes(),
+                    managedBytes = GC.GetTotalMemory(forceFullCollection: false),
+                    committedBytes = heap.TotalCommittedBytes,
+                    fragmentedBytes = heap.FragmentedBytes
+                }));
+                BootStartupTrace.RecordProcess(Environment.ProcessId, "DoorpiMain", stage);
+                foreach (var process in webView.CoreWebView2.Environment.GetProcessInfos())
+                    BootStartupTrace.RecordProcess(process.ProcessId, process.Kind.ToString(), stage);
+            }
+        }
+        catch (Exception ex) { BootStartupTrace.Record("profile-memory-unavailable", ex.GetType().Name); }
+    }
+
     private async Task ObserveBootReadinessAsync()
     {
         bool presentationReleased = !BootSessionClient.IsPresentationManaged && !_useNativeBootIntro;
         bool preparedLogged = false;
         var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed < TimeSpan.FromSeconds(90))
+        double mediaTime = -1;
+        TimeSpan lastVideoProgress = TimeSpan.Zero;
+        while (elapsed.Elapsed - lastVideoProgress < TimeSpan.FromSeconds(90))
         {
             if (Volatile.Read(ref _startupRecoveryActive) == 1) return;
             if (DoorpiBootDiagnostics.IsWorkstationLocked())
@@ -77,6 +105,7 @@ public partial class MainWindow
                                 visibility: document.visibilityState,
                                 paint: performance.getEntriesByType('paint').map(p => ({name: p.name, startTime: p.startTime})),
                                 prepared: document.readyState === 'complete' && window.DoorpiIntro?.isPrepared?.() === true,
+                                mediaTime: window.DoorpiIntro?.customPlaybackTime?.() ?? -1,
                                 interactive: window.DoorpiIntro?.isComplete?.() === true && typeof postToHost === 'function' && typeof moveFocus === 'function' &&
                                     (visible('doorpiUserPicker') || visible('setupContainer') ||
                                      (!document.body.classList.contains('doorpi-session-locked') && visible('doorpi-app-ui')))
@@ -88,6 +117,13 @@ public partial class MainWindow
                 if (json.RootElement.ValueKind == JsonValueKind.Object)
                 {
                     bool prepared = json.RootElement.GetProperty("prepared").GetBoolean();
+                    double currentMediaTime = json.RootElement.GetProperty("mediaTime").GetDouble();
+                    if (presentationReleased && currentMediaTime > mediaTime)
+                    {
+                        mediaTime = currentMediaTime;
+                        lastVideoProgress = elapsed.Elapsed;
+                        BootSessionClient.MediaAdvanced();
+                    }
                     if (prepared && !preparedLogged)
                     {
                         preparedLogged = true;

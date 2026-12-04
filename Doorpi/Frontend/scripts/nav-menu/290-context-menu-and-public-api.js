@@ -108,6 +108,25 @@
     // ── Expose ────────────────────────────────────────────────────────────────
     window.openNavMenu = open;
     window.closeNavMenu = close;
+    window._navMenuOpenPersonalization = async function () {
+        const settings = CATS.findIndex(category => category.id === 'settings');
+        if (settings < 0) return;
+        if (!window.isNavMenuOpen) {
+            _startPersonalization(true);
+            _preserveSettingsSubViewOnce = true;
+            await open(settings);
+            if (!window.isNavMenuOpen) {
+                _preserveSettingsSubViewOnce = false;
+                _settingsSubView = null;
+                return;
+            }
+        } else {
+            _startPersonalization(false);
+            _preserveSettingsSubViewOnce = true;
+            _selectCat(settings);
+        }
+        _setTopbarFocus(false);
+    };
     window._navMenuOpenSettings = async function () {
         _catIdx = 2;
         _settingsSubView = null;

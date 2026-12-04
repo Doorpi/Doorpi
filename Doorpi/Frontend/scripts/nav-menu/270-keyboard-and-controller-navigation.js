@@ -80,6 +80,9 @@
         if ((key === 'Escape' || key === 'Backspace') && _libraryInteractionMode === 'filters' &&
             _closeLibraryFilters()) return true;
         if ((key === 'Escape' || key === 'Backspace') && window._navMenuExitReleaseNotesScroll?.()) return true;
+        if ((key === 'Escape' || key === 'Backspace') && CATS[_catIdx]?.id === 'settings' &&
+            (_settingsSubView === 'themes' || _settingsSubView === 'personalization'))
+            return _navContent(key, repeat) === true;
         if ((key === 'L1' || key === 'R1') && window._navMenuCycleSharingSubtab?.(key === 'R1' ? 1 : -1)) return true;
         if (key === 'L1') { window._navMenuCycleTab(-1); return true; }
         if (key === 'R1') { window._navMenuCycleTab(1); return true; }
@@ -361,6 +364,11 @@
     function _navContent(key,repeat = false) {
         const cols = _gridCols();
         const total = _contentItems.length;
+        if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'personalization') {
+            if (key === 'Escape' || key === 'Backspace') { document.getElementById('personalizationBack')?.click(); return true; }
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key))
+                return _navigatePersonalization(key);
+        }
 
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'themes' &&
             ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Backspace'].includes(key)) {
@@ -1080,15 +1088,17 @@
 
     window.addEventListener('doorpi:profile-sync-message', event => {
         const data = event.detail || {};
-        if (data.setup) return;
+        if (data.setup || (data.profileId && !_sameId(data.profileId, window._doorpiCurrentUserId))) return;
         if (data.type === 'profileSyncDataApplied') {
-            const profileId = data.profileId || window._doorpiCurrentUserId || '';
+            const profileId = data.profileId;
             if (_sameId(profileId, window._doorpiCurrentUserId || _menuDataUserId)) {
-                _setMenuUserContext(window._doorpiProfile || _menuData.user, profileId, true);
+                // Retain the current subview, search, scroll and controller selection.
+                if (window.isNavMenuOpen) _reloadSyncedHistory(profileId);
             }
             return;
         }
         if (data.type === 'profileSyncArtworkUpdated') {
+            if (!data.profileId || !_sameId(data.profileId, window._doorpiCurrentUserId)) return;
             const item = (_menuData.history || []).find(entry =>
                 String(entry?.Name || '').localeCompare(String(data.gameName || ''), undefined, { sensitivity: 'base' }) === 0);
             if (!item) return;
@@ -1138,6 +1148,5 @@
                         : (_profileSyncUi.connected ? _t('profileSyncConnected', 'Sincronizado') : _t('profileSyncDisconnected', 'Não conectado')));
         }
         window._refreshProfileSyncAccountUi?.();
-        if (window.isNavMenuOpen && _settingsSubView === 'account') _updateContentFocus();
     });
 

@@ -8,26 +8,26 @@ public partial class App
 {
     private async Task RunCoordinatedShellStartupAsync(string[] args)
     {
-        var experience = new NativeBootExperience();
+        var experience = new NativeBootExperience(showPreparation: false);
         bool monitored = BootSessionClient.IsManaged;
         string path = monitored ? "monitored-child" : "direct";
         var session = new InProcessBootSession(BootSessionClient.SkipIntro);
         BootSessionClient.InProcess = session;
         try
         {
-            await experience.ShowPreparingAsync(false);
             if (!await PrepareApplicationStateAsync()) return;
-            // Controlled comparison: same Explorer preparation as the current
-            // bootstrap. Its availability is not a claim about Chromium's GPU.
+            var window = CreateMainWindow(deferRuntime: true);
+            window.ProtectImmersiveShellStartup();
             await PrepareCompatibilityShellAsync();
+            window.MarkImmersiveWindowFullscreen();
             var budget = new BootStartupBudget(TimeSpan.FromSeconds(90));
-            CreateMainWindow();
+            window.StartDoorpiRuntimeWhenSessionUnlocked();
             await budget.WaitAsync(session.Prepared, () => experience.IsSessionAvailable);
             await budget.WaitAsync(BootSessionClient.WaitForSupervisorPresentationAsync(), () => experience.IsSessionAvailable);
             await experience.ReleasePresentationAsync();
             session.Release();
             DoorpiBootDiagnostics.Log("boot-presentation-released", "path=" + path);
-            await budget.WaitAsync(session.Ready, () => experience.IsSessionAvailable);
+            await budget.WaitAsync(session.Ready, () => experience.IsSessionAvailable, () => session.MediaProgress);
             DoorpiBootDiagnostics.Log("boot-interactive-ready", "path=" + path);
         }
         catch (Exception ex)

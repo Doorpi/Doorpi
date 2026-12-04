@@ -178,40 +178,49 @@
             return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[id] || icons.arrowRight}</svg>`;
         }
 
-        function sidebar() {
+        function hasPendingQuickUpdates() {
             const hasDoorpiUpdate = !!(doorpiStatus?.doorpiUpdateAvailable || doorpiStatus?.updaterUpdateAvailable);
             const hasWindowsUpdate = !!windowsStatus?.rebootRequired || ((windowsStatus?.updates || []).length > 0);
-            const updateDot = hasDoorpiUpdate || hasWindowsUpdate ? '<span class="dq-dot"></span>' : '';
-            const items = [
-                ['updates', t('updatesTitle'), updateDot],
-                ['storage', t('quickStorageLabel'), ''],
-                ['screenshots', t('screenshotGalleryTitle'), ''],
-                ['sound', t('soundTitle'), ''],
-                ['connectivity', t('navSetConnectivity'), ''],
-                ['files', t('fileExplorerTitle'), ''],
-                ['settings', t('navSettings'), '']
+            return hasDoorpiUpdate || hasWindowsUpdate;
+        }
+
+        function sidebar() {
+            const updateDot = `<span class="dq-dot" aria-hidden="true" ${hasPendingQuickUpdates() ? '' : 'hidden'}></span>`;
+            const groups = [
+                ['quickSystem', [
+                    ['sound', 'soundTitle'],
+                    ['connectivity', 'navSetConnectivity'],
+                    ['controls', 'controlsSettingsTitle'],
+                    ['storage', 'quickStorageLabel'],
+                    ['updates', 'updatesTitle'],
+                    ['settings', 'quickGeneralSettings']
+                ]],
+                ['quickContentGroup', [
+                    ['screenshots', 'screenshotGalleryTitle'],
+                    ['files', 'fileExplorerTitle']
+                ]],
+                ['quickDoorpiGroup', [
+                    ['personalization', 'personalizationTitle']
+                ]]
             ];
+            const row = ([id, label]) => `
+                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
+                    <span class="dq-menu-label">${t(label)}</span>
+                    <span class="dq-menu-trailing" aria-hidden="true">
+                        ${id === 'updates' ? updateDot : ''}
+                        <span class="dq-menu-open"><span class="gp-face-btn gp-a">A</span><span>${t('quickOpen')}</span></span>
+                    </span>
+                </button>`;
             return `
                 <aside class="dq-sidebar">
                     <header class="dq-brand"><h2 class="dq-title">${t('quickPanel')}</h2></header>
-                    <div class="dq-menu">
-                        ${items.map(([id, label, badge]) => `
-                            <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
-                                <span class="dq-menu-label">
-
-                                    <span class="dq-menu-copy"><strong>${label}</strong></span>
-                                </span>
-                                ${badge}
-                            </button>
-                        `).join('')}
-                    </div>
+                    ${groups.map(([title, entries]) => `
+                        <section class="dq-menu" aria-labelledby="dq-group-${title}">
+                            <h3 class="dq-menu-group-title" id="dq-group-${title}">${t(title)}</h3>
+                            ${entries.map(row).join('')}
+                        </section>`).join('')}
                     <div class="dq-menu dq-sidebar-bottom">
-                        <button class="dq-menu-btn ${section === 'power' ? 'active' : ''}" data-section="power" tabindex="0">
-                            <span class="dq-menu-label">
-                                <span class="dq-menu-ico">${iconSvg('power')}</span>
-                                <span>${t('quickPower', 'Energia')}</span>
-                            </span>
-                        </button>
+                        ${row(['power', 'quickPower'])}
                     </div>
                 </aside>
             `;

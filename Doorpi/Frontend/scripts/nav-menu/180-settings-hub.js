@@ -99,6 +99,7 @@
 
     function _renderSettings(body) {
         body.classList.toggle('settings-home-active', !_settingsSubView);
+        if (_settingsSubView === 'personalization') { _renderPersonalization(body); return; }
         if (_settingsSubView === 'themes') { _renderThemes(body); return; }
         if (_settingsSubView === 'webPermissions') { _renderWebPermissions(body); return; }
         if (_settingsSubView) {
@@ -117,9 +118,9 @@
         const entries = [
             {
                 id: 'setThemes', group: 'Experiência', icon: svgVideo,
-                title: 'Temas', short: 'Combine visuais por área da interface',
-                description: 'Adicione pacotes e escolha o visual da home, dos menus, dos popups e da tela de perfis.',
-                scope: ['Temas instalados', 'Escolha por área', 'Padrão disponível', 'Tela de perfis'], action: 'themes'
+                title: 'Personalização do sistema', short: 'Temas, introdução e som de conquistas',
+                description: 'Escolha o que aparece ao ligar o Doorpi e personalize o visual da interface.',
+                scope: ['Introdução', 'Vídeo personalizado', 'Temas', 'Som de conquistas'], action: 'personalization'
             },
             {
                 id: 'setAccount', group: 'Conta', icon: svgUser,
@@ -267,9 +268,9 @@
             });
             button.addEventListener('click', () => {
                 switch (entry.action) {
-                    case 'themes':
-                        _settingsSubView = 'themes'; _contentIdx = 0;
-                        _renderContent('settings'); _updateContentFocus();
+                    case 'personalization':
+                        _startPersonalization(false);
+                        _renderContent('settings'); _setTopbarFocus(false);
                         break;
                     case 'account':
                         _settingsReturnToRoot = false;

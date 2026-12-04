@@ -284,59 +284,8 @@ public sealed class GoogleDriveSyncService
         }
     }
 
-    public async Task<RemoteProfilePhotoPayload?> DownloadProfilePhotoAsync(
-        string profileId,
-        Action<CloudProfilePhotoV1>? onMetadataReady = null,
-        CancellationToken cancellationToken = default)
-    {
-        SemaphoreSlim gate = Gate(profileId);
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            using GoogleOAuthSession? session = await RequireSessionAsync(profileId, cancellationToken)
-                .ConfigureAwait(false);
-            if (session == null) return null;
-
-            using var drive = new GoogleDriveAppDataClient(session, _applicationName);
-            RemoteFileContent? profileFile = await drive.DownloadFileAsync(RemoteProfileFileName, cancellationToken)
-                .ConfigureAwait(false);
-            if (profileFile == null) return null;
-
-            CloudProfileV1? profile = ProfileSyncSerializer.DeserializeProfile(
-                Encoding.UTF8.GetString(profileFile.Content));
-            if (profile == null ||
-                profile.SchemaVersion < 1 ||
-                profile.SchemaVersion > ProfileSyncSnapshotFactory.CurrentSchemaVersion)
-                throw new InvalidDataException("O perfil remoto usa um formato inválido ou incompatível.");
-
-            CloudProfilePhotoV1 photo = profile.ProfilePhoto ?? new CloudProfilePhotoV1();
-            if (photo.HasPhoto) onMetadataReady?.Invoke(photo);
-            if (!photo.HasPhoto)
-                return new RemoteProfilePhotoPayload(photo, null);
-
-            RemoteFileContent? photoFile = await drive.DownloadFileAsync(RemoteProfilePhotoFileName, cancellationToken)
-                .ConfigureAwait(false);
-            if (photoFile == null)
-                throw new InvalidDataException("A foto declarada no perfil remoto não foi encontrada.");
-            if (photoFile.Content.Length is 0 or > 8_000_000)
-                throw new InvalidDataException("A foto remota excede o limite permitido ou está vazia.");
-
-            string actualHash = ProfileSyncSerializer.ComputeBinaryHash(photoFile.Content);
-            if (!string.IsNullOrWhiteSpace(photo.ContentHash) &&
-                !string.Equals(actualHash, photo.ContentHash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("A foto remota não corresponde ao hash informado pelo perfil.");
-
-            return new RemoteProfilePhotoPayload(photo, photoFile.Content);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw;
-        }
-        finally
-        {
-            gate.Release();
-        }
-    }
+    public Task<bool> HasStoredAuthorizationAsync(string profileId)
+        => _oauth.HasStoredAuthorizationAsync(profileId);
 
     public async Task<byte[]?> DownloadProfileCoverAsync(
         string profileId,
@@ -362,7 +311,7 @@ public sealed class GoogleDriveSyncService
         finally { gate.Release(); }
     }
 
-    public async Task<ProfileSyncResult> SyncAsync(
+    public Task<ProfileSyncResult> SyncAsync(
         string profileId,
         CloudProfileV1 localProfile,
         byte[]? localProfilePhoto = null,
@@ -370,6 +319,14 @@ public sealed class GoogleDriveSyncService
         byte[]? localProfileCover = null)
     {
         ArgumentNullException.ThrowIfNull(localProfile);
+        return SyncAsync(profileId, () => (localProfile, localProfilePhoto, localProfileCover), cancellationToken, useStoredVerification: false);
+    }
+
+    internal async Task<ProfileSyncResult> SyncAsync(string profileId,
+        Func<(CloudProfileV1 Profile, byte[]? Photo, byte[]? Cover)> createLocal,
+        CancellationToken cancellationToken, bool useStoredVerification = true)
+    {
+        var local = new Lazy<(CloudProfileV1 Profile, byte[]? Photo, byte[]? Cover)>(createLocal);
         SemaphoreSlim gate = Gate(profileId);
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -382,10 +339,35 @@ public sealed class GoogleDriveSyncService
                 .ConfigureAwait(false);
             if (session == null) return DisconnectedResult();
             using var drive = new GoogleDriveAppDataClient(session, _applicationName);
-            RemoteProfilePayload? remote = await DownloadRemoteAsync(drive, cancellationToken).ConfigureAwait(false);
+            string[] names = [RemoteProfileFileName, RemoteProfilePhotoFileName, RemoteProfileCoverFileName];
+            string? stamp = useStoredVerification ? store.SourceStamp() : null;
+            var files = await drive.FindFilesAsync(names, cancellationToken).ConfigureAwait(false);
+            if (!files.TryGetValue(RemoteProfileFileName, out var metadata)) return RemoteMissingResult();
+            var versions = System.Text.Json.JsonSerializer.Serialize(names.Select(name => files.GetValueOrDefault(name))
+                .Select(file => file == null ? null : new[] { file.Id, file.Revision, file.ContentHash }));
+            bool cacheable = stamp != null && files.Values.All(file => file.Id.Length > 0 && file.Revision.Length > 0);
+            var proof = cacheable ? store.ReadVerification() : null;
+            if (proof != null && state.PendingAction == null && state.PendingConflict == null && state.LastSyncedAtUtc.HasValue &&
+                state.VerifiedSnapshot.Length > 0 && state.RemoteProfileFileId == metadata.Id && state.RemoteProfileRevision == metadata.Revision &&
+                proof.Stamp == stamp && proof.SnapshotKey == state.VerifiedSnapshot && proof.RemoteVersions == versions && store.SourceStamp() == stamp)
+                return new ProfileSyncResult { Status = SyncStatus.Synced, Message = "Perfil sincronizado." };
+
+            var (localProfile, localProfilePhoto, localProfileCover) = local.Value;
+            if (state.MatchesVerifiedSnapshot(localProfile, metadata) &&
+                MatchesAsset(files.GetValueOrDefault(RemoteProfilePhotoFileName), localProfile.ProfilePhoto.HasPhoto,
+                    state.RemotePhotoFileId, state.RemotePhotoRevision, localProfilePhoto) &&
+                MatchesAsset(files.GetValueOrDefault(RemoteProfileCoverFileName), localProfile.Cover.HasCover,
+                    state.RemoteCoverFileId, state.RemoteCoverRevision, localProfileCover))
+            {
+                if (cacheable && store.SourceStamp() == stamp)
+                    store.WriteVerification(new(stamp!, state.VerifiedSnapshot, versions));
+                return new ProfileSyncResult { Status = SyncStatus.Synced, Message = "Perfil sincronizado." };
+            }
+
+            var remote = await DownloadRemoteAsync(drive, cancellationToken, metadata, files).ConfigureAwait(false);
             if (remote == null) return RemoteMissingResult();
 
-            return await EvaluateRemoteAsync(
+            var result = await EvaluateRemoteAsync(
                 profileId,
                 localProfile,
                 localProfilePhoto,
@@ -395,6 +377,15 @@ public sealed class GoogleDriveSyncService
                 remote,
                 drive,
                 cancellationToken).ConfigureAwait(false);
+            // Bind the acknowledgement only to the exact files observed before this merge.
+            if (cacheable && result.Status == SyncStatus.Downloaded && result.RemoteRevision == metadata.Revision &&
+                result.RemoteProfile is { } merged &&
+                MatchesAsset(files.GetValueOrDefault(RemoteProfilePhotoFileName), merged.ProfilePhoto.HasPhoto,
+                    remote.PhotoFile?.Id ?? "", remote.PhotoFile?.Revision ?? "", result.RemoteProfilePhoto) &&
+                MatchesAsset(files.GetValueOrDefault(RemoteProfileCoverFileName), merged.Cover.HasCover,
+                    "", "", result.RemoteProfileCover ?? localProfileCover))
+                result.VerifiedRemoteVersions = versions;
+            return result;
         }
         catch (RemoteFileChangedException)
         {
@@ -410,6 +401,7 @@ public sealed class GoogleDriveSyncService
                 using var drive = new GoogleDriveAppDataClient(session, _applicationName);
                 RemoteProfilePayload? remote = await DownloadRemoteAsync(drive, cancellationToken).ConfigureAwait(false);
                 if (remote == null) return RemoteMissingResult();
+                var (localProfile, localProfilePhoto, localProfileCover) = local.Value;
                 return await EvaluateRemoteAsync(
                     profileId,
                     localProfile,
@@ -725,7 +717,8 @@ public sealed class GoogleDriveSyncService
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, string?>? localWrites = null,
         IReadOnlyDictionary<string, long>? expectedRevisions = null,
-        CloudProfileV1? remoteBaseline = null)
+        CloudProfileV1? remoteBaseline = null,
+        bool verifiedLocalProjection = false, string? verifiedRemoteVersions = null)
     {
         ArgumentNullException.ThrowIfNull(appliedProfile);
         SemaphoreSlim gate = Gate(profileId);
@@ -738,12 +731,18 @@ public sealed class GoogleDriveSyncService
             var baseline = remoteBaseline ?? appliedProfile;
             state.LastSyncedContentHash = ProfileSyncSerializer.ComputeContentHash(baseline);
             state.LastSyncedAtUtc = DateTimeOffset.UtcNow;
+            // Only the caller that compared and atomically writes the local projection can attest it.
+            state.VerifiedSnapshot = verifiedLocalProjection && localWrites != null && expectedRevisions != null &&
+                state.RemoteProfileFileId.Length > 0 && remoteRevision.Length > 0 && state.RemoteProfileRevision == remoteRevision
+                ? appliedProfile.VerificationKey(new RemoteAppDataFile { Id = state.RemoteProfileFileId, Revision = remoteRevision })
+                : "";
             state.RemoteProfileRevision = remoteRevision;
             state.PendingAction = null;
             state.PendingLocalContentHash = "";
             state.PendingConflict = null;
             state.ConflictPromptDeferred = false;
-            await store.SaveSynchronizedAsync(state, baseline, cancellationToken, localWrites, expectedRevisions).ConfigureAwait(false);
+            await store.SaveSynchronizedAsync(state, baseline, cancellationToken, localWrites, expectedRevisions,
+                state.VerifiedSnapshot.Length > 0 ? verifiedRemoteVersions : null).ConfigureAwait(false);
         }
         finally
         {
@@ -883,12 +882,32 @@ public sealed class GoogleDriveSyncService
         };
     }
 
+    private static bool MatchesAsset(RemoteAppDataFile? metadata,
+        bool required, string id, string revision, byte[]? localBytes)
+    {
+        if (!required) return true;
+        if (metadata == null) return false;
+        if (id.Length > 0 && revision.Length > 0 && metadata.Id == id && metadata.Revision == revision) return true;
+        // Covers may have been fetched lazily after the merge base was recorded.
+        return localBytes is { Length: > 0 } && string.Equals(metadata.ContentHash,
+            Convert.ToHexString(System.Security.Cryptography.MD5.HashData(localBytes)), StringComparison.OrdinalIgnoreCase);
+    }
+
     private static async Task<RemoteProfilePayload?> DownloadRemoteAsync(
         GoogleDriveAppDataClient drive,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RemoteAppDataFile? metadata = null,
+        IReadOnlyDictionary<string, RemoteAppDataFile>? files = null)
     {
-        RemoteFileContent? profileFile = await drive.DownloadFileAsync(RemoteProfileFileName, cancellationToken)
-            .ConfigureAwait(false);
+        async Task<RemoteFileContent?> ReadAsset(string name)
+        {
+            if (files == null) return await drive.DownloadFileAsync(name, cancellationToken).ConfigureAwait(false);
+            return files.TryGetValue(name, out var file)
+                ? await drive.DownloadFileAsync(file, cancellationToken).ConfigureAwait(false) : null;
+        }
+        RemoteFileContent? profileFile = metadata == null
+            ? await drive.DownloadFileAsync(RemoteProfileFileName, cancellationToken).ConfigureAwait(false)
+            : await drive.DownloadFileAsync(metadata, cancellationToken).ConfigureAwait(false);
         if (profileFile == null) return null;
 
         CloudProfileV1? profile = ProfileSyncSerializer.DeserializeProfile(Encoding.UTF8.GetString(profileFile.Content));
@@ -964,10 +983,14 @@ public sealed class GoogleDriveSyncService
         }
 
         RemoteFileContent? photo = profile.ProfilePhoto.HasPhoto
-            ? await drive.DownloadFileAsync(RemoteProfilePhotoFileName, cancellationToken).ConfigureAwait(false)
+            ? await ReadAsset(RemoteProfilePhotoFileName).ConfigureAwait(false)
             : null;
+        if (profile.ProfilePhoto.HasPhoto && (photo == null || photo.Content.Length is 0 or > 8_000_000 ||
+            (!string.IsNullOrEmpty(profile.ProfilePhoto.ContentHash) && !string.Equals(profile.ProfilePhoto.ContentHash,
+                ProfileSyncSerializer.ComputeBinaryHash(photo.Content), StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidDataException("A foto do perfil remoto está ausente ou inválida.");
         RemoteFileContent? cover = profile.SchemaVersion < 8 && profile.Cover.HasCover
-            ? await drive.DownloadFileAsync(RemoteProfileCoverFileName, cancellationToken).ConfigureAwait(false)
+            ? await ReadAsset(RemoteProfileCoverFileName).ConfigureAwait(false)
             : null;
         byte[]? coverBytes = cover?.Content ?? legacyCoverBytes;
         if (coverBytes is { Length: > 0 } &&
@@ -1022,6 +1045,7 @@ public sealed class GoogleDriveSyncService
         state.RemotePhotoRevision = remote.PhotoFile?.Revision ?? "";
         state.RemoteCoverFileId = remote.CoverFile?.Id ?? "";
         state.RemoteCoverRevision = remote.CoverFile?.Revision ?? "";
+        state.VerifiedSnapshot = synchronizedProfile.VerificationKey(remote.ProfileFile);
         state.LastSyncedContentHash = ProfileSyncSerializer.ComputeContentHash(synchronizedProfile);
         state.LastSyncedAtUtc = DateTimeOffset.UtcNow;
         state.PendingAction = null;

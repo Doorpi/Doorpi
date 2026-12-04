@@ -42,16 +42,16 @@
         const keys=['export','exporting','identifying','saving','unavailable','captureError','changed','openError','title'];
         return {action:'steamConnect',texts:Object.fromEntries(keys.map(key=>[key,_t('steam.'+key)]))};
     }
-    function _steamView() {
+    function _steamView(requestStatus = true) {
         const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
         if (_steamProfileView.profileId !== profileId) {
             _steamProfileView = { profileId, requested:false, games:[] };
             _steamAchievementGame = 0; _steamAchievementOffset = 0; _steamAchievementDetail = null;
             ++_steamAchievementRequest;
         }
-        if (profileId && !_steamProfileView.requested) {
+        if (requestStatus && profileId && !_steamProfileView.requested) {
             _steamProfileView.requested = true;
-            postToHost?.({ action:'steamProfileStatus' });
+            postToHost?.({ action:'steamProfileStatus', profileId, profileArtwork:true });
         }
         return _steamProfileView;
     }
@@ -184,7 +184,7 @@
         },8000);
     }
     function _acceptSteamPresentation(data) {
-        const state = _steamView();
+        const state = _steamView(false);
         if (!state.profileId || String(data.profileId) !== state.profileId) return;
         if (!state.gameOrder && ['earned','hours','recent'].includes(data.gameOrder)) state.gameOrder=data.gameOrder;
         if (data.type === 'steamProfileStatus' && data.silent) {
@@ -195,6 +195,8 @@
                 state[key] = data[key];
             const view = document.querySelector('.nav-achievements-profile');
             view?.refreshTrophies?.(data);
+            document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
+            document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
             for (const [tier,count] of Object.entries({...state.medals,platinum:state.completedGames})) {
                 for (const value of document.querySelectorAll('.nav-achievement-summary .nav-medal-'+tier+' strong')) {
                     const text = Number(count || 0).toLocaleString();
@@ -204,26 +206,17 @@
             return;
         }
         if (data.type === 'steamProfileStatus') {
-            const hadIndex = state.receivedTrophyIndex;
-            if (Array.isArray(data.achievementIndex)) state.receivedTrophyIndex = true;
+            const summaryChanged = ['achievementCount','completedGames','achievementGames','gameCount'].some(key => data[key] != null && data[key] !== state[key]);
             if (!data.busy) state.userRequestedSync = false;
             for (const key of ['hasKey','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
                 if (data[key] != null) state[key] = data[key];
             window._refreshSteamProfileSyncUi?.();
-            if (hadIndex && Array.isArray(data.achievementIndex)) {
+            if (Array.isArray(data.achievementIndex)) {
                 _acceptSteamPresentation({...data,silent:true});
-                return;
+            } else if (summaryChanged) {
+                document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
             }
-            if (Array.isArray(data.achievementIndex)) state.games = [...data.achievementIndex].sort((a,b) => b.unlocked-a.unlocked || b.total-a.total || a.Name.localeCompare(b.Name));
-            if (Array.isArray(data.achievementIndex) && !state.games.some(game => game.AppId === _steamAchievementGame)) {
-                if (_steamAchievementGame) state.openGame = null;
-                _steamAchievementGame = 0;
-                _steamAchievementDetail = null;
-                ++_steamAchievementRequest;
-            }
-            document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
-            if (data.busy || !Array.isArray(data.achievementIndex)) return;
-            document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
+            return;
         } else {
             if (data.requestId !== String(_steamAchievementRequest) || data.appId !== _steamAchievementGame) return;
             if (_steamAchievementOffset && _steamAchievementDetail) {

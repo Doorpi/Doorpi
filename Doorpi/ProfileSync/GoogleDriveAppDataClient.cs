@@ -39,6 +39,27 @@ public sealed class GoogleDriveAppDataClient : IDisposable
             .FirstOrDefault();
     }
 
+    internal async Task<Dictionary<string, RemoteAppDataFile>> FindFilesAsync(
+        IReadOnlyList<string> names, CancellationToken cancellationToken)
+    {
+        var request = _drive.Files.List();
+        request.Spaces = "appDataFolder";
+        request.Q = "(" + string.Join(" or ", names.Select(name => $"name = '{EscapeQueryValue(name)}'")) + ") and trashed = false";
+        request.Fields = $"nextPageToken,files({FileFields})";
+        request.OrderBy = "modifiedTime desc";
+        request.PageSize = 100;
+        var files = new List<GoogleFile>();
+        do
+        {
+            var page = await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            if (page.Files != null) files.AddRange(page.Files);
+            request.PageToken = page.NextPageToken;
+        } while (!string.IsNullOrEmpty(request.PageToken));
+        return files.OrderByDescending(file => file.ModifiedTimeDateTimeOffset).ThenByDescending(file => file.Version)
+            .Select(ToRemoteFile).GroupBy(file => file.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    }
+
     public async Task<RemoteFileContent?> DownloadFileAsync(
         string name,
         CancellationToken cancellationToken = default)

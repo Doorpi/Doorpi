@@ -338,6 +338,12 @@ if (!$UpdaterBridge) {
     if (!(Get-ChildItem -LiteralPath $doorpiPublish -Recurse -File -Filter "e_sqlite3.dll")) {
         throw "A publicacao do Doorpi nao contem a biblioteca nativa SQLite exigida."
     }
+    foreach ($sound in @("achievement.wav", "achievement-platinum.wav")) {
+        $soundPath = Join-Path $doorpiPublish "wwwroot\sounds\$sound"
+        if (!(Test-Path -LiteralPath $soundPath -PathType Leaf) -or (Get-Item -LiteralPath $soundPath).Length -eq 0) {
+            throw "A publicacao do Doorpi nao contem o som de conquista $sound."
+        }
+    }
 }
 
 $updaterPublishArgs = @(

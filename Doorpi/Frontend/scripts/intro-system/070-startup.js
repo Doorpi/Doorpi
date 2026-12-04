@@ -1,4 +1,3 @@
-    // The native prelude yields before this package starts its own timeline/audio.
     async function waitForNativePresentationRelease() {
         state.prepared = true;
         if (window.__doorpiBootstrapManaged !== true || window.__doorpiPresentationReleased === true) return;
@@ -12,22 +11,54 @@
         });
     }
 
-    // Adicione 'async' aqui na frente
+    function introVolume() {
+        const value = window.DoorpiSoundSettings?.getInternalVolumes?.().intro;
+        return value === undefined ? 1 : value / 100;
+    }
+
+    function mountIntroFrame() {
+        const iframe = document.createElement('iframe');
+        iframe.id = 'doorpiIntroFrame';
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        iframe.setAttribute('allow', 'autoplay');
+        iframe.setAttribute('tabindex', '-1');
+        iframe.title = state.config.name || 'Doorpi';
+        iframe.src = state.config.entryUrl;
+        iframe.addEventListener('load', () => postIntroVolume(introVolume()), { once: true });
+        state.iframe = iframe;
+        (document.getElementById('doorpiBootCurtain') || document.body).appendChild(iframe);
+    }
+
+    function prepareFilm() {
+        return new Promise(resolve => {
+            const timer = window.setTimeout(() => state.framePrepared?.(false), 10000);
+            state.framePrepared = ok => {
+                window.clearTimeout(timer);
+                state.framePrepared = null;
+                resolve(ok);
+            };
+            mountIntroFrame();
+        });
+    }
+
+    function armPlaybackTimeout() {
+        window.clearTimeout(state.completeTimer);
+        const timeout = Math.max(1000, Number(state.config.fallbackTimeoutMs ?? state.config.durationMs ?? 12000));
+        state.completeTimer = window.setTimeout(() => {
+            createAmbient();
+            completeIntro('timeout');
+        }, timeout);
+    }
+
     async function start() {
         if (state.started) return;
         state.started = true;
-        state.bootMode = Number(window.__doorpiBootMode || state.bootMode || 0);
-        state.nativeIntro = window.__doorpiUseNativeIntro === true || state.nativeIntro === true;
-        state.consoleIntroSkippable = window.__doorpiConsoleShellIntroSkippable === true || state.consoleIntroSkippable === true;
-        state.consoleExplorerReady = window.__doorpiConsoleShellExplorerReady === true || state.consoleExplorerReady === true;
-
         injectStyles();
         installInputGuards();
-
-        await waitForConsoleShellReady();
-
         if (isNativeIntroMode()) {
+            await waitForConsoleShellReady();
             state.config = { ...DEFAULT_CONFIG, enabled: false, exitFadeMs: 0 };
+            state.prepared = true;
             if (window.__doorpiNativeIntroComplete === true) {
                 createNativeHandoffAmbient();
                 completeIntro('native-ready', true);
@@ -35,39 +66,23 @@
             return;
         }
 
-        // Use o await para esperar a leitura do JSON que criamos acima
+        window.addEventListener('message', handleIntroMessage);
+        const shellReady = waitForConsoleShellReady();
         state.config = await fetchIntroConfig();
-
-        // O usuário pode ter pulado durante a leitura assíncrona do manifesto.
-        if (state.completed) return;
-
+        const shouldPlay = state.config.enabled && !window.__doorpiSkipBootIntro;
+        const filmReady = shouldPlay && state.config.preparedPlayback ? await prepareFilm() : true;
+        await shellReady;
         await waitForNativePresentationRelease();
-        if (state.completed) return;
-        if (!state.config.enabled || window.__doorpiSkipBootIntro === true) {
-            completeIntro('disabled-or-session-recovery', true);
+        state.released = true;
+        if (!shouldPlay || window.__doorpiSkipBootIntro || !filmReady) {
+            completeIntro(filmReady ? 'disabled-or-session-recovery' : 'media-unavailable', true);
             return;
         }
-
-        window.addEventListener('message', handleIntroMessage);
-
-        const iframe = document.createElement('iframe');
-        iframe.id = 'doorpiIntroFrame';
-        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-        iframe.setAttribute('loading', 'eager'); // Pede máxima prioridade no download ao browser
-        iframe.title = state.config.name || 'Doorpi Intro';
-        iframe.src = state.config.entryUrl;
-
-        document.body.appendChild(iframe);
-        state.iframe = iframe;
-        iframe.addEventListener('load', () => {
-            const volume = window.DoorpiSoundSettings?.getInternalVolumes?.().intro;
-            postIntroVolume(volume === undefined ? 1 : volume / 100);
-        }, { once: true });
-
-        const fallbackMs = Math.max(1000, Number(state.config.fallbackTimeoutMs ?? state.config.durationMs ?? 12000));
-        state.completeTimer = window.setTimeout(() => {
-            createAmbient();
-            completeIntro('timeout');
-        }, fallbackMs);
+        if (state.skipRequested && isInitialUiReadyForSkip() && skipIntro()) return;
+        if (state.config.preparedPlayback) {
+            state.iframe.contentWindow.postMessage({ type: 'doorpi:intro:start', volume: introVolume() }, location.origin);
+        } else {
+            mountIntroFrame();
+        }
+        armPlaybackTimeout();
     }
-

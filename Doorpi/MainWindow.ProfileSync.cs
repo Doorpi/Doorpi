@@ -13,8 +13,8 @@ public partial class MainWindow
     private const int ProfileGameArtworkVisualItems = 20;
     private const long ProfileGameArtworkCacheMaximumBytes = 256L * 1024L * 1024L;
     private readonly object _profileSyncServiceLock = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _profileSyncDebounces =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _syncScheduleLock = new();
+    private CancellationTokenSource? _scheduledProfileSync;
     private readonly ConcurrentDictionary<string, ProfileSyncResult> _profileSyncConflicts =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ProfileSyncResult> _profileSyncSetupImports =
@@ -22,8 +22,6 @@ public partial class MainWindow
     private readonly ConcurrentDictionary<string, byte> _profileSyncConflictDeferred =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, byte> _profileArtworkWorkers =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, byte> _profilePhotoRefreshWorkers =
         new(StringComparer.OrdinalIgnoreCase);
     private GoogleDriveSyncService? _profileSyncService;
     private string? _profileSyncDeviceId;
@@ -473,114 +471,6 @@ public partial class MainWindow
         });
     }
 
-    private void RefreshCloudProfilePhotosForPicker(IEnumerable<UserProfile> profiles)
-    {
-        if (LocalTestMode.Enabled) return;
-        foreach (string profileId in profiles
-                     .Select(profile => NormalizeProfileSyncId(profile.Id))
-                     .Where(id => !string.IsNullOrWhiteSpace(id))
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (!_profilePhotoRefreshWorkers.TryAdd(profileId, 0)) continue;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await WithProfileSyncOperationAsync(
-                        profileId,
-                        RefreshCloudProfilePhotoCacheAsync).ConfigureAwait(false);
-                }
-                catch (Exception ex) { Debug.WriteLine($"[ProfilePhoto] Nuvem indisponível para {profileId}: {ex.Message}"); }
-                finally { _profilePhotoRefreshWorkers.TryRemove(profileId, out _); }
-            });
-        }
-    }
-
-    private async Task RefreshCloudProfilePhotoCacheAsync(string profileId)
-    {
-        string capturedProfileId = NormalizeProfileSyncId(profileId);
-        if (string.IsNullOrWhiteSpace(capturedProfileId)) return;
-        UserProfile? capturedProfile = FindProfileForSync(capturedProfileId);
-        if (capturedProfile == null) return;
-
-        // O arquivo do Drive está em appDataFolder e não tem URL pública estável.
-        // Baixamos por OAuth e mantemos o cache local como fallback offline.
-        RemoteProfilePhotoPayload? remote = await ProfileSyncService
-            .DownloadProfilePhotoAsync(
-                capturedProfileId,
-                onMetadataReady: photo => ApplyCloudProfilePhotoUpdate(capturedProfileId, capturedProfile, photo, null))
-            .ConfigureAwait(false);
-        if (remote?.Photo == null || remote.Content is not { Length: > 0 } photoBytes) return;
-
-        string actualHash = ProfileSyncSerializer.ComputeBinaryHash(photoBytes);
-        if (!string.IsNullOrWhiteSpace(remote.Photo.ContentHash) &&
-            !string.Equals(actualHash, remote.Photo.ContentHash, StringComparison.OrdinalIgnoreCase)) return;
-
-        ApplyCloudProfilePhotoUpdate(capturedProfileId, capturedProfile, remote.Photo, photoBytes);
-    }
-
-    private void ApplyCloudProfilePhotoUpdate(
-        string profileId,
-        UserProfile capturedProfile,
-        CloudProfilePhotoV1 remotePhoto,
-        byte[]? photoBytes)
-    {
-        UserProfile? latest = FindProfileForSync(profileId);
-        if (latest == null || !SameProfilePhotoContent(capturedProfile, latest)) return;
-        string? encodedPhoto = photoBytes is { Length: > 0 } ? Convert.ToBase64String(photoBytes) : null;
-        bool unchanged = (encodedPhoto == null || string.Equals(latest.PhotoBase64, encodedPhoto, StringComparison.Ordinal)) &&
-                         string.Equals(latest.PhotoSource, remotePhoto.Source ?? "", StringComparison.Ordinal) &&
-                         string.Equals(latest.PhotoSourceUrl, remotePhoto.SourceUrl ?? "", StringComparison.Ordinal) &&
-                         latest.PhotoSteamGridAssetId == remotePhoto.SteamGridAssetId &&
-                         latest.PhotoCropX.Equals(remotePhoto.CropX) &&
-                         latest.PhotoCropY.Equals(remotePhoto.CropY) &&
-                         latest.PhotoZoom.Equals(remotePhoto.Zoom > 0 ? remotePhoto.Zoom : 1);
-        if (unchanged) return;
-
-        string userPath = Path.Combine(dataFolder, "users", profileId, "user.json");
-        var paths = new[] { profilesFile, userPath };
-        var currentSnapshot = StateStorage.ReadSnapshot(paths);
-        List<UserProfile> users = LoadUserProfiles();
-        int index = users.FindIndex(user => string.Equals(user.Id, profileId, StringComparison.OrdinalIgnoreCase));
-        if (index < 0) return;
-        UserProfile current = users[index];
-        if (!SameProfilePhotoContent(capturedProfile, current)) return;
-
-        if (encodedPhoto != null) current.PhotoBase64 = encodedPhoto;
-        current.PhotoSource = remotePhoto.Source ?? "";
-        current.PhotoSourceUrl = remotePhoto.SourceUrl ?? "";
-        current.PhotoSteamGridAssetId = remotePhoto.SteamGridAssetId;
-        current.PhotoCropX = remotePhoto.CropX;
-        current.PhotoCropY = remotePhoto.CropY;
-        current.PhotoZoom = remotePhoto.Zoom > 0 ? remotePhoto.Zoom : 1;
-
-        var writes = new Dictionary<string, string?>
-        {
-            [profilesFile] = JsonSerializer.Serialize(users.Select(CloneUserProfileForStorage).ToList(), IndentedJsonOptions),
-            [userPath] = JsonSerializer.Serialize(CloneUserProfileForStorage(current), IndentedJsonOptions)
-        };
-        StateStorage.WriteBatchIfRevision(writes, currentSnapshot.Revisions);
-
-        var message = new Dictionary<string, object?>
-        {
-            ["type"] = "profilePhotoCloudUpdated",
-            ["profileId"] = profileId,
-            ["photoSource"] = current.PhotoSource,
-            ["photoSourceUrl"] = current.PhotoSourceUrl,
-            ["photoSteamGridAssetId"] = current.PhotoSteamGridAssetId,
-            ["photoCropX"] = current.PhotoCropX,
-            ["photoCropY"] = current.PhotoCropY,
-            ["photoZoom"] = current.PhotoZoom
-        };
-        if (encodedPhoto != null) message["photoBase64"] = current.PhotoBase64;
-        PostProfileSyncMessage(message);
-    }
-
-    private static bool SameProfilePhotoContent(UserProfile left, UserProfile right)
-        => string.Equals(left.PhotoBase64, right.PhotoBase64, StringComparison.Ordinal) &&
-           left.AvatarFromGame == right.AvatarFromGame &&
-           string.Equals(left.GameAvatarUrl, right.GameAvatarUrl, StringComparison.Ordinal);
-
     private async Task WithProfileSyncOperationAsync(string profileId, Func<string, Task> operation,
         CancellationToken cancellationToken = default)
     {
@@ -762,18 +652,19 @@ public partial class MainWindow
         await WaitForGameplayBackgroundEndAsync(cancellationToken).ConfigureAwait(false);
         if (Volatile.Read(ref _profileSyncApplyingRemote) > 0) return;
         if (!string.Equals(profileId, currentUserId, StringComparison.OrdinalIgnoreCase)) return;
-        var sourceRevisions = CaptureProfileSyncRevisions(profileId);
-        (CloudProfileV1 Snapshot, byte[]? Photo, byte[]? Cover)? local = CreateLocalProfileSyncSnapshot(profileId);
-        if (local == null) return;
-
-        ProfileSyncResult result = await ProfileSyncService.SyncAsync(
-                profileId,
-                local.Value.Snapshot,
-                local.Value.Photo,
-                cancellationToken,
-                local.Value.Cover)
-            .ConfigureAwait(false);
-        if (!string.Equals(profileId, currentUserId, StringComparison.OrdinalIgnoreCase)) return;
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        IReadOnlyDictionary<string, long>? sourceRevisions = null;
+        ProfileSyncResult result = await ProfileSyncService.SyncAsync(profileId, () =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (currentUserId != profileId || generation != Interlocked.Read(ref _themeProfileGeneration))
+                throw new OperationCanceledException();
+            sourceRevisions = CaptureProfileSyncRevisions(profileId);
+            BootStartupTrace.Record("profile-sync-snapshot");
+            return CreateLocalProfileSyncSnapshot(profileId) ?? throw new InvalidDataException("Perfil local não encontrado.");
+        }, cancellationToken).ConfigureAwait(false);
+        BootStartupTrace.Record("profile-sync-result", result.Status.ToString());
+        if (currentUserId != profileId || generation != Interlocked.Read(ref _themeProfileGeneration)) return;
         if (result.LocalArtworkEnrichment != null && result.Status != SyncStatus.Downloaded)
             ApplyLocalArtworkEnrichment(profileId, result.LocalArtworkEnrichment);
         if (result.Status == SyncStatus.Downloaded && result.RemoteProfile != null)
@@ -867,18 +758,13 @@ public partial class MainWindow
         if (notifyFailure) _profileSyncConflictDeferred.TryRemove(id, out _);
         else if (_profileSyncConflictDeferred.ContainsKey(id)) return;
 
-        foreach ((string pendingId, CancellationTokenSource pending) in _profileSyncDebounces)
-        {
-            if (!string.Equals(pendingId, id, StringComparison.OrdinalIgnoreCase)) pending.Cancel();
-        }
-
         var cts = new CancellationTokenSource();
-        _profileSyncDebounces.AddOrUpdate(id, cts, (_, previous) =>
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        lock (_syncScheduleLock)
         {
-            previous.Cancel();
-            previous.Dispose();
-            return cts;
-        });
+            _scheduledProfileSync?.Cancel();
+            _scheduledProfileSync = cts;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -886,24 +772,20 @@ public partial class MainWindow
             {
                 await Task.Delay(Math.Max(0, delayMs), cts.Token).ConfigureAwait(false);
                 await WaitForGameplayBackgroundEndAsync(cts.Token).ConfigureAwait(false);
-                if (!string.Equals(id, currentUserId, StringComparison.OrdinalIgnoreCase)) return;
-                ProfileConnectionStatus status = await ProfileSyncService.GetConnectionStatusAsync(id, cts.Token)
-                    .ConfigureAwait(false);
-                if (status.HasStoredAuthorization && status.Status != SyncStatus.Disconnected)
-                {
-                    if (status.Status is SyncStatus.Offline or SyncStatus.AuthenticationRequired or SyncStatus.Failed)
-                        PostProfileSyncFailureNotification(id, status.Status, status.Message);
-                    if (status.Status == SyncStatus.Synced)
-                        await RunProfileSyncAsync(id, notifyFailure: true, cts.Token).ConfigureAwait(false);
-                }
+                if (!string.Equals(id, currentUserId, StringComparison.OrdinalIgnoreCase) ||
+                    generation != Interlocked.Read(ref _themeProfileGeneration)) return;
+                if (await ProfileSyncService.HasStoredAuthorizationAsync(id).ConfigureAwait(false))
+                    await RunProfileSyncAsync(id, notifyFailure: true, cts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { Debug.WriteLine("[ProfileSync] Sincronização automática falhou: " + ex.Message); }
             finally
             {
-                if (_profileSyncDebounces.TryGetValue(id, out CancellationTokenSource? current) && ReferenceEquals(current, cts))
-                    _profileSyncDebounces.TryRemove(id, out _);
-                cts.Dispose();
+                lock (_syncScheduleLock)
+                {
+                    if (ReferenceEquals(_scheduledProfileSync, cts)) _scheduledProfileSync = null;
+                    cts.Dispose();
+                }
             }
         });
     }
@@ -960,9 +842,9 @@ public partial class MainWindow
     private IReadOnlyDictionary<string, long> CaptureProfileSyncRevisions(string profileId)
     {
         string directory = Path.Combine(dataFolder, "users", GoogleOAuthClient.SafeProfileId(profileId));
-        return StateStorage.ReadSnapshot(new[] { profilesFile }
+        return StateStorage.ReadRevisions(new[] { profilesFile }
             .Concat(new[] { "user.json", "games.json", "game-history.json", "media-history.json", "controls.json", "media.json", "stores.json", "steam-account.json", "steam-games.json", "steam-achievements.json", "doorpi-local-trophies.json", "local-steam-catalogs.json" }
-                .Select(name => Path.Combine(directory, name)))).Revisions;
+                .Select(name => Path.Combine(directory, name))));
     }
 
     private async Task ApplyRemoteProfileAsync(string profileId, ProfileSyncResult result,
@@ -1057,6 +939,7 @@ public partial class MainWindow
                 previousByKey.TryGetValue(game.GameKey, out GameHistoryEntry? old);
                 return new GameHistoryEntry
                 {
+                    Id = string.IsNullOrWhiteSpace(old?.Id) ? Guid.NewGuid().ToString("N") : old.Id,
                     Name = game.Name,
                     SteamAppId = game.SteamAppId > 0 ? game.SteamAppId : old?.SteamAppId ?? 0,
                     TotalPlaytimeMinutes = game.SteamAppId > 0 || old?.SteamAppId > 0
@@ -1213,7 +1096,9 @@ public partial class MainWindow
             uploadPreservedSteamData |= appliedSnapshot.PhantomBladeTrophies?.Any(x => remote.PhantomBladeTrophies == null || !remote.PhantomBladeTrophies.TryGetValue(x.Key, out var t) || t != x.Value) == true;
             await ProfileSyncService.ConfirmRemoteAppliedAsync(profileId, appliedSnapshot, result.RemoteRevision,
                 localWrites: writes, expectedRevisions: expectedRevisions,
-                remoteBaseline: remote).ConfigureAwait(false);
+                remoteBaseline: remote, verifiedLocalProjection: !uploadPreservedSteamData,
+                verifiedRemoteVersions: result.VerifiedRemoteVersions).ConfigureAwait(false);
+            BootStartupTrace.Record("profile-sync-local-commit");
 
             await Dispatcher.InvokeAsync(() =>
             {
@@ -1337,14 +1222,19 @@ public partial class MainWindow
             : "";
     }
 
+    private long _profileArtworkInterestGeneration = -1;
+
     private void ResumeProfileSyncArtworkDownloads(string profileId, int initialDelayMs = 6500)
     {
-        if (string.IsNullOrWhiteSpace(profileId) || !_profileArtworkWorkers.TryAdd(profileId, 0)) return;
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        if (!IsCurrentSession(profileId, generation) || Interlocked.Read(ref _profileArtworkInterestGeneration) != generation ||
+            !_profileArtworkWorkers.TryAdd(profileId, 0)) return;
         _ = Task.Run(async () =>
         {
             try
             {
                 if (initialDelayMs > 0) await Task.Delay(initialDelayMs).ConfigureAwait(false);
+                if (!IsCurrentSession(profileId, generation)) return;
                 List<GameHistoryEntry> history = LoadProfileHistoryForSync(profileId);
 
                 // Cache the most-played banner and last-played grid before the remaining
@@ -1372,6 +1262,7 @@ public partial class MainWindow
 
                 foreach (GameHistoryEntry entry in SelectProfileGameArtworkCacheEntries(history))
                 {
+                    if (!IsCurrentSession(profileId, generation)) return;
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, entry).ConfigureAwait(false);
                     await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "vertical",
                         entry.ShowcaseVerticalImageUrl, entry.ShowcaseVerticalLocalImage).ConfigureAwait(false);
@@ -1386,6 +1277,7 @@ public partial class MainWindow
                 List<MediaActivityHistoryEntry> mediaHistory = LoadProfileMediaHistoryForSync(profileId);
                 foreach (MediaActivityHistoryEntry entry in SelectMediaArtworkCacheEntries(mediaHistory))
                 {
+                    if (!IsCurrentSession(profileId, generation)) return;
                     await DownloadProfileMediaArtworkAsync(profileId, entry).ConfigureAwait(false);
                     await Task.Delay(180).ConfigureAwait(false);
                 }
@@ -1395,9 +1287,11 @@ public partial class MainWindow
                 // session. Missing local files remain pending and are retried again
                 // whenever this profile is opened in a future session.
                 await Task.Delay(5000).ConfigureAwait(false);
+                if (!IsCurrentSession(profileId, generation)) return;
                 history = LoadProfileHistoryForSync(profileId);
                 foreach (GameHistoryEntry entry in SelectProfileGameArtworkCacheEntries(history))
                 {
+                    if (!IsCurrentSession(profileId, generation)) return;
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, entry).ConfigureAwait(false);
                     await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "vertical",
                         entry.ShowcaseVerticalImageUrl, entry.ShowcaseVerticalLocalImage).ConfigureAwait(false);
@@ -1410,6 +1304,7 @@ public partial class MainWindow
                 mediaHistory = LoadProfileMediaHistoryForSync(profileId);
                 foreach (MediaActivityHistoryEntry entry in SelectMediaArtworkCacheEntries(mediaHistory))
                 {
+                    if (!IsCurrentSession(profileId, generation)) return;
                     await DownloadProfileMediaArtworkAsync(profileId, entry).ConfigureAwait(false);
                     await Task.Delay(180).ConfigureAwait(false);
                 }
@@ -1428,7 +1323,8 @@ public partial class MainWindow
 
     private async Task ResolveMissingProfileArtworkUrlsAsync(string profileId, GameHistoryEntry entry)
     {
-        if (string.IsNullOrWhiteSpace(entry.Name) ||
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        if (!IsCurrentSession(profileId, generation) || string.IsNullOrWhiteSpace(entry.Name) ||
             (!string.IsNullOrWhiteSpace(entry.ShowcaseVerticalImageUrl) &&
              !string.IsNullOrWhiteSpace(entry.HistoryHorizontalImageUrl) &&
              !string.IsNullOrWhiteSpace(entry.ProfileBannerImageUrl))) return;
@@ -1454,7 +1350,7 @@ public partial class MainWindow
             entry.ProfileBannerImageUrl = assets.Banner;
             changed = true;
         }
-        if (!changed) return;
+        if (!changed || !IsCurrentSession(profileId, generation)) return;
 
         lock (_gameHistoryFileLock)
         {
@@ -1503,7 +1399,8 @@ public partial class MainWindow
         string remoteUrl,
         string localUrl)
     {
-        if (string.IsNullOrWhiteSpace(gameName) || string.IsNullOrWhiteSpace(remoteUrl) ||
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        if (!IsCurrentSession(profileId, generation) || string.IsNullOrWhiteSpace(gameName) || string.IsNullOrWhiteSpace(remoteUrl) ||
             HasUsableProfileArtwork(localUrl)) return;
         if (!Uri.TryCreate(remoteUrl, UriKind.Absolute, out Uri? uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)) return;
@@ -1519,7 +1416,7 @@ public partial class MainWindow
         string? localPath = await DownloadImageAsync(remoteUrl, targetFolder, fileName).ConfigureAwait(false);
         if (localPath == null && Doorpi.Steam.SteamHistoryArtwork.Fallback(remoteUrl) is { } fallbackUrl)
             localPath = await DownloadImageAsync(fallbackUrl, targetFolder, fileName).ConfigureAwait(false);
-        if (localPath == null) return;
+        if (localPath == null || !IsCurrentSession(profileId, generation)) return;
         string savedUrl = $"https://data.local/images/{urlFolder}/{Path.GetFileName(localPath)}";
         bool cacheApplied = false;
 
@@ -1584,7 +1481,8 @@ public partial class MainWindow
         string profileId,
         MediaActivityHistoryEntry entry)
     {
-        if (string.IsNullOrWhiteSpace(entry.AppId) ||
+        long generation = Interlocked.Read(ref _themeProfileGeneration);
+        if (!IsCurrentSession(profileId, generation) || string.IsNullOrWhiteSpace(entry.AppId) ||
             string.IsNullOrWhiteSpace(entry.ContentTitle) ||
             string.IsNullOrWhiteSpace(entry.ArtworkRemoteUrl) ||
             MediaArtworkLocalFileExists(entry.ArtworkLocalUrl)) return;
@@ -1612,7 +1510,7 @@ public partial class MainWindow
             Debug.WriteLine($"[ProfileSync] Arte de mídia não baixada ({entry.AppId}): {ex.Message}");
             return;
         }
-        if (string.IsNullOrWhiteSpace(localPath)) return;
+        if (string.IsNullOrWhiteSpace(localPath) || !IsCurrentSession(profileId, generation)) return;
 
         string relative = Path.GetRelativePath(dataFolder, localPath).Replace(Path.DirectorySeparatorChar, '/');
         string savedUrl = "https://data.local/" +

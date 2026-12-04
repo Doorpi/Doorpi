@@ -199,4 +199,8 @@ foreach (string privatePath in new[] { "../storage/doorpi.db", "images/../users/
 Check(LocalStateResourcePolicy.ResolveAsset("images/grid/a.png", false, "alice", resourceRoot) != null, "External apps retain access to public image assets");
 Check(LocalStateResourcePolicy.ResolveAsset("users/alice/trailers/a.mp4", true, "alice", resourceRoot) != null, "Current owner may load a local trailer");
 Check(LocalStateResourcePolicy.ResolveAsset("users/alice/trailers/a.mp4", false, "alice", resourceRoot) == null, "External page cannot fetch private trailers");
+string intro = "intros/videos/" + Guid.NewGuid().ToString("N") + ".webm";
+Check(LocalStateResourcePolicy.ResolveAsset(intro, true, "", resourceRoot) != null, "Boot video is available before login");
+Check(LocalStateResourcePolicy.ResolveAsset(intro, false, "", resourceRoot) == null, "Boot video is private to the home surface");
+Check(LocalStateResourcePolicy.ResolveAsset("intros/videos/../../storage/doorpi.db", true, "", resourceRoot) == null, "Intro resource is limited to opaque video IDs");
 Console.WriteLine($"PASS: {checks} browser permission and private resource boundary checks. No devices, registry or user profiles accessed.");

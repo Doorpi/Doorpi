@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace Doorpi;
@@ -14,6 +16,51 @@ public partial class MainWindow
     private bool StartupExternalSessionActive => _gameSessionActive || _mediaExeModeActive ||
         _isStoreLauncherSession || _ytWebView != null || _webAppWindow != null ||
         _systemControllerActive || _dialogModeActive || _nativeTaskSwitcherActive != 0;
+
+    [ComImport, Guid("602D4995-B13A-429B-A66E-1935E44F4317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITaskbarList2
+    {
+        void HrInit();
+        void AddTab(IntPtr hwnd);
+        void DeleteTab(IntPtr hwnd);
+        void ActivateTab(IntPtr hwnd);
+        void SetActiveAlt(IntPtr hwnd);
+        void MarkFullscreenWindow(IntPtr hwnd, [MarshalAs(UnmanagedType.Bool)] bool fullscreen);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessage(string name);
+
+    internal void ProtectImmersiveShellStartup()
+    {
+        BeginStartupFocusProtection();
+        uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
+        uint buttonCreated = RegisterWindowMessage("TaskbarButtonCreated");
+        HwndSource.FromHwnd(_mainWindowHandle)?.AddHook(OnShellMessage);
+        IntPtr OnShellMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (message != 0 && (message == taskbarCreated || message == buttonCreated))
+                MarkImmersiveWindowFullscreen();
+            return IntPtr.Zero;
+        }
+    }
+
+    internal void MarkImmersiveWindowFullscreen()
+    {
+        if (_mainWindowHandle == IntPtr.Zero || WindowState != System.Windows.WindowState.Maximized) return;
+        object? shell = null;
+        try
+        {
+            var type = Type.GetTypeFromCLSID(new Guid("56FDF344-FD6D-11D0-958A-006097C9A090"), true)!;
+            shell = Activator.CreateInstance(type);
+            var taskbar = (ITaskbarList2)shell!;
+            taskbar.HrInit();
+            taskbar.MarkFullscreenWindow(_mainWindowHandle, true);
+            DoorpiBootDiagnostics.Log("boot-shell-fullscreen");
+        }
+        catch (COMException ex) { DoorpiBootDiagnostics.Log("boot-shell-fullscreen-pending", ex.ErrorCode.ToString("X")); }
+        finally { if (shell != null) Marshal.ReleaseComObject(shell); }
+    }
 
     private void BeginStartupFocusProtection()
     {

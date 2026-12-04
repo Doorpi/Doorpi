@@ -258,46 +258,10 @@
         warmInitialPage() {
             const visible = this._cards.filter(card => this._isInViewportBand(card));
             for (const card of visible) this._loadCard(card);
-            const tasks = [];
-            for (const card of visible) {
-                const item = card._item;
-                const src = _restingGridSrc(item, this.catId);
-                if (src) tasks.push(this._preloadImage(src));
-            }
-            return Promise.allSettled(tasks);
-        }
-        _preloadImage(src) {
-            if (!src) return Promise.resolve();
-
-            const cache = window.__doorpiNavImagePreloadCache || (window.__doorpiNavImagePreloadCache = new Map());
-            if (cache.has(src)) return cache.get(src);
-
-            const promise = new Promise(resolve => {
-                let done = false;
-                const finish = () => {
-                    if (done) return;
-                    done = true;
-                    resolve();
-                };
-
-                const img = new Image();
-                img.decoding = 'async';
-                img.loading = 'eager';
-                img.onload = () => {
-                    if (typeof img.decode === 'function') img.decode().then(finish).catch(finish);
-                    else finish();
-                };
-                img.onerror = finish;
-                img.src = src;
-
-                if (img.complete) {
-                    if (typeof img.decode === 'function') img.decode().then(finish).catch(finish);
-                    else finish();
-                }
-            });
-
-            cache.set(src, promise);
-            return promise;
+            return Promise.all(visible.map(card => {
+                const img = card.querySelector('img');
+                return img && !img.complete ? img.decode?.().catch(() => {}) : undefined;
+            }));
         }
         hydrateViewportBand() {
             this.hydrateInitialPage();

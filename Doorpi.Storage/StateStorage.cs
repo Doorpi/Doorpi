@@ -112,6 +112,21 @@ public static class StateStorage
     }
     public static long GetLength(string path) => Resolve(path, initialize: true)?.GetInfo(path).Length ?? new FileInfo(path).Length;
 
+    public static IReadOnlyDictionary<string, long> ReadRevisions(IEnumerable<string> paths)
+    {
+        string[] requested = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var database = RequireSameDatabase(requested);
+        var revisions = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        database.ExecuteTransaction(() =>
+        {
+            foreach (string path in requested) revisions[path] = database.GetRevision(path);
+        });
+        return revisions;
+    }
+
+    public static string ReadChangeStamp(IReadOnlyList<string> paths)
+        => RequireSameDatabase(paths).ReadChangeStamp(paths);
+
     public static StorageSnapshot ReadSnapshot(IEnumerable<string> paths)
     {
         string[] requested = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

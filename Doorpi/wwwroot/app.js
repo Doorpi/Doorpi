@@ -539,245 +539,132 @@
     }
 
 
-    // ── SEAMLESS WEB AUDIO PLAYER (WAKE + LOOP COMBINADOS) ────────────────
+    // Stream the soundscape. Only the short overlap at the loop boundary needs two voices.
     class SeamlessPlayer {
         constructor(maxVolume) {
-            this.ctx = null;
-            this.wakeBuffer = null;
-            this.ambienceBuffer = null;
-            this.wakeNode = null;
-            this.ambienceNode = null;
-            this.ambienceNodes = [];
-            this.ambienceScheduler = null;
-            this.nextAmbienceStart = 0;
-            this.scheduleAheadTime = 5.0;
-            this.ambienceCrossfadeTime = 0.12;
-            this.gainNode = null;
-            this.isLoaded = false;
-            this.isPlaying = false;
             this.maxVolume = maxVolume;
-            this.volumeScale = 1;
             this.volume = maxVolume;
-            this.suspendTimeout = null;
+            this.crossfade = 0.12;
+            this.requested = false;
+            this.current = null;
+            this.voices = [];
         }
 
-        async init() {
-            try {
-                this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-                this.gainNode = this.ctx.createGain();
-                this.gainNode.gain.value = 0; // Começa totalmente mutado
-                this.gainNode.connect(this.ctx.destination);
-
-                const [wakeRes, ambienceRes] = await Promise.all([
-                    fetch('./wake.wav'),
-                    fetch('./ambience.wav')
-                ]);
-                const [wakeArray, ambienceArray] = await Promise.all([
-                    wakeRes.arrayBuffer(),
-                    ambienceRes.arrayBuffer()
-                ]);
-
-                this.wakeBuffer = await this.ctx.decodeAudioData(wakeArray);
-                this.ambienceBuffer = await this.ctx.decodeAudioData(ambienceArray);
-
-                // Cria e conecta as fontes de áudio uma única vez
-                this.wakeNode = this.ctx.createBufferSource();
-                this.wakeNode.buffer = this.wakeBuffer;
-                this.wakeNode.connect(this.gainNode);
-
-                // Inicia a execução imediatamente em background
-                const now = this.ctx.currentTime;
-                this.wakeNode.start(now);
-                const ambienceStart = now + this.wakeBuffer.duration;
-                this.ambienceNode = this.scheduleAmbienceNode(ambienceStart, { fadeIn: false });
-                this.nextAmbienceStart = ambienceStart + this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-                this.startAmbienceScheduler();
-
-                // Suspende o contexto inicialmente para não consumir recursos
-                await this.ctx.suspend();
-
-                this.isLoaded = true;
-                window._startSystemAudio();
-
-            } catch (e) {
-                console.warn("Falha ao inicializar buffers da Web Audio API:", e);
-            }
+        context() {
+            return this.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
         }
 
-        trackAmbienceNode(node, nodeGain) {
-            const entry = { node, nodeGain };
-            this.ambienceNodes.push(entry);
-            node.onended = () => {
-                this.ambienceNodes = this.ambienceNodes.filter(item => item !== entry);
-                try { node.disconnect(); } catch { }
-                try { nodeGain.disconnect(); } catch { }
-            };
+        createVoice(file) {
+            const ctx = this.context();
+            const media = new Audio();
+            media.preload = 'metadata';
+            media.src = './' + file;
+            const gain = ctx.createGain();
+            ctx.createMediaElementSource(media).connect(gain);
+            gain.connect(this.master);
+            const voice = { media, gain, file };
+            const schedule = () => this.scheduleBoundary(voice);
+            media.addEventListener('playing', schedule);
+            media.addEventListener('durationchange', schedule);
+            media.addEventListener('ended', () => this.advance(voice));
+            this.voices.push(voice);
+            return voice;
         }
 
-        scheduleAmbienceNode(startAt, options = {}) {
-            if (!this.ctx || !this.gainNode || !this.ambienceBuffer) return;
-
-            const node = this.ctx.createBufferSource();
-            const nodeGain = this.ctx.createGain();
-            const fade = Math.min(this.ambienceCrossfadeTime, this.ambienceBuffer.duration / 4);
-            const endAt = startAt + this.ambienceBuffer.duration;
-            const fadeIn = options.fadeIn !== false;
-
-            node.buffer = this.ambienceBuffer;
-            node.loop = false;
-            node.connect(nodeGain);
-            nodeGain.connect(this.gainNode);
-
-            if (fadeIn) {
-                nodeGain.gain.setValueAtTime(0.0001, startAt);
-                nodeGain.gain.linearRampToValueAtTime(1, startAt + fade);
-            } else {
-                nodeGain.gain.setValueAtTime(1, startAt);
-            }
-            nodeGain.gain.setValueAtTime(1, Math.max(startAt + fade, endAt - fade));
-            nodeGain.gain.linearRampToValueAtTime(0.0001, endAt);
-
-            node.start(startAt);
-            this.trackAmbienceNode(node, nodeGain);
-            return node;
-        }
-
-        startAmbienceScheduler() {
-            if (this.ambienceScheduler) {
-                clearInterval(this.ambienceScheduler);
-            }
-
-            const schedule = () => {
-                if (!this.ctx || !this.ambienceBuffer || !this.isPlaying) return;
-
-                const horizon = this.ctx.currentTime + this.scheduleAheadTime;
-                if (this.nextAmbienceStart > 0 && this.nextAmbienceStart < this.ctx.currentTime) {
-                    this.nextAmbienceStart = this.ctx.currentTime + 0.02;
-                }
-                while (this.nextAmbienceStart > 0 && this.nextAmbienceStart < horizon) {
-                    this.scheduleAmbienceNode(this.nextAmbienceStart);
-                    this.nextAmbienceStart += this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-                }
-            };
-
-            schedule();
-            this.ambienceScheduler = setInterval(schedule, 500);
-        }
-
-        stopSources() {
-            if (this.ambienceScheduler) {
-                clearInterval(this.ambienceScheduler);
-                this.ambienceScheduler = null;
-            }
-
-            [this.wakeNode, this.ambienceNode].forEach(node => {
-                try { node?.stop(); } catch { }
-                try { node?.disconnect(); } catch { }
-            });
-            this.ambienceNodes.forEach(entry => {
-                try { entry.node?.stop(); } catch { }
-                try { entry.node?.disconnect(); } catch { }
-                try { entry.nodeGain?.disconnect(); } catch { }
-            });
-            this.wakeNode = null;
-            this.ambienceNode = null;
-            this.ambienceNodes = [];
-            this.nextAmbienceStart = 0;
-        }
-
-        startSources(startAt) {
-            if (!this.ctx || !this.gainNode || !this.wakeBuffer || !this.ambienceBuffer) return;
-
-            this.wakeNode = this.ctx.createBufferSource();
-            this.wakeNode.buffer = this.wakeBuffer;
-            this.wakeNode.connect(this.gainNode);
-
-            this.wakeNode.start(startAt);
-            const ambienceStart = startAt + this.wakeBuffer.duration;
-            this.ambienceNode = this.scheduleAmbienceNode(ambienceStart, { fadeIn: false });
-            this.nextAmbienceStart = ambienceStart + this.ambienceBuffer.duration - this.ambienceCrossfadeTime;
-            this.startAmbienceScheduler();
-        }
-
-        async restartFromBeginning() {
-            if (!this.isLoaded) return;
-            this.isPlaying = true;
-
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-                this.suspendTimeout = null;
-            }
-
-            if (this.ctx.state === 'suspended') {
-                await this.ctx.resume();
-            }
-
-            this.stopSources();
+        ramp(gain, target, seconds) {
             const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(0, now);
-            this.startSources(now);
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 1.2);
+            gain.cancelAndHoldAtTime(now);
+            gain.linearRampToValueAtTime(target, now + seconds);
         }
 
-        async play() {
-            if (!this.isLoaded) return;
-            this.isPlaying = true;
+        scheduleBoundary(voice) {
+            if (voice !== this.current || !this.requested || voice.media.paused) return;
+            clearTimeout(this.boundaryTimer);
+            if (voice.file === 'wake.wav' || !Number.isFinite(voice.media.duration)) return;
+            const remaining = voice.media.duration - voice.media.currentTime;
+            this.boundaryTimer = setTimeout(() => {
+                if (voice.media.duration - voice.media.currentTime > this.crossfade + 0.02)
+                    this.scheduleBoundary(voice);
+                else this.advance(voice);
+            }, Math.max(0, remaining - this.crossfade) * 1000);
+        }
 
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-                this.suspendTimeout = null;
-            }
-
-            // Retoma o contexto de áudio nativo do navegador
-            if (this.ctx.state === 'suspended') {
-                await this.ctx.resume();
-            }
-
+        advance(previous) {
+            if (previous !== this.current || !this.requested || !this.volume) return;
+            let next = this.voices.find(v => v.file === 'ambience.wav' && v !== previous);
+            next ??= this.createVoice('ambience.wav');
+            this.current = next;
+            next.media.currentTime = 0;
+            const overlap = !previous.media.ended && previous.file === 'ambience.wav';
             const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            // Fade-in de 1.2 segundos para entrada suave
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 1.2);
+            next.gain.gain.cancelScheduledValues(now);
+            next.gain.gain.setValueAtTime(overlap ? 0 : 1, now);
+            if (overlap) {
+                this.ramp(next.gain.gain, 1, this.crossfade);
+                this.ramp(previous.gain.gain, 0, this.crossfade);
+            }
+            this.startVoice(next);
+        }
+
+        startVoice(voice) {
+            voice.media.play().catch(error => {
+                if (error.name !== 'AbortError') console.warn('Falha na reprodução do ambiente', error);
+            });
+        }
+
+        play() {
+            this.requested = true;
+            clearTimeout(this.pauseTimer);
+            if (!this.volume) return;
+            const ctx = this.context();
+            if (!this.master) {
+                this.master = ctx.createGain();
+                this.master.gain.value = 0;
+                this.master.connect(ctx.destination);
+                this.current = this.createVoice('wake.wav');
+            }
+            if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+            this.ramp(this.master.gain, this.volume, 1.2);
+            if (this.current.media.ended) this.advance(this.current);
+            else if (this.current.media.paused) this.startVoice(this.current);
+            else this.scheduleBoundary(this.current);
+        }
+
+        restartFromBeginning() {
+            clearTimeout(this.boundaryTimer);
+            for (const { media } of this.voices) { media.pause(); media.currentTime = 0; }
+            this.current = this.voices[0] ?? null;
+            this.play();
         }
 
         pause(durationMs = 800) {
-            if (!this.isLoaded) return;
-            this.isPlaying = false;
+            this.requested = false;
+            this.fadeOut(durationMs);
+        }
 
-            if (this.suspendTimeout) {
-                clearTimeout(this.suspendTimeout);
-            }
-
-            const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            // Fade-out suave
-            this.gainNode.gain.linearRampToValueAtTime(0, now + (durationMs / 1000));
-
-            // Suspende a execução de hardware após terminar o fade-out
-            this.suspendTimeout = setTimeout(async () => {
-                if (!this.isPlaying && this.ctx.state === 'running') {
-                    await this.ctx.suspend();
-                }
-            }, durationMs + 50);
+        fadeOut(durationMs) {
+            clearTimeout(this.boundaryTimer);
+            clearTimeout(this.pauseTimer);
+            if (!this.master) return;
+            this.ramp(this.master.gain, 0, durationMs / 1000);
+            this.pauseTimer = setTimeout(() => {
+                for (const { media } of this.voices) media.pause();
+                this.ctx.suspend().catch(() => {});
+            }, durationMs + 30);
         }
 
         setVolumeScale(scale) {
-            const safe = Math.max(0, Math.min(1, Number(scale) || 0));
-            this.volumeScale = safe;
-            this.volume = this.maxVolume * safe;
-            if (!this.gainNode || !this.ctx || !this.isPlaying) return;
-            const now = this.ctx.currentTime;
-            this.gainNode.gain.cancelScheduledValues(now);
-            this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-            this.gainNode.gain.linearRampToValueAtTime(this.volume, now + 0.12);
+            const old = this.volume;
+            this.volume = this.maxVolume * Math.max(0, Math.min(1, Number(scale) || 0));
+            if (!this.requested || old === this.volume) return;
+            if (!this.volume) this.fadeOut(120);
+            else if (!old) this.play();
+            else if (this.master) this.ramp(this.master.gain, this.volume, 0.12);
         }
     }
 
     const MAX_AMBIENCE_VOLUME = 0.4;
     window._audioPlayer = new SeamlessPlayer(MAX_AMBIENCE_VOLUME);
-    window._audioPlayer.init();
 
     window._isIntroComplete = false;
     window._doorpiOfficialReturnSuppressUntil = 0;
@@ -925,7 +812,7 @@
         window.DoorpiUiSoundConfig = uiSound;
 
         function ctx() {
-            return window._audioPlayer?.ctx || null;
+            return window._audioPlayer?.context() || null;
         }
 
         function ensureMaster(context) {
@@ -4772,8 +4659,7 @@
                     if (typeof openSetup === 'function') openSetup();
                 };
                 if (window.DoorpiIntro?.isRunning?.()) {
-                    window.DoorpiIntro.prepareSetupHandoff?.();
-                    window.DoorpiIntro.runAfterIntro(open);
+                    window.DoorpiIntro.prepareSetupHandoff?.(open);
                 }
                 else open();
             }
@@ -4879,6 +4765,7 @@
                     window.AppStore?.mutations?.clearNewIds?.();
                     document.querySelectorAll('.new-game').forEach(el => el.classList.remove('new-game'));
                 }
+                const previous = window._doorpiProfile;
                 window._doorpiProfile = data.user;
                 window._doorpiCurrentUserId = nextUserId;
                 window.DoorpiHomeTrophies?.setProfile(nextUserId);
@@ -4888,6 +4775,20 @@
                 window._adminBlockedStoreIds = new Set(data.blockedStoreIds || []);
                 window._steamForceAccountSelection = !!data.steamForceAccountSelection;
                 window._applyDoorpiTopProfile?.(data.user);
+                if (userChanged || ['PhotoBase64','PhotoSourceUrl','AvatarFromGame','GameAvatarUrl','Name']
+                    .some(key => previous?.[key] !== data.user?.[key])) {
+                    const overlay = document.getElementById('doorpiUserSwitchLogout');
+                    if (window._userSwitching && overlay?.dataset.profileId === nextUserId) {
+                        const slot = overlay.querySelector('.logout-avatar-slot');
+                        if (slot) slot.innerHTML = _userSwitchAvatarHtml(data.user);
+                    }
+                    if (!userChanged) {
+                        const avatar = document.querySelector('.nav-unified-avatar');
+                        if (avatar) avatar.innerHTML = window._doorpiProfilePhotoMarkup?.(data.user) || '◎';
+                        const name = document.querySelector('.nav-unified-name h2');
+                        if (name) name.textContent = data.user?.Name || 'Doorpi';
+                    }
+                }
                 window._navMenuCurrentUserChanged?.(data.user, nextUserId, userChanged);
                 if (window._pendingUserSwitchId && String(window._pendingUserSwitchId).toLowerCase() === String(nextUserId || '').toLowerCase()) {
                     closeUserPinPrompt();
@@ -4900,7 +4801,7 @@
                 }
                 window.DoorpiFirstRunTutorial?.maybeShow?.();
                 setTimeout(() => window.DoorpiUpdatePrompt?.evaluate?.(), 420);
-                if (typeof clearHero === 'function') clearHero();
+                if (userChanged && typeof clearHero === 'function') clearHero();
             }
             else if (data.type === 'homeTrophyProgress') {
                 window.DoorpiHomeTrophies?.onProgress(data);
@@ -5093,9 +4994,6 @@
                 window._doorpiUsers = data.users || [];
                 window._doorpiCurrentUserId = data.currentUserId || '';
                 window._doorpiUsersDataReady?.(window._doorpiUsers, window._doorpiCurrentUserId);
-            }
-            else if (data.type === 'profilePhotoCloudUpdated') {
-                window._applyDoorpiCloudProfilePhoto?.(data);
             }
             else if (data.type === 'userPinRejected') {
                 const shown = setUserPinError(t('pinPromptInvalid'), true);
@@ -6390,55 +6288,6 @@
         return `<div class="doorpi-avatar">${image || `<svg viewBox="0 0 24 24" width="40" height="40" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`}</div>`;
     }
 
-    window._applyDoorpiCloudProfilePhoto = function (data) {
-        const profileId = String(data?.profileId || '').toLowerCase();
-        if (!profileId) return;
-        const user = (window._doorpiUsers || []).find(item =>
-            String(item.Id || item.id || '').toLowerCase() === profileId);
-        if (user) {
-            if (Object.prototype.hasOwnProperty.call(data, 'photoBase64')) user.PhotoBase64 = data.photoBase64 || '';
-            user.PhotoSource = data.photoSource || '';
-            user.PhotoSourceUrl = data.photoSourceUrl || '';
-            user.PhotoSteamGridAssetId = Number(data.photoSteamGridAssetId) || 0;
-            user.PhotoCropX = Number(data.photoCropX) || 0;
-            user.PhotoCropY = Number(data.photoCropY) || 0;
-            user.PhotoZoom = Number(data.photoZoom) > 0 ? Number(data.photoZoom) : 1;
-            const card = document.querySelector(`.doorpi-user-card[data-user-id="${CSS.escape(profileId)}"] .doorpi-avatar`);
-            if (card) card.innerHTML = avatarMarkup(user).replace(/^<div class="doorpi-avatar">|<\/div>$/g, '');
-        }
-
-        const activeProfile = window._doorpiProfile;
-        if (String(activeProfile?.Id || activeProfile?.id || window._doorpiCurrentUserId || '').toLowerCase() === profileId) {
-            if (activeProfile) Object.assign(activeProfile, {
-                PhotoSource: data.photoSource || '',
-                PhotoSourceUrl: data.photoSourceUrl || '',
-                PhotoSteamGridAssetId: Number(data.photoSteamGridAssetId) || 0,
-                PhotoCropX: Number(data.photoCropX) || 0,
-                PhotoCropY: Number(data.photoCropY) || 0,
-                PhotoZoom: Number(data.photoZoom) > 0 ? Number(data.photoZoom) : 1
-            });
-            if (activeProfile && Object.prototype.hasOwnProperty.call(data, 'photoBase64'))
-                activeProfile.PhotoBase64 = data.photoBase64 || '';
-            window._applyDoorpiTopProfile?.(activeProfile);
-            const photoMarkup = window._doorpiProfilePhotoMarkup?.(activeProfile || {
-                PhotoBase64: data.photoBase64,
-                PhotoSourceUrl: data.photoSourceUrl
-            }) || '';
-            document.querySelectorAll('.nav-profile-avatar-large, #navProfilePhoto').forEach(element => {
-                element.innerHTML = photoMarkup;
-            });
-        }
-
-        const pinPrompt = document.getElementById('doorpiUserPinPrompt');
-        if (pinPrompt && String(pinPrompt.dataset.profileId || '').toLowerCase() === profileId) {
-            const avatar = pinPrompt.querySelector('.doorpi-pin-avatar');
-            if (avatar) avatar.innerHTML = window._doorpiProfilePhotoMarkup?.(user || {
-                PhotoBase64: data.photoBase64,
-                PhotoSourceUrl: data.photoSourceUrl
-            }) || '';
-        }
-    };
-
     function closeUserPinPrompt(options = {}) {
         window._vkbForceClose?.({
             restoreFocus: options.restoreFocus !== false,
@@ -7312,7 +7161,7 @@ function showUserPicker(users, requireSelection = false) {
                     flex: 0 0 var(--dq-sidebar-width);
                     max-width: 48vw;
                     min-width: 0;
-                    padding: calc(38 * var(--doorpi-shell-unit)) calc(30 * var(--doorpi-shell-unit));
+                    padding: clamp(18px, 2.6vh, 40px) calc(26 * var(--doorpi-shell-unit));
                     margin:clamp(16px, 2vh, 48px);
                     border: 1px solid var(--doorpi-shell-edge);
                     border-radius:12px;
@@ -7322,8 +7171,9 @@ function showUserPicker(users, requireSelection = false) {
                     box-shadow: 18px 0 56px rgba(0,0,0,.24);
                     display: flex;
                     flex-direction: column;
-                    gap: calc(16 * var(--doorpi-shell-unit));
+                    gap: clamp(7px, 1.2vh, 22px);
                     overflow-y: auto;
+                    scroll-padding-block: 6px;
                     transform-origin: left center;
                     animation: dqSidebarIn var(--doorpi-shell-motion-panel) cubic-bezier(.22,1,.36,1) both;
                     pointer-events: auto;
@@ -7332,15 +7182,25 @@ function showUserPicker(users, requireSelection = false) {
                     from { opacity: 0; transform: translateX(-24px); }
                     to { opacity: 1; transform: translateX(0); }
                 }
-                .dq-brand { display:grid; gap:6px; padding:0 10px calc(16 * var(--doorpi-shell-unit)); }
+                .dq-brand { display:grid; gap:6px; padding:0 .85rem clamp(6px, 1vh, 16px); }
                 .dq-brand-name { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:500; letter-spacing:.22em; }
                 .dq-title { margin:0; font-size:calc(28 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.02em; }
-                .dq-menu { display:flex; flex-direction:column; gap:calc(6 * var(--doorpi-shell-unit)); margin:0; flex-shrink:0; }
-                .dq-sidebar-bottom { margin-top:auto; padding-top:calc(18 * var(--doorpi-shell-unit)); border-top:1px solid var(--doorpi-shell-edge); }
+                .dq-menu { display:flex; flex-direction:column; gap:2px; margin:0; flex-shrink:0; }
+                .dq-menu + .dq-menu { padding-top:clamp(6px, 1.1vh, 16px); border-top:1px solid var(--doorpi-shell-edge); }
+                .dq-sidebar-bottom { margin-top:auto; }
+                .dq-menu-group-title {
+                    margin:0 0 2px;
+                    padding-inline:.85rem;
+                    color:var(--doorpi-shell-muted);
+                    font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px);
+                    font-weight:600;
+                    letter-spacing:.06em;
+                    line-height:1.25;
+                }
                 .dq-menu-btn {
-                    min-height: calc(64 * var(--doorpi-shell-unit));
+                    min-height: clamp(42px, 5.1vh, 84px);
                     border: 1px solid transparent;
-                    border-radius: var(--doorpi-shell-radius);
+                    border-radius: 4px;
                     background: transparent;
                     color: var(--doorpi-shell-ink);
                     font: inherit;
@@ -7349,27 +7209,33 @@ function showUserPicker(users, requireSelection = false) {
                     align-items: center;
                     justify-content: space-between;
                     gap: 8px;
-                    padding: calc(8 * var(--doorpi-shell-unit)) calc(10 * var(--doorpi-shell-unit));
+                    padding: 5px .85rem;
                     outline: none;
                     cursor: pointer;
                 }
                 .dq-menu-btn.active { background:#2b2c3c; color:var(--doorpi-shell-ink); border-color:var(--doorpi-shell-edge); box-shadow:inset 2px 0 0 var(--doorpi-shell-accent); }
                 .dq-menu-btn.nav-focused-el, .dq-menu-btn:focus {
-                    background: #eeedf6;
-                    color: #1d2030;
+                    background: var(--doorpi-shell-focus-fill);
+                    color: var(--doorpi-shell-ink);
                     border-color: var(--doorpi-shell-focus);
-                    box-shadow: 0 0 0 1px var(--doorpi-shell-focus);
+                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
                 }
-                .dq-menu-label { display:flex; align-items:center; gap:calc(14 * var(--doorpi-shell-unit)); min-width:0; font-size:max(18px, calc(22 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
-                .dq-menu-copy { display:grid; gap:4px; }
-                .dq-menu-copy strong { font:inherit; }
-                .dq-menu-ico { width:calc(34 * var(--doorpi-shell-unit)); height:calc(34 * var(--doorpi-shell-unit)); border:0; display:flex; align-items:center; justify-content:center; color:inherit; flex:0 0 auto; }
-                .dq-menu-ico svg { width:60%; height:60%; stroke-width:2; }
-                .dq-menu-next { margin-left:auto; flex:0 0 auto; display:flex; color:var(--doorpi-shell-muted); }
-                .dq-menu-next svg { width:calc(18 * var(--doorpi-shell-unit)); height:calc(18 * var(--doorpi-shell-unit)); stroke-width:2; }
-                .dq-menu-btn:focus .dq-menu-next, .dq-menu-btn.nav-focused-el .dq-menu-next { color:#50556b; }
-                .dq-menu-btn:focus .dq-menu-ico, .dq-menu-btn.nav-focused-el .dq-menu-ico { color:inherit; }
+                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:max(18px, calc(21 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
+                .dq-menu-trailing, .dq-menu-open { display:flex; align-items:center; gap:.45em; flex:none; }
+                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px); font-weight:600; }
+                .dq-menu-btn:focus .dq-menu-open { visibility:visible; }
+                .dq-menu-open .gp-face-btn {
+                    transition:none;
+                    color:inherit !important;
+                    border-color:currentColor !important;
+                    background:transparent !important;
+                    box-shadow:none !important;
+                }
                 .dq-dot { width:clamp(8px, .55vw, 20px); height:clamp(8px, .55vw, 20px); flex-shrink:0; border-radius:50%; background:#ffd58e; }
+                @media (max-width: 680px) {
+                    .doorpi-quick-panel.is-menu-only .dq-sidebar { max-width:calc(100vw - 32px); }
+                    .dq-menu-open > span:last-child { display:none; }
+                }
 ` +
                 `                .dq-content {
                     flex: 1;
@@ -7801,12 +7667,6 @@ function showUserPicker(users, requireSelection = false) {
                 }
 
 /* Use the same quiet surfaces for system tasks; reserve contrast for navigation. */
-.doorpi-quick-panel .dq-sidebar { gap:clamp(10px,1.2vh,22px); }
-.doorpi-quick-panel .dq-brand { padding-inline:1rem; margin-bottom:.5rem; }
-.doorpi-quick-panel .dq-menu { gap:2px; }
-.doorpi-quick-panel .dq-menu-btn { padding-inline:1rem; border-radius:3px; }
-.doorpi-quick-panel .dq-menu-label { font-weight:500; }
-.doorpi-quick-panel .dq-sidebar-bottom .dq-menu-next { display:none; }
 .doorpi-quick-panel .dq-power-list { gap:0; max-width:min(36rem,100%); }
 .doorpi-quick-panel .dq-power-list .dq-action {
     justify-content:flex-start; min-height:clamp(44px,5.4vh,78px); border:0; border-radius:2px;
@@ -8009,40 +7869,49 @@ function showUserPicker(users, requireSelection = false) {
             return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[id] || icons.arrowRight}</svg>`;
         }
 
-        function sidebar() {
+        function hasPendingQuickUpdates() {
             const hasDoorpiUpdate = !!(doorpiStatus?.doorpiUpdateAvailable || doorpiStatus?.updaterUpdateAvailable);
             const hasWindowsUpdate = !!windowsStatus?.rebootRequired || ((windowsStatus?.updates || []).length > 0);
-            const updateDot = hasDoorpiUpdate || hasWindowsUpdate ? '<span class="dq-dot"></span>' : '';
-            const items = [
-                ['updates', t('updatesTitle'), updateDot],
-                ['storage', t('quickStorageLabel'), ''],
-                ['screenshots', t('screenshotGalleryTitle'), ''],
-                ['sound', t('soundTitle'), ''],
-                ['connectivity', t('navSetConnectivity'), ''],
-                ['files', t('fileExplorerTitle'), ''],
-                ['settings', t('navSettings'), '']
+            return hasDoorpiUpdate || hasWindowsUpdate;
+        }
+
+        function sidebar() {
+            const updateDot = `<span class="dq-dot" aria-hidden="true" ${hasPendingQuickUpdates() ? '' : 'hidden'}></span>`;
+            const groups = [
+                ['quickSystem', [
+                    ['sound', 'soundTitle'],
+                    ['connectivity', 'navSetConnectivity'],
+                    ['controls', 'controlsSettingsTitle'],
+                    ['storage', 'quickStorageLabel'],
+                    ['updates', 'updatesTitle'],
+                    ['settings', 'quickGeneralSettings']
+                ]],
+                ['quickContentGroup', [
+                    ['screenshots', 'screenshotGalleryTitle'],
+                    ['files', 'fileExplorerTitle']
+                ]],
+                ['quickDoorpiGroup', [
+                    ['personalization', 'personalizationTitle']
+                ]]
             ];
+            const row = ([id, label]) => `
+                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
+                    <span class="dq-menu-label">${t(label)}</span>
+                    <span class="dq-menu-trailing" aria-hidden="true">
+                        ${id === 'updates' ? updateDot : ''}
+                        <span class="dq-menu-open"><span class="gp-face-btn gp-a">A</span><span>${t('quickOpen')}</span></span>
+                    </span>
+                </button>`;
             return `
                 <aside class="dq-sidebar">
                     <header class="dq-brand"><h2 class="dq-title">${t('quickPanel')}</h2></header>
-                    <div class="dq-menu">
-                        ${items.map(([id, label, badge]) => `
-                            <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
-                                <span class="dq-menu-label">
-
-                                    <span class="dq-menu-copy"><strong>${label}</strong></span>
-                                </span>
-                                ${badge}
-                            </button>
-                        `).join('')}
-                    </div>
+                    ${groups.map(([title, entries]) => `
+                        <section class="dq-menu" aria-labelledby="dq-group-${title}">
+                            <h3 class="dq-menu-group-title" id="dq-group-${title}">${t(title)}</h3>
+                            ${entries.map(row).join('')}
+                        </section>`).join('')}
                     <div class="dq-menu dq-sidebar-bottom">
-                        <button class="dq-menu-btn ${section === 'power' ? 'active' : ''}" data-section="power" tabindex="0">
-                            <span class="dq-menu-label">
-                                <span class="dq-menu-ico">${iconSvg('power')}</span>
-                                <span>${t('quickPower', 'Energia')}</span>
-                            </span>
-                        </button>
+                        ${row(['power', 'quickPower'])}
                     </div>
                 </aside>
             `;
@@ -8731,6 +8600,17 @@ function showUserPicker(users, requireSelection = false) {
             });
         }
 
+        function requestSectionStatusAfterPaint(requested) {
+            if (requested === 'storage') { requestStorageDataAfterPaint(); return; }
+            if (requested !== 'updates' && requested !== 'sound') return;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (section !== requested || !api.isOpen()) return;
+                const actions = requested === 'sound' ? ['requestSoundStatus']
+                    : ['requestUpdateStatus', 'requestWindowsUpdateStatus', 'requestGpuUpdateStatus'];
+                for (const action of actions) postToHost?.({ action });
+            }));
+        }
+
         function enterSection(sectionId = section) {
             const sameSection = section === sectionId;
             if (section === 'connectivity' && sectionId !== 'connectivity' && bluetoothStatus?.discovering)
@@ -8752,9 +8632,18 @@ function showUserPicker(users, requireSelection = false) {
                 openNavSettings();
                 return;
             }
+            if (section === 'personalization') {
+                close();
+                window._navMenuOpenPersonalization?.();
+                return;
+            }
+            if (section === 'controls') {
+                close();
+                window.DoorpiControls?.open?.();
+                return;
+            }
             if (section === 'connectivity' && !sameSection) connectivityView = 'hub';
             if (section === 'updates' && !sameSection) updateView = 'hub';
-            if (section === 'sound') postToHost?.({ action: 'requestSoundStatus' });
             if (section === 'screenshots') {
                 window.DoorpiScreenshotGallery?.enter();
                 depth = 'content';
@@ -8770,7 +8659,7 @@ function showUserPicker(users, requireSelection = false) {
                 }
             }
             render(contentFocusFor(section));
-            if (section === 'storage') requestStorageDataAfterPaint();
+            requestSectionStatusAfterPaint(section);
         }
 
         function render(focusSelector) {
@@ -9322,15 +9211,11 @@ function showUserPicker(users, requireSelection = false) {
             overlay.style.display = 'flex';
             document.body.classList.remove('quick-menu-unavailable');
             document.body.classList.add('quick-panel-open');
-            postToHost?.({ action: 'requestUpdateStatus' });
-            postToHost?.({ action: 'requestWindowsUpdateStatus' });
-            postToHost?.({ action: 'requestGpuUpdateStatus' });
-            postToHost?.({ action: 'requestSoundStatus' });
             render(requestedSection ? contentFocusFor(requestedSection) : '.dq-menu-btn');
-            if (requestedSection === 'storage') requestStorageDataAfterPaint();
+            requestSectionStatusAfterPaint(requestedSection);
         }
 
-        function openMenu() {
+        function openMenu(focusSection) {
             if (!canOpen()) return;
             section = null;
             updateView = 'hub';
@@ -9341,11 +9226,7 @@ function showUserPicker(users, requireSelection = false) {
             overlay.style.display = 'flex';
             document.body.classList.remove('quick-menu-unavailable');
             document.body.classList.add('quick-panel-open');
-            postToHost?.({ action: 'requestUpdateStatus' });
-            postToHost?.({ action: 'requestWindowsUpdateStatus' });
-            postToHost?.({ action: 'requestGpuUpdateStatus' });
-            postToHost?.({ action: 'requestSoundStatus' });
-            render('.dq-menu-btn');
+            render(typeof focusSection === 'string' ? `.dq-menu-btn[data-section="${CSS.escape(focusSection)}"]` : '.dq-menu-btn');
         }
 
         function toggle() {
@@ -9442,9 +9323,21 @@ function showUserPicker(users, requireSelection = false) {
                 window.DoorpiScreenshotGallery.moveViewer?.(direction);
                 return true;
             }
+            const active = document.activeElement;
+            const sidebar = active?.closest?.('#doorpiQuickPanel .dq-sidebar');
+            if (sidebar && active.matches('.dq-menu-btn')) {
+                if (direction === 'UP' || direction === 'DOWN') {
+                    const rows = [...sidebar.querySelectorAll('.dq-menu-btn')];
+                    rows[rows.indexOf(active) + (direction === 'DOWN' ? 1 : -1)]?.focus();
+                    return true;
+                }
+                if (direction === 'RIGHT') {
+                    enterSection(active.dataset.section);
+                    return true;
+                }
+            }
             if (section === 'screenshots') return window.DoorpiScreenshotGallery?.moveGalleryFocus?.(direction) === true;
             if (section === 'sound' && window.DoorpiSoundUI?.handleDirection?.('quick', direction)) return true;
-            const active = document.activeElement;
             if (section === 'updates' && active?.matches('.dq-release-notes') && (direction === 'DOWN' || direction === 'UP')) {
                 const down = direction === 'DOWN';
                 if (down ? active.scrollTop + active.clientHeight < active.scrollHeight - 1 : active.scrollTop > 1) {
@@ -9597,19 +9490,15 @@ function showUserPicker(users, requireSelection = false) {
                     return true;
                 }
             }
-            if (active?.closest?.('#doorpiQuickPanel .dq-sidebar') && direction === 'RIGHT') {
-                const contentItems = getQuickPanelContentItems();
-                if (section && contentItems.length) {
-                    depth = 'content';
-                    const preferred = document.querySelector(
-                        `#doorpiQuickPanel ${contentFocusFor(section)}`);
-                    (preferred && contentItems.includes(preferred) ? preferred : contentItems[0])?.focus();
-                    return true;
-                }
-                close();
-                return true;
-            }
             return false;
+        }
+
+        function refreshQuickUpdateStatus(kind, status) {
+            if (!api.isOpen()) return;
+            const badge = document.querySelector('#doorpiQuickPanel [data-section="updates"] .dq-dot');
+            if (badge) badge.hidden = !hasPendingQuickUpdates();
+            if (section !== 'updates' || patchCheckingStatus(kind, status)) return;
+            render(currentFocusSelector() || contentFocusFor(section));
         }
 
         const api = {
@@ -9625,24 +9514,19 @@ function showUserPicker(users, requireSelection = false) {
             handleDirection,
             isOpen: () => {
                 const overlay = document.getElementById('doorpiQuickPanel');
-                return !!(overlay && overlay.style.display !== 'none' && overlay.offsetWidth > 0);
+                return !!(overlay?.classList.contains('visible'));
             },
             setDoorpiUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 doorpiStatus = status;
-                if (this.isOpen() && patchCheckingStatus('doorpi', status)) return;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('doorpi', status);
             },
             setWindowsUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 windowsStatus = status;
-                if (this.isOpen() && patchCheckingStatus('windows', status)) return;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('windows', status);
             },
             setGpuUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 gpuStatus = status;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('gpu', status);
             },
             setBluetoothStatus(status) {
                 bluetoothStatus = { ...(bluetoothStatus || {}), ...(status || {}) };
@@ -10414,7 +10298,7 @@ function openAddModal(kind) {
     const isMedia = kind === 'media';
     window.setInlineScanStatus(true, t(isMedia ? 'inlineScanSearchingApps' : 'inlineScanSearchingGames'));
     switchTab(isMedia ? 'media-apps' : 'apps');
-    postToHost({ action: 'requestInstalledApps', cachedOnly: true, refreshRiot: true });
+    postToHost({ action: 'requestInstalledApps' });
 }
 
 document.getElementById('btnAdd').addEventListener('click', () => openAddModal('games'));
@@ -15453,7 +15337,7 @@ function renderFolderList(folders) {
         const photo = user.PhotoBase64 || user.photoBase64 || '';
         const localSrc = /^(https?:|blob:)/i.test(String(photo)) ? '' : _normalizeUserPhotoSrc(photo);
         const remoteCandidate = user.AvatarFromGame
-            ? (/^https:\/\//i.test(String(photo)) ? photo : '')
+            ? user.GameAvatarUrl || (/^https:\/\//i.test(String(photo)) ? photo : '')
             : (user.PhotoSourceUrl || (/^https:\/\//i.test(String(photo)) ? photo : ''));
         let remoteSrc = '';
         try {
@@ -15461,7 +15345,7 @@ function renderFolderList(folders) {
             if (parsed.protocol === 'https:') remoteSrc = parsed.href;
         } catch { }
 
-        const src = remoteSrc && navigator.onLine ? remoteSrc : (localSrc || remoteSrc);
+        const src = user.AvatarFromGame ? (remoteSrc || localSrc) : (localSrc || remoteSrc);
         if (!src) return '';
         const attr = value => String(value || '').replace(/[&<>"']/g, char => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -15485,7 +15369,7 @@ function renderFolderList(folders) {
         document.querySelectorAll('img[data-doorpi-profile-photo="true"][data-doorpi-photo-url]')
             .forEach(image => {
                 const remoteSrc = image.dataset.doorpiPhotoUrl || '';
-                if (remoteSrc && image.src !== remoteSrc) {
+                if (remoteSrc && (image.hidden || !image.dataset.doorpiPhotoLocal) && image.src !== remoteSrc) {
                     image.hidden = false;
                     image.src = remoteSrc;
                 }
@@ -15518,6 +15402,7 @@ function renderFolderList(folders) {
             if (title) title.textContent = copy.title;
             if (sub) { sub.textContent = copy.sub; sub.hidden = !copy.sub; }
         }
+        overlay.dataset.profileId = String(user.Id || user.id || '');
         overlay.dataset.transitionMode = mode;
         return overlay;
     }
@@ -15729,9 +15614,6 @@ function renderFolderList(folders) {
         const target = await _waitForDoorpiHomeReady(valid);
         if (!valid()) return;
         if (!wrap || !target) { _showDoorpiHomeEntryRecovery(data, valid); return; }
-
-        await window.prepareDoorpiNavMenuEntry?.(valid);
-        if (!valid()) return;
 
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const remaining = reducedMotion ? 0 : Math.max(0, 120 - (performance.now() - (window._userSwitchStartedAt || 0)));
@@ -16148,9 +16030,10 @@ function renderFolderList(folders) {
                 }
                 #executionLockActions {
                     display: none;
+                    flex-wrap: wrap;
                     align-items: center;
                     justify-content: center;
-                    gap: 16px;
+                    gap: clamp(8px, .8vw, 18px);
                     width: 100%;
                     margin-top: 18px;
                     pointer-events: all;
@@ -16164,40 +16047,66 @@ function renderFolderList(folders) {
                     gap: 0;
                 }
                 #executionLockActions .lock-action {
-                    min-width: 196px;
-                    border: 1px solid #ffffff;
-                    border-bottom: 3px solid rgba(0,0,0,0.32);
-                    border-radius: 12px;
-                    background: #ffffff;
-                    color: #080817;
+                    box-sizing: border-box;
+                    min-width: min(100%, calc(210 * var(--doorpi-shell-unit)));
+                    max-width: 100%;
+                    min-height: max(48px, calc(56 * var(--doorpi-shell-unit)));
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    align-items: center;
+                    gap: max(9px, calc(12 * var(--doorpi-shell-unit)));
+                    border: 1px solid var(--doorpi-shell-edge);
+                    border-radius: clamp(5px, .4vw, 9px);
+                    background: var(--doorpi-shell-surface);
+                    color: var(--doorpi-shell-ink);
                     font-family: inherit;
-                    font-size: clamp(0.88rem, 0.95vw, 1rem);
-                    font-weight: 700;
-                    padding: 12px 22px;
+                    font-size: max(17px, calc(20 * var(--doorpi-shell-unit)));
+                    font-weight: 550;
+                    line-height: 1.2;
+                    text-align: left;
+                    padding: .55em .8em;
                     outline: none;
                     cursor: pointer;
-                    transition: transform .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+                    transition: background-color var(--doorpi-shell-motion-feedback) ease, border-color var(--doorpi-shell-motion-feedback) ease;
                 }
-                #executionLockActions .lock-action:focus,
                 #executionLockActions .lock-action:hover {
-                    background: #fff;
-                    color: #080817;
-                    border-color: #fff;
-                    transform: translateY(-2px) scale(1.04);
-                    box-shadow: 0 12px 30px rgba(255,255,255,.22), 0 0 0 2px rgba(255,255,255,.16);
+                    background: var(--doorpi-shell-focus-fill);
+                    border-color: var(--doorpi-shell-muted);
                 }
-                #executionLockActions .lock-action.danger {
-                    background: rgba(255, 77, 94, 0.14);
-                    color: #ff7f8d;
-                    border-color: #ff4d5e;
-                    box-shadow: 0 10px 24px rgba(255,77,94,.12), 0 0 0 1px rgba(255,77,94,.14);
+                #executionLockActions .lock-action:focus {
+                    background: var(--doorpi-shell-focus-fill);
+                    border-color: var(--doorpi-shell-focus);
+                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
                 }
-                #executionLockActions .lock-action.danger:focus,
-                #executionLockActions .lock-action.danger:hover {
-                    background: rgba(255, 77, 94, 0.22);
-                    color: #fff;
-                    border-color: #ff4d5e;
-                    box-shadow: 0 12px 30px rgba(255,77,94,.26), 0 0 0 2px rgba(255,77,94,.16);
+                #executionLockActions .lock-action-label {
+                    grid-column: -3 / -2;
+                    grid-row: 1;
+                    overflow-wrap: anywhere;
+                }
+                #executionLockActions .lock-action-icon {
+                    grid-column: 1;
+                    grid-row: 1;
+                    width: .95em;
+                    height: .95em;
+                    background: var(--doorpi-shell-accent);
+                    clip-path: polygon(20% 5%, 88% 50%, 20% 95%);
+                }
+                #executionLockActions #executionLockClose {
+                    grid-template-columns: minmax(0, 1fr) auto;
+                }
+                #executionLockActions .gp-hint {
+                    grid-column: -2 / -1;
+                    grid-row: 1;
+                    font-family: 'Segoe UI', system-ui, sans-serif;
+                    margin: 0;
+                    visibility: hidden;
+                    transition: none;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                }
+                #executionLockActions .lock-action:focus .gp-hint { visibility: visible; }
+                @media (prefers-reduced-motion: reduce) {
+                    #executionLockActions .lock-action { transition: none; }
                 }
                 #executionLockSessionPair {
                     display: none;
@@ -16263,7 +16172,7 @@ function renderFolderList(folders) {
                     text-overflow: ellipsis;
                     max-width: 142px;
                 }
-            `;
+`;
             document.head.appendChild(s);
         })();
 
@@ -16294,8 +16203,13 @@ function renderFolderList(folders) {
             lockActions = document.createElement('div');
             lockActions.id = 'executionLockActions';
             lockActions.innerHTML = `
-                <button id="executionLockRestore" class="lock-action" tabindex="0">${t('executionLockRestore')}</button>
-                <button id="executionLockClose" class="lock-action danger" tabindex="0">${t('executionLockCloseProcess')}</button>
+                <button id="executionLockRestore" class="lock-action" type="button" data-gamepad-hint="confirm">
+                    <span class="lock-action-icon" aria-hidden="true"></span>
+                    <span class="lock-action-label">${t('executionLockRestore')}</span>
+                </button>
+                <button id="executionLockClose" class="lock-action danger" type="button" data-gamepad-hint="confirm">
+                    <span class="lock-action-label">${t('executionLockCloseProcess')}</span>
+                </button>
             `;
 
             const consumeGpuUpdaterReturnClick = event => {
@@ -16656,13 +16570,13 @@ function renderFolderList(folders) {
             statusEl.textContent = t('executionLockStatusRunning');
             overlay.classList.toggle('store-install-lock', isStoreInstallLock);
             overlay.classList.toggle('gpu-updater-lock', isGpuUpdaterLock);
-            const closeAction = document.getElementById('executionLockClose');
+            const closeAction = lockActions.querySelector('#executionLockClose .lock-action-label');
             if (closeAction) {
                 closeAction.textContent = isStoreInstallLock
                     ? t('executionLockCancelInstall')
                     : t('executionLockCloseProcess');
             }
-            const restoreAction = document.getElementById('executionLockRestore');
+            const restoreAction = lockActions.querySelector('#executionLockRestore .lock-action-label');
             if (restoreAction) {
                 restoreAction.textContent = isStoreInstallLock
                     ? t('executionLockReturnInstall')

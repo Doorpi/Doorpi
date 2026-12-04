@@ -45,9 +45,10 @@
                 }
                 #executionLockActions {
                     display: none;
+                    flex-wrap: wrap;
                     align-items: center;
                     justify-content: center;
-                    gap: 16px;
+                    gap: clamp(8px, .8vw, 18px);
                     width: 100%;
                     margin-top: 18px;
                     pointer-events: all;
@@ -61,40 +62,66 @@
                     gap: 0;
                 }
                 #executionLockActions .lock-action {
-                    min-width: 196px;
-                    border: 1px solid #ffffff;
-                    border-bottom: 3px solid rgba(0,0,0,0.32);
-                    border-radius: 12px;
-                    background: #ffffff;
-                    color: #080817;
+                    box-sizing: border-box;
+                    min-width: min(100%, calc(210 * var(--doorpi-shell-unit)));
+                    max-width: 100%;
+                    min-height: max(48px, calc(56 * var(--doorpi-shell-unit)));
+                    display: grid;
+                    grid-template-columns: auto minmax(0, 1fr) auto;
+                    align-items: center;
+                    gap: max(9px, calc(12 * var(--doorpi-shell-unit)));
+                    border: 1px solid var(--doorpi-shell-edge);
+                    border-radius: clamp(5px, .4vw, 9px);
+                    background: var(--doorpi-shell-surface);
+                    color: var(--doorpi-shell-ink);
                     font-family: inherit;
-                    font-size: clamp(0.88rem, 0.95vw, 1rem);
-                    font-weight: 700;
-                    padding: 12px 22px;
+                    font-size: max(17px, calc(20 * var(--doorpi-shell-unit)));
+                    font-weight: 550;
+                    line-height: 1.2;
+                    text-align: left;
+                    padding: .55em .8em;
                     outline: none;
                     cursor: pointer;
-                    transition: transform .18s ease, background .18s ease, color .18s ease, box-shadow .18s ease;
+                    transition: background-color var(--doorpi-shell-motion-feedback) ease, border-color var(--doorpi-shell-motion-feedback) ease;
                 }
-                #executionLockActions .lock-action:focus,
                 #executionLockActions .lock-action:hover {
-                    background: #fff;
-                    color: #080817;
-                    border-color: #fff;
-                    transform: translateY(-2px) scale(1.04);
-                    box-shadow: 0 12px 30px rgba(255,255,255,.22), 0 0 0 2px rgba(255,255,255,.16);
+                    background: var(--doorpi-shell-focus-fill);
+                    border-color: var(--doorpi-shell-muted);
                 }
-                #executionLockActions .lock-action.danger {
-                    background: rgba(255, 77, 94, 0.14);
-                    color: #ff7f8d;
-                    border-color: #ff4d5e;
-                    box-shadow: 0 10px 24px rgba(255,77,94,.12), 0 0 0 1px rgba(255,77,94,.14);
+                #executionLockActions .lock-action:focus {
+                    background: var(--doorpi-shell-focus-fill);
+                    border-color: var(--doorpi-shell-focus);
+                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
                 }
-                #executionLockActions .lock-action.danger:focus,
-                #executionLockActions .lock-action.danger:hover {
-                    background: rgba(255, 77, 94, 0.22);
-                    color: #fff;
-                    border-color: #ff4d5e;
-                    box-shadow: 0 12px 30px rgba(255,77,94,.26), 0 0 0 2px rgba(255,77,94,.16);
+                #executionLockActions .lock-action-label {
+                    grid-column: -3 / -2;
+                    grid-row: 1;
+                    overflow-wrap: anywhere;
+                }
+                #executionLockActions .lock-action-icon {
+                    grid-column: 1;
+                    grid-row: 1;
+                    width: .95em;
+                    height: .95em;
+                    background: var(--doorpi-shell-accent);
+                    clip-path: polygon(20% 5%, 88% 50%, 20% 95%);
+                }
+                #executionLockActions #executionLockClose {
+                    grid-template-columns: minmax(0, 1fr) auto;
+                }
+                #executionLockActions .gp-hint {
+                    grid-column: -2 / -1;
+                    grid-row: 1;
+                    font-family: 'Segoe UI', system-ui, sans-serif;
+                    margin: 0;
+                    visibility: hidden;
+                    transition: none;
+                    background: transparent !important;
+                    box-shadow: none !important;
+                }
+                #executionLockActions .lock-action:focus .gp-hint { visibility: visible; }
+                @media (prefers-reduced-motion: reduce) {
+                    #executionLockActions .lock-action { transition: none; }
                 }
                 #executionLockSessionPair {
                     display: none;
@@ -160,4 +187,3 @@
                     text-overflow: ellipsis;
                     max-width: 142px;
                 }
-            

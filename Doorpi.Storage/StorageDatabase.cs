@@ -319,6 +319,28 @@ public sealed partial class StorageDatabase
         });
     }
 
+    internal string ReadChangeStamp(IReadOnlyList<string> paths)
+    {
+        var keys = paths.Select(path => RequirePath(path).Key).Distinct().Order(StringComparer.Ordinal).ToArray();
+        return WithConnection((connection, transaction) =>
+        {
+            using var command = Command(connection, transaction, """
+                SELECT k.value, d.revision, d.updated_utc, d.sha256 FROM json_each($keys) k
+                LEFT JOIN documents d ON d.path=k.value ORDER BY k.value
+                """, ("$keys", JsonSerializer.Serialize(keys)));
+            using var reader = command.ExecuteReader();
+            var signature = new StringBuilder();
+            while (reader.Read())
+            {
+                signature.Append(reader.GetString(0)).Append('|');
+                if (!reader.IsDBNull(1))
+                    signature.Append(reader.GetInt64(1)).Append('|').Append(reader.GetString(2)).Append('|').Append(reader.GetString(3));
+                signature.Append('\n');
+            }
+            return Hash(signature.ToString());
+        });
+    }
+
     public long GetRevision(string path)
     {
         var identity = RequirePath(path);
@@ -833,10 +855,28 @@ public sealed partial class StorageDatabase
         }
         string table = TableForKind(kind);
         using var command = Command(connection, transaction, $"SELECT payload FROM {table} WHERE source_path=$path ORDER BY ordinal", ("$path", key));
+        // Entity payloads are already canonical JSON, validated at write time by SQLite.
+        // Only control profiles need child rows spliced into their JSON.
+        if (kind != "controls")
+        {
+            using var rows = command.ExecuteReader();
+            if (kind == "user")
+            {
+                if (!rows.Read()) throw new InvalidDataException("Profile entity is missing.");
+                string profile = rows.GetString(0);
+                if (rows.Read()) throw new InvalidDataException("Multiple entities in a single profile.");
+                return profile;
+            }
+            var array = new StringBuilder("[");
+            while (rows.Read())
+            {
+                if (array.Length > 1) array.Append(',');
+                array.Append(rows.GetString(0));
+            }
+            return array.Append(']').ToString();
+        }
         var entities = new JsonArray();
         using (var reader = command.ExecuteReader()) while (reader.Read()) entities.Add(JsonNode.Parse(reader.GetString(0)));
-        if (kind == "user") return entities.Count == 1 ? entities[0]!.ToJsonString() : throw new InvalidDataException("Profile entity is missing.");
-        if (kind != "controls") return entities.ToJsonString();
         var bindingsByProfile = new Dictionary<string, JsonArray>(StringComparer.Ordinal);
         using (var bindings = Command(connection, transaction, "SELECT profile_id,payload FROM control_bindings WHERE source_path=$path ORDER BY profile_id,ordinal", ("$path", key)))
         using (var reader = bindings.ExecuteReader())

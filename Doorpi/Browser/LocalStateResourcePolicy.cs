@@ -23,6 +23,10 @@ internal static class LocalStateResourcePolicy
 
     public static string? ResolveAsset(string relative, bool trustedOrigin, string userId, string dataFolder)
     {
+        const string introPrefix = "intros/videos/";
+        if (trustedOrigin && relative.StartsWith(introPrefix, StringComparison.Ordinal) &&
+            System.Text.RegularExpressions.Regex.IsMatch(relative[introPrefix.Length..], @"\A[a-f0-9]{32}\.(mp4|webm)\z"))
+            return Path.Combine(dataFolder, "intros", "videos", relative[introPrefix.Length..]);
         bool allowed = relative.StartsWith("images/", StringComparison.OrdinalIgnoreCase) ||
             relative.StartsWith("iconcache/", StringComparison.OrdinalIgnoreCase) ||
             (trustedOrigin && !string.IsNullOrWhiteSpace(userId) && relative.StartsWith("users/" + userId + "/trailers/", StringComparison.OrdinalIgnoreCase));

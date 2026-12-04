@@ -26,11 +26,6 @@ namespace Doorpi
         private string _webViewProfileStorageError = "";
         private Task<CoreWebView2Environment>? _genericMediaWebViewEnvironmentTask;
         private Task<CoreWebView2Environment>? _youtubeMediaWebViewEnvironmentTask;
-        private CancellationTokenSource? _mediaWebViewGlobalWarmupCts;
-        private Window? _mediaWebViewGlobalWarmupHost;
-        private WebView2? _mediaWebViewGlobalWarmupView;
-        private int _mediaWebViewWarmedEnvironmentMask;
-        private int _mediaWebViewPrewarmStarted;
         private readonly object _retainedMediaSessionCookieLock = new();
         private readonly Dictionary<string, List<RetainedMediaSessionCookie>> _retainedMediaSessionCookies =
             new(StringComparer.OrdinalIgnoreCase);
@@ -571,18 +566,10 @@ namespace Doorpi
 
         private List<StoredWebViewProfile> LoadStoredWebViewProfilesUnsafe()
         {
-            try
-            {
-                if (!File.Exists(WebViewProfileIndexPath)) return new List<StoredWebViewProfile>();
-                return JsonSerializer.Deserialize<List<StoredWebViewProfile>>(
-                           File.ReadAllText(WebViewProfileIndexPath)) ??
-                       new List<StoredWebViewProfile>();
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WebViewProfiles] Falha ao ler índice: " + ex.Message);
-                return new List<StoredWebViewProfile>();
-            }
+            InitializeWebViewProfileStorage();
+            if (!File.Exists(WebViewProfileIndexPath)) return new List<StoredWebViewProfile>();
+            return JsonSerializer.Deserialize<List<StoredWebViewProfile>>(File.ReadAllText(WebViewProfileIndexPath))
+                ?? throw new InvalidDataException("Índice de perfis WebView2 inválido.");
         }
 
         private void SaveStoredWebViewProfilesUnsafe(List<StoredWebViewProfile> profiles)
@@ -691,11 +678,15 @@ namespace Doorpi
         private async Task RetryPendingWebViewProfileDeletionsAsync(CancellationToken cancellationToken)
         {
             List<StoredWebViewProfile> pending;
-            lock (_webViewProfileStorageLock)
+            try
             {
-                pending = LoadStoredWebViewProfilesUnsafe()
-                    .Where(profile => profile.PendingDeletion)
-                    .ToList();
+                lock (_webViewProfileStorageLock)
+                    pending = LoadStoredWebViewProfilesUnsafe().Where(profile => profile.PendingDeletion).ToList();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[WebViewProfiles] Limpeza adiada: " + ex.Message);
+                return;
             }
 
             foreach (var profile in pending)
@@ -703,119 +694,6 @@ namespace Doorpi
                 cancellationToken.ThrowIfCancellationRequested();
                 await DeleteRegisteredWebViewProfileAsync(profile);
             }
-        }
-
-        private async Task PrewarmMediaWebViewEnvironmentsAsync(int delayMilliseconds = 1800)
-        {
-            if (Interlocked.Exchange(ref _mediaWebViewPrewarmStarted, 1) == 1) return;
-
-            var cts = new CancellationTokenSource();
-            _mediaWebViewGlobalWarmupCts = cts;
-            try
-            {
-                if (delayMilliseconds > 0)
-                    await Task.Delay(delayMilliseconds, cts.Token);
-
-                await WarmMediaWebViewEnvironmentAsync(isYouTube: false, cts.Token);
-                await Task.Delay(120, cts.Token);
-                await WarmMediaWebViewEnvironmentAsync(isYouTube: true, cts.Token);
-                await RetryPendingWebViewProfileDeletionsAsync(cts.Token);
-                LogWebViewDiagnostic("shared-environments-controllers-prewarmed");
-            }
-            catch (OperationCanceledException)
-            {
-                Debug.WriteLine("[WebViewProfiles] Aquecimento global cancelado para priorizar o web app aberto.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("[WebViewProfiles] Falha no pré-aquecimento: " + ex.Message);
-            }
-            finally
-            {
-                DisposeMediaWebViewGlobalWarmupHost();
-                if (ReferenceEquals(_mediaWebViewGlobalWarmupCts, cts))
-                    _mediaWebViewGlobalWarmupCts = null;
-                cts.Dispose();
-                Interlocked.Exchange(ref _mediaWebViewPrewarmStarted, 0);
-            }
-        }
-
-        private async Task WarmMediaWebViewEnvironmentAsync(
-            bool isYouTube,
-            CancellationToken cancellationToken)
-        {
-            int environmentBit = isYouTube ? 2 : 1;
-            if ((Volatile.Read(ref _mediaWebViewWarmedEnvironmentMask) & environmentBit) != 0)
-                return;
-
-            cancellationToken.ThrowIfCancellationRequested();
-            CoreWebView2Environment environment = await GetMediaWebViewEnvironmentAsync(isYouTube);
-            cancellationToken.ThrowIfCancellationRequested();
-            var stopwatch = Stopwatch.StartNew();
-
-            var view = new WebView2();
-            try { view.DefaultBackgroundColor = System.Drawing.Color.Black; } catch { }
-            var host = new Window
-            {
-                Width = 1,
-                Height = 1,
-                Left = -32000,
-                Top = -32000,
-                Opacity = 0,
-                ShowActivated = false,
-                ShowInTaskbar = false,
-                WindowStyle = WindowStyle.None,
-                Content = view
-            };
-
-            _mediaWebViewGlobalWarmupHost = host;
-            _mediaWebViewGlobalWarmupView = view;
-            try
-            {
-                host.Show();
-                await view.EnsureCoreWebView2Async(environment);
-                cancellationToken.ThrowIfCancellationRequested();
-                MarkMediaWebViewEnvironmentWarmed(isYouTube);
-                LogWebViewDiagnostic(
-                    $"shared-environment-controller-prewarmed kind={(isYouTube ? YouTubeWebViewEnvironmentKind : GenericWebViewEnvironmentKind)} elapsedMs={stopwatch.ElapsedMilliseconds}");
-            }
-            finally
-            {
-                if (ReferenceEquals(_mediaWebViewGlobalWarmupHost, host))
-                    DisposeMediaWebViewGlobalWarmupHost();
-                else
-                {
-                    host.Content = null;
-                    try { view.Dispose(); } catch { }
-                    try { host.Close(); } catch { }
-                }
-            }
-        }
-
-        private void MarkMediaWebViewEnvironmentWarmed(bool isYouTube)
-        {
-            int environmentBit = isYouTube ? 2 : 1;
-            Interlocked.Or(ref _mediaWebViewWarmedEnvironmentMask, environmentBit);
-        }
-
-        private void CancelMediaWebViewGlobalWarmup()
-        {
-            try { _mediaWebViewGlobalWarmupCts?.Cancel(); } catch { }
-            if (Dispatcher.CheckAccess())
-                DisposeMediaWebViewGlobalWarmupHost();
-            else
-                _ = Dispatcher.BeginInvoke(DisposeMediaWebViewGlobalWarmupHost);
-        }
-
-        private void DisposeMediaWebViewGlobalWarmupHost()
-        {
-            var host = _mediaWebViewGlobalWarmupHost;
-            var view = _mediaWebViewGlobalWarmupView;
-            _mediaWebViewGlobalWarmupHost = null;
-            _mediaWebViewGlobalWarmupView = null;
-            try { if (host != null) host.Content = null; } catch { }
-            try { view?.Dispose(); } catch { }
-            try { host?.Close(); } catch { }
         }
 
         private string CreateStoreInstallerWebViewProfilePath(string storeId)
@@ -856,7 +734,6 @@ namespace Doorpi
 
         private void ClearMediaWebViewEnvironmentReferences()
         {
-            CancelMediaWebViewGlobalWarmup();
             lock (_mediaWebViewEnvironmentLock)
             {
                 _genericMediaWebViewEnvironmentTask = null;

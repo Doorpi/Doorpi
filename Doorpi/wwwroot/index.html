@@ -14,7 +14,8 @@
 <body class="doorpi-session-locked" style="background: #020309; margin: 0; overflow: hidden;">
 
     <!-- 1. A Intro assume o controle absoluto instantaneamente no frame zero -->
-    <script src="intro-system.js?v=20261114d"></script>
+    <div id="doorpiBootCurtain" aria-hidden="true" style="position:fixed;inset:0;z-index:2147483646;background:#020309;overflow:hidden"></div>
+    <script src="intro-system.js?v=20261202a"></script>
 
     <!-- 2. O SISTEMA INTEIRO FICA DESLIGADO (display: none) ATÉ O LOGIN -->
     <div id="doorpi-app-ui" style="display: none; opacity: 0; transition: opacity 0.8s ease;">
@@ -460,7 +461,7 @@
     <script src="profile-sync-ui.js?v=20260718b"></script>
     <script src="controls.js?v=20260804j"></script>
     <script src="screenshots-gallery.js?v=20261126ac"></script>
-    <script src="nav-menu.js?v=20261127b"></script>
+    <script src="nav-menu.js?v=20261202b"></script>
     <script src="setup.js?v=20261127b"></script>
 </body>
 </html>

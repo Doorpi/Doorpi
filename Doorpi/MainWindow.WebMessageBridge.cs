@@ -62,6 +62,7 @@ namespace Doorpi
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("action", out var actionElement)) return;
                 string action = actionElement.GetString() ?? "";
+                if (await TryHandleIntroSettingsAsync(action, root)) return;
 
                 if (await TryHandleThemeSettingsAsync(action, root).ConfigureAwait(true)) return;
 
@@ -83,6 +84,8 @@ namespace Doorpi
 
                 if (action == "requestInstalledApps")
                 {
+                    string owner = currentUserId;
+                    long generation = Interlocked.Read(ref _themeProfileGeneration);
                     bool cachedOnly = root.TryGetProperty("cachedOnly", out var cachedOnlyElement)
                                       && cachedOnlyElement.ValueKind == JsonValueKind.True;
                     bool refreshRiot = root.TryGetProperty("refreshRiot", out var refreshRiotElement)
@@ -91,6 +94,7 @@ namespace Doorpi
                     {
                         try
                         {
+                            if (!IsCurrentSession(owner, generation)) return;
                             if (refreshRiot)
                                 await RefreshRiotAppsForModalAsync().ConfigureAwait(false);
 
@@ -99,7 +103,8 @@ namespace Doorpi
  
                             if (!cachedOnly && (DateTime.Now - _lastCacheBuilt).TotalSeconds > 60)
                             {
-                                await UpdateAppCacheAsync().ConfigureAwait(false);
+                                await UpdateAppCacheAsync(verifyFolderContents: true).ConfigureAwait(false);
+                                if (!IsCurrentSession(owner, generation)) return;
                                 var cache = LoadAppCache() ?? new AppCacheModel();
                                 var removedGames = ReconcileDoorpiGamesWithPlatformCache(cache);
                                 PublishRemovedGamesToUI(removedGames);
@@ -837,10 +842,9 @@ namespace Doorpi
                                 var folders = LoadFoldersData();
                                 if (!folders.Any(f => string.Equals(f.Path, selectedPath, StringComparison.OrdinalIgnoreCase)))
                                 {
-                                    var placeholder = new FolderStats { Path = selectedPath, EstimatedMs = -1 };
+                                    var placeholder = new FolderStats { Path = selectedPath };
                                     folders.Add(placeholder);
                                     SaveFoldersData(folders);
-                                    AddFolderWatcher(selectedPath);
                                 }
 
                                 SendFoldersToUI();
@@ -851,7 +855,6 @@ namespace Doorpi
                                 {
                                     try
                                     {
-                                        await RecalculateFolderStatsAsync(selectedPath);
                                         await UpdateAppCacheAsync();
                                         SendInstalledAppsToUI();
                                     }
@@ -902,17 +905,12 @@ namespace Doorpi
 
                                 var folders = LoadFoldersData();
                                 int idx = folders.FindIndex(f => string.Equals(f.Path, oldPath, StringComparison.OrdinalIgnoreCase));
-                                var placeholder = new FolderStats { Path = newPath, EstimatedMs = -1 };
+                                var placeholder = new FolderStats { Path = newPath };
 
                                 if (idx >= 0) folders[idx] = placeholder;
                                 else folders.Add(placeholder);
 
                                 SaveFoldersData(folders);
-
-                                var dead = _folderWatchers.Where(w => string.Equals(w.Path, oldPath, StringComparison.OrdinalIgnoreCase)).ToList();
-                                foreach (var w in dead) { w.EnableRaisingEvents = false; w.Dispose(); }
-                                foreach (var w in dead) _folderWatchers.Remove(w);
-                                AddFolderWatcher(newPath);
 
                                 SendFoldersToUI();
                                 PostScanProgress(newPath, 0); // Texto atualiza na hora
@@ -921,7 +919,6 @@ namespace Doorpi
                                 {
                                     try
                                     {
-                                        await RecalculateFolderStatsAsync(newPath);
                                         await UpdateAppCacheAsync();
                                         SendInstalledAppsToUI();
                                     }
@@ -1902,7 +1899,6 @@ namespace Doorpi
                         activeIndex = Math.Clamp(activeIndex, 0, savedProfiles.Count - 1);
                         var active = savedProfiles[activeIndex].Profile;
                         SetActiveUser(active, migrateLegacyFiles: wasEmpty && File.Exists(Path.Combine(dataFolder, "games.json")));
-                        RestartWatchers();
                         PostUserTransitionStart("initial", active);
 
                         _ = Task.Run(async () =>
@@ -2079,8 +2075,6 @@ namespace Doorpi
                     bool isFirstEver = users.Count == 1;
                     bool shouldShowInitialTransition = isFirstEver && isLast && !skipTasks;
                     SetActiveUser(profile, migrateLegacyFiles: isFirstEver && !createNew);
-                    RestartWatchers();
-                    SaveUserProfile(profile);
                     if (shouldShowInitialTransition)
                         PostUserTransitionStart("initial", profile);
 
@@ -2093,7 +2087,6 @@ namespace Doorpi
                             if (!existing.Any(f => string.Equals(f.Path, path, StringComparison.OrdinalIgnoreCase)))
                             {
                                 existing.Add(new FolderStats { Path = path });
-                                AddFolderWatcher(path);
                             }
                         }
                         SaveFoldersData(existing);

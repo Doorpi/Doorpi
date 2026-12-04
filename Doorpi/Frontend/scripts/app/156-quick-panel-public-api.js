@@ -1,3 +1,11 @@
+        function refreshQuickUpdateStatus(kind, status) {
+            if (!api.isOpen()) return;
+            const badge = document.querySelector('#doorpiQuickPanel [data-section="updates"] .dq-dot');
+            if (badge) badge.hidden = !hasPendingQuickUpdates();
+            if (section !== 'updates' || patchCheckingStatus(kind, status)) return;
+            render(currentFocusSelector() || contentFocusFor(section));
+        }
+
         const api = {
             open,
             openMenu,
@@ -11,24 +19,19 @@
             handleDirection,
             isOpen: () => {
                 const overlay = document.getElementById('doorpiQuickPanel');
-                return !!(overlay && overlay.style.display !== 'none' && overlay.offsetWidth > 0);
+                return !!(overlay?.classList.contains('visible'));
             },
             setDoorpiUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 doorpiStatus = status;
-                if (this.isOpen() && patchCheckingStatus('doorpi', status)) return;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('doorpi', status);
             },
             setWindowsUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 windowsStatus = status;
-                if (this.isOpen() && patchCheckingStatus('windows', status)) return;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('windows', status);
             },
             setGpuUpdateStatus(status) {
-                const focusSelector = currentFocusSelector();
                 gpuStatus = status;
-                if (this.isOpen()) render(focusSelector || contentFocusFor(section));
+                refreshQuickUpdateStatus('gpu', status);
             },
             setBluetoothStatus(status) {
                 bluetoothStatus = { ...(bluetoothStatus || {}), ...(status || {}) };

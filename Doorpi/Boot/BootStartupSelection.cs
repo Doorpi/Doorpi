@@ -29,7 +29,7 @@ internal sealed record BootStartupSelection(BootStartupPath Path, string Source,
         }
         try
         {
-            if (!File.Exists(experimentFile)) return new(BootStartupPath.Supervised, "default");
+            if (!File.Exists(experimentFile)) return new(BootStartupPath.Monitored, "default");
             using var document = JsonDocument.Parse(File.ReadAllText(experimentFile));
             var root = document.RootElement;
             if (root.GetProperty("schemaVersion").GetInt32() == 1 &&

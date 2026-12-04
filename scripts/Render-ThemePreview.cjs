@@ -102,7 +102,13 @@ const previewOrbitPackage=${JSON.stringify(orbitPackage)};const previewContract=
 const previewCatalog=${JSON.stringify(catalog)},previewHostListeners=[],previewPackageContract=${JSON.stringify(packageContract)};
 let previewSavedTheme='default',previewRevision=1,previewDeviceTheme='default',previewParts=Object.fromEntries(Object.keys(previewPackageContract.parts).filter(part=>part!=='login').map(part=>[part,'default']));
 window.chrome.webview={addEventListener:(name,listener)=>previewHostListeners.push(listener),postMessage:text=>{
- const request=JSON.parse(text);if(!['requestThemeSettings','saveThemeSettings','resetThemeSettings','readThemePackage'].includes(request.action))return;
+ const request=JSON.parse(text);
+ if(['requestIntroSettings','saveIntroSettings'].includes(request.action)){
+  if(request.id)window.previewIntroId=request.id;
+  queueMicrotask(()=>previewHostListeners.forEach(listener=>listener({data:{type:'introSettingsState',requestId:request.requestId,selection:{id:window.previewIntroId||'assinatura',revision:'1',hasVideo:false}}})));
+  return;
+ }
+ if(!['requestThemeSettings','saveThemeSettings','resetThemeSettings','readThemePackage'].includes(request.action))return;
  if(request.action==='resetThemeSettings'){for(const part of Object.keys(previewParts))previewParts[part]='default';previewDeviceTheme='default';previewSavedTheme='default';previewRevision++;}
  if(request.action==='saveThemeSettings'){if(request.part==='login')previewDeviceTheme=request.themeId;else if(request.part==='system'){for(const part of Object.keys(previewParts))if(part!=='profile')previewParts[part]=request.themeId;}else previewParts[request.part||'home']=request.themeId;previewSavedTheme=previewParts.home;previewRevision++;}
  queueMicrotask(()=>previewHostListeners.forEach(listener=>listener({data:{type:'themeSettingsState',requestId:request.requestId,profileId:request.profileId,
@@ -286,6 +292,9 @@ const measure = `(() => {
             await evaluate("_navMenuHandleKey('ArrowDown');");
             assert.equal(await evaluate('document.activeElement.id'),'setThemes','Account Down must reach Themes');
             await evaluate("_navMenuHandleKey('Enter');");
+            await evaluate("previewFocusTheme('intro-choice-none');_navMenuHandleKey('Enter');");
+            assert.equal(await evaluate("document.getElementById('intro-choice-none').getAttribute('aria-pressed')"),'true');
+            await evaluate("previewFocusTheme('personalizationThemes');_navMenuHandleKey('Enter');");
             const headerNavigation=await evaluate(`(()=>{
                 const headers=['themeSettingsBack','themeImportPackage','themeRestoreDefault'];
                 const result=[];
@@ -294,7 +303,9 @@ const measure = `(() => {
                 }
                 previewFocusTheme(headers[0]);_navMenuHandleKey('ArrowRight');const right1=document.activeElement.id;
                 _navMenuHandleKey('ArrowRight');const right2=document.activeElement.id;
-                _navMenuHandleKey('ArrowUp');const topbar=!!document.querySelector('.nav-cat-item.nav-focused')&&!document.querySelector('#themeSettingsRoot .nav-focused-el');
+                _navMenuHandleKey('ArrowUp');
+                if (document.activeElement.id==='themeSettingsBack') _navMenuHandleKey('ArrowUp');
+                const topbar=!!document.querySelector('.nav-cat-item.nav-focused')&&!document.querySelector('#themeSettingsRoot .nav-focused-el');
                 _navMenuHandleKey('ArrowDown');const down=document.activeElement.id;
                 window.isDoorpiFileBrowserOpen=()=>true;
                 const focus=document.activeElement.id,handled=_navMenuHandleKey('ArrowRight');
@@ -322,13 +333,15 @@ const measure = `(() => {
             fs.writeFileSync(path.join(output,`settings-default-${width}x${height}.png`),Buffer.from(restored.data,'base64'));
             report.push({screen:'theme-settings',width,height,checks:['real settings entry','controller direction/Enter','Orbit saved','Default restored']});
             await evaluate("_navMenuHandleKey('Escape');");
-            assert.equal(await evaluate('document.activeElement.id'),'setThemes','Back restores Themes in the settings hub');
+            assert.equal(await evaluate('document.activeElement.id'),'personalizationThemes','Back restores Themes in personalization');
+            await evaluate("_navMenuHandleKey('Escape');");
+            assert.equal(await evaluate('document.activeElement.id'),'setThemes');
         }
         // Community packages are fixture descriptors only: no downloads/installation.
         await evaluate(`(async()=>{previewCatalog.push(...Array.from({length:30},(_,i)=>({id:'community-'+(i+1),name:'Tema da comunidade '+String(i+1).padStart(2,'0'),description:'Fixture',parts:['home','nav-menu','side-panels','popups'],manifest:'themes/builtin/community-'+(i+1)+'.json'})));await DoorpiThemeSelection.refresh();return true;})()`);
         for (const [width,height] of [[1280,720],[1920,1080],[1024,768],[3840,2160]]) {
             await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-            await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');");
+            await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');previewFocusTheme('personalizationThemes');_navMenuHandleKey('Enter');");
             await evaluate("window.previewListHeaderTop=document.querySelector('.theme-settings-header').getBoundingClientRect().top;for(let i=1;i<document.getElementById('themeSettingsList').children.length;i++)_navMenuHandleKey('ArrowDown');");
             await waitFor(()=>evaluate("(()=>{const item=document.activeElement.getBoundingClientRect(),list=document.getElementById('themeSettingsList').getBoundingClientRect();return item.top>=list.top-1&&item.bottom<=list.bottom+1;})()"),'Last installed theme revealed by smooth scrolling');
             const many=await evaluate(`(()=>{
@@ -351,6 +364,8 @@ const measure = `(() => {
             await evaluate("_navMenuHandleKey('ArrowUp');");
             assert.equal(await evaluate('document.activeElement.id'),'theme-area-system','Up returns to the selected area');
             assert.equal(await evaluate("previewFocusTheme('themeRestoreDefault')"),true,'Restore remains in the controller focus inventory');
+            await evaluate("_navMenuHandleKey('Escape');");
+            assert.equal(await evaluate('document.activeElement.id'),'personalizationThemes');
             await evaluate("_navMenuHandleKey('Escape');");
             assert.equal(await evaluate('document.activeElement.id'),'setThemes');
             report.push({screen:'theme-settings-many',width,height,themes:32,checks:['visual hub order both directions','scroll last/first','fixed restore controls','Back focus restored']});
@@ -385,7 +400,7 @@ const measure = `(() => {
         assert.equal(await evaluate("getComputedStyle(document.querySelector('#gameGrid .card')).borderRadius"),'22px','Home radius alias is resolved within its owner');
         assert.notEqual(await evaluate("getComputedStyle(document.getElementById('fixturePopupButton')).color"),'rgb(55, 210, 160)','Nested popup is excluded from nav-menu selectors');
         await evaluate("DoorpiThemeSelection.select('orbit','home')");
-        await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');");
+        await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');previewFocusTheme('personalizationThemes');_navMenuHandleKey('Enter');");
         assert.equal(await evaluate("previewFocusTheme('themeRestoreDefault')"),true,'Bulk reset is exercised through the actual settings button');
         await evaluate("previewFocusTheme('themeRestoreDefault');_navMenuHandleKey('Enter');");
         await waitFor(()=>evaluate("!DoorpiThemeSelection.getState().busy&&Object.values(DoorpiThemeSelection.getState().savedParts).every(id=>id==='default')"),'Global theme restoration');
@@ -396,10 +411,10 @@ const measure = `(() => {
         assert.equal(await evaluate("DoorpiThemeSelection.getState().activeParts.popups"),testId,'Reset Home preserves popup package');
         const outside=await evaluate("getComputedStyle(document.querySelector('.home-tab')).color");
         assert.notEqual(outside,'rgb(55, 210, 160)','Package CSS cannot reach another area');
-        await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');");
+        await evaluate("previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');previewFocusTheme('personalizationThemes');_navMenuHandleKey('Enter');");
         assert.notEqual(await evaluate("getComputedStyle(document.getElementById('themeRestoreDefault')).color"),'rgb(55, 210, 160)','Theme settings remain core-owned inside nav-menu');
         await evaluate("(async()=>{await DoorpiThemeSelection.select('default','nav-menu');await DoorpiThemeSelection.select('default','popups');document.getElementById('fixturePopup').remove();document.getElementById('navMenuOverlay').style.display='none';window.isNavMenuOpen=false;document.body.classList.remove('nav-menu-active');})()");
-        await evaluate("(async()=>{previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');window.previewRejectSettingsRead=true;await DoorpiThemeSelection.refresh();return true;})()");
+        await evaluate("(async()=>{previewOpenSettings();_navMenuHandleKey('ArrowDown');_navMenuHandleKey('Enter');previewFocusTheme('personalizationThemes');_navMenuHandleKey('Enter');window.previewRejectSettingsRead=true;await DoorpiThemeSelection.refresh();return true;})()");
         assert.equal(await evaluate("!document.getElementById('themeSettingsRetry').hidden"),true,'Preference loading error offers Retry');
         await evaluate("window.previewRejectSettingsRead=false;document.getElementById('themeSettingsRetry').click();");
         await waitFor(()=>evaluate("!DoorpiThemeSelection.getState().busy&&!DoorpiThemeSelection.getState().error"),'Theme settings retry');
@@ -536,36 +551,7 @@ const measure = `(() => {
         motion.closingMs=await evaluate('performance.now()-previewMotionStarted');
         assert.ok(motion.closingMs<500,'No old 600ms closing wait remains: '+JSON.stringify(motion));
         report.push({screen:'actual-nav-menu-motion',...motion,checks:['actual transitionend','input released after close','shared 180ms duration']});
-        console.log('Checking bounded session preparation...');
-        await evaluate(`(async()=>{
-            previewResetClosedMenu();previewClearLibrary();
-            window.previewWarmRequests=[];window.previewWarmFetch=fetch;window.previewWarmFocus=document.activeElement;
-            window.fetch=(url,...args)=>{previewWarmRequests.push(String(url));return previewWarmFetch(url,...args);};
-            window._userSwitching=true;
-            await prepareDoorpiNavMenuEntry(()=>true);
-            window._userSwitching=false;window.fetch=previewWarmFetch;
-            window.previewWarmCard=document.querySelector('#navPaneGames .nav-vertical-card');
-        })()`);
-        const warm=await evaluate(`({requests:previewWarmRequests,cards:document.querySelectorAll('#navPaneGames .nav-vertical-card').length,
-            images:document.querySelectorAll('#navPaneGames img').length,apps:document.querySelectorAll('#navPaneMedia .nav-vertical-card').length,
-            focusKept:document.activeElement===previewWarmFocus,hidden:getComputedStyle(document.getElementById('navMenuOverlay')).display==='none'})`);
-        assert.equal(warm.requests.length,1,'Preparation only reads the games index');
-        assert.ok(warm.requests[0].includes('/games.json'));
-        assert.ok(warm.cards>0&&warm.cards<=40&&warm.images>0&&warm.images<warm.cards,'Only initial viewport artwork is warmed: '+JSON.stringify(warm));
-        assert.equal(warm.apps,0);assert.ok(warm.hidden&&warm.focusKept,'Preparation never opens the menu or takes focus');
-        await evaluate('openNavMenu(0)');
-        assert.equal(await evaluate("previewWarmCard===document.querySelector('#navPaneGames .nav-vertical-card')"),true,'Opening reuses prepared DOM');
-        await waitFor(()=>evaluate("window._navMenuPhase==='open'"),'prepared menu opens');
-        await evaluate('closeNavMenu()');
-        await waitFor(()=>evaluate("window._navMenuPhase==='closed'"),'prepared menu closes');
-        await evaluate(`(async()=>{
-            previewClearLibrary();window._userSwitching=true;window.previewWarmValid=true;
-            window.fetch=async(...args)=>{const response=await previewWarmFetch(...args);previewWarmValid=false;return response;};
-            await prepareDoorpiNavMenuEntry(()=>previewWarmValid);
-            window.fetch=previewWarmFetch;window._userSwitching=false;
-        })()`);
-        assert.equal(await evaluate("document.querySelectorAll('#navPaneGames .nav-vertical-card').length"),0,'Stale session preparation cannot commit cards');
-        report.push({screen:'session-nav-preparation',...warm,checks:['games index only','bounded first batch','visible artwork only','no app grid','no focus change','DOM reused','stale session discarded']});
+        assert.equal(await evaluate("typeof window.prepareDoorpiNavMenuEntry"),'undefined','Login leaves the library unloaded');
         console.log('Checking cold menu loading...');
         await evaluate(`(()=>{
             window.previewMenuOriginalFetch=window.fetch;window.previewColdResolvers=[];
@@ -708,6 +694,15 @@ const measure = `(() => {
         assert.equal(await evaluate("document.querySelectorAll('.nav-achievement-item').length"),0,'Other profile details are ignored');
         await evaluate(`previewSteamSend({type:'steamProfileAchievements',profileId:'preview-profile',requestId:${JSON.stringify(request.requestId)},appId:1,total:45,items:Array.from({length:40},(_,i)=>({Name:i===39?'<img onerror=attack()>':['O último guardião','Cartógrafo','Além do horizonte','Primeira vitória'][i]||'Conquista '+i,Description:'Explore uma nova região do jogo.',Unlocked:i<8,UnlockTimeUnix:1700000000,GlobalUnlockPercent:i===0?.5:i===1?3:i===2?8:i===39?null:22}))})`);
         assert.equal(await evaluate("document.activeElement.dataset.steamFocus"),'trophy-0','Opening a game focuses its first trophy');
+        assert.ok(await evaluate(`(async()=>{
+            const target=document.activeElement, list=target.closest('.nav-achievement-detail-list');
+            list.scrollTop=70;
+            const scroll=list.scrollTop;
+            window.dispatchEvent(new CustomEvent('doorpi:profile-sync-message',{detail:{type:'profileSyncDataApplied',profileId:'preview-profile'}}));
+            previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',busy:false,achievementCount:128});
+            await new Promise(resolve=>setTimeout(resolve,80));
+            return document.activeElement===target && target.isConnected && list.scrollTop===scroll;
+        })()`),'Late Drive and Steam replies retain the trophy, focus and scroll');
         await checkProfileGridHold('.nav-achievement-detail-list','DOWN');
         await evaluate("document.querySelector('[data-steam-focus=trophy-0]').dispatchEvent(new Event('mouseenter'));document.querySelector('.nav-achievement-detail-list').scrollTop=0");
         assert.equal(await evaluate("document.querySelector('[data-steam-focus=trophy-39] h4').textContent"),'<img onerror=attack()>');

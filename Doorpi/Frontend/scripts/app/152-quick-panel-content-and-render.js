@@ -107,6 +107,17 @@
             });
         }
 
+        function requestSectionStatusAfterPaint(requested) {
+            if (requested === 'storage') { requestStorageDataAfterPaint(); return; }
+            if (requested !== 'updates' && requested !== 'sound') return;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                if (section !== requested || !api.isOpen()) return;
+                const actions = requested === 'sound' ? ['requestSoundStatus']
+                    : ['requestUpdateStatus', 'requestWindowsUpdateStatus', 'requestGpuUpdateStatus'];
+                for (const action of actions) postToHost?.({ action });
+            }));
+        }
+
         function enterSection(sectionId = section) {
             const sameSection = section === sectionId;
             if (section === 'connectivity' && sectionId !== 'connectivity' && bluetoothStatus?.discovering)
@@ -128,9 +139,18 @@
                 openNavSettings();
                 return;
             }
+            if (section === 'personalization') {
+                close();
+                window._navMenuOpenPersonalization?.();
+                return;
+            }
+            if (section === 'controls') {
+                close();
+                window.DoorpiControls?.open?.();
+                return;
+            }
             if (section === 'connectivity' && !sameSection) connectivityView = 'hub';
             if (section === 'updates' && !sameSection) updateView = 'hub';
-            if (section === 'sound') postToHost?.({ action: 'requestSoundStatus' });
             if (section === 'screenshots') {
                 window.DoorpiScreenshotGallery?.enter();
                 depth = 'content';
@@ -146,7 +166,7 @@
                 }
             }
             render(contentFocusFor(section));
-            if (section === 'storage') requestStorageDataAfterPaint();
+            requestSectionStatusAfterPaint(section);
         }
 
         function render(focusSelector) {

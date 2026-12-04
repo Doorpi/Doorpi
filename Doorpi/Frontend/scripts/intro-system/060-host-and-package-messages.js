@@ -1,5 +1,5 @@
     function runAfterIntro(callback) {
-        if (state.completed || state.failed) { callback(); return; }
+        if (state.finishDispatched) { callback(); return; }
         state.waiters.push(callback);
     }
 
@@ -7,8 +7,23 @@
         const data = event.data;
         if (!data || (typeof data !== 'object' && typeof data !== 'string')) return;
         const type = typeof data === 'string' ? data : data.type;
+        if (type?.startsWith?.('doorpi:intro:')) {
+            if (!state.iframe || event.source !== state.iframe.contentWindow) return;
+            if (type === 'doorpi:intro:prepared' || type === 'doorpi:intro:error') {
+                state.framePrepared?.(type === 'doorpi:intro:prepared');
+            }
+            if (!state.released || state.completed) return;
+            if (type === 'doorpi:intro:progress' && state.config?.preparedPlayback && Number.isFinite(data.time)
+                && data.time > state.playbackTime) {
+                state.playbackTime = data.time;
+                armPlaybackTimeout();
+            }
+        }
 
-        if (type === 'doorpi:intro:handoff') createAmbient(typeof data === 'object' ? data.handoff : {});
+        if (type === 'doorpi:intro:handoff') {
+            createAmbient(typeof data === 'object' ? data.handoff : {});
+            if (state.config?.revealOnHandoff) completeIntro('message');
+        }
         else if (type === 'doorpi:intro:complete') completeIntro('message');
         else if (type === 'doorpi:intro:error') { state.failed = true; completeIntro('error'); }
         else if (type === 'nativeBootIntroComplete') {
@@ -46,7 +61,7 @@
             state.consoleExplorerReady = true;
             window.__doorpiConsoleShellExplorerReady = true;
             window.dispatchEvent(new CustomEvent('doorpi:console-shell-ready'));
-            if (state.completed && !state.finishDispatched) {
+            if (state.completed && !state.finishDispatched && !state.customRevealActive) {
                 finalizeIntroCompletion('system-ready');
             }
             return;
