@@ -418,7 +418,6 @@ const CardInteraction = (() => {
     let heroTimer = null;
     let animTimer = null;
     let trailerTimer = null;
-    let trailerPrepareTimer = null;
     let trailerExitTimer = null;
     let currentActiveCard = null;
     let preparedTrailerCard = null;
@@ -654,10 +653,6 @@ const CardInteraction = (() => {
             clearTimeout(trailerTimer);
             trailerTimer = null;
         }
-        if (trailerPrepareTimer) {
-            clearTimeout(trailerPrepareTimer);
-            trailerPrepareTimer = null;
-        }
 
         const stage = document.getElementById('homeFeatureStage');
         const shouldFade = options.fade === true &&
@@ -875,7 +870,7 @@ const CardInteraction = (() => {
         if (backgroundVideo?.src) {
             try {
                 backgroundVideo.currentTime = video.currentTime || 0;
-                backgroundVideo.play();
+                backgroundVideo.play()?.catch(() => {});
             } catch { }
         }
     }
@@ -948,9 +943,10 @@ const CardInteraction = (() => {
             fadeTrailerVolume(value => {
                 if (preparedTrailerCard === card) video.volume = Math.max(0, Math.min(1, value / 100));
             });
+            if (!backgroundVideo.src) return;
             try {
                 backgroundVideo.currentTime = video.currentTime || 0;
-                backgroundVideo.play();
+                backgroundVideo.play()?.catch(() => {});
             } catch { }
         };
         video.onended = () => {
@@ -959,14 +955,17 @@ const CardInteraction = (() => {
         video.onerror = () => stopTrailer();
         video.onloadedmetadata = () => {
             if (preparedTrailerCard !== card || !video.videoWidth || !video.videoHeight) return;
-            applyTrailerAspect(video.videoWidth / video.videoHeight);
+            const ratio = video.videoWidth / video.videoHeight;
+            applyTrailerAspect(ratio);
+            if (ratio < 1.55 && !backgroundVideo.src) {
+                backgroundVideo.src = source;
+                backgroundVideo.load();
+            }
         };
         video.loop = false;
         video.muted = true;
         backgroundVideo.loop = false;
         backgroundVideo.muted = true;
-        backgroundVideo.src = source;
-        backgroundVideo.load();
         video.src = source;
         video.load();
     }
@@ -987,10 +986,6 @@ const CardInteraction = (() => {
         if (heroTimer) clearTimeout(heroTimer);
         if (animTimer) clearTimeout(animTimer);
         if (trailerTimer) clearTimeout(trailerTimer);
-        if (trailerPrepareTimer) {
-            clearTimeout(trailerPrepareTimer);
-            trailerPrepareTimer = null;
-        }
 
         const bgSrc = card.dataset.staticVertical || card.dataset.vertical;
         const heroSrc = channel === 'stores'
@@ -1017,15 +1012,11 @@ const CardInteraction = (() => {
         }, animDelay);
 
         if (channel === 'games' && card.dataset.trailerSource) {
-            const prepare = () => {
-                trailerPrepareTimer = null;
-                if (currentActiveCard === card) prepareTrailer(card);
-            };
-            if (trailerExitTimer)
-                trailerPrepareTimer = setTimeout(prepare, TRAILER_EXIT_FADE_MS + 30);
-            else
-                prepare();
-            trailerTimer = setTimeout(() => playPreparedTrailer(card), TRAILER_START_DELAY_MS);
+            trailerTimer = setTimeout(() => {
+                if (document.hidden || window.isNavMenuOpen || window.DoorpiQuickPanel?.isOpen() || currentActiveCard !== card) return;
+                prepareTrailer(card);
+                if (preparedTrailerCard === card) playPreparedTrailer(card);
+            }, TRAILER_START_DELAY_MS);
         }
     }
 

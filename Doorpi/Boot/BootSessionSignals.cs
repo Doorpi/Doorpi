@@ -16,6 +16,7 @@ internal sealed class BootSessionSignals : IDisposable
     internal EventWaitHandle Presentation { get; }
     internal EventWaitHandle Released { get; }
     internal EventWaitHandle Ready { get; }
+    internal EventWaitHandle MediaProgress { get; }
     internal EventWaitHandle Restart { get; }
     internal EventWaitHandle Detach { get; }
 
@@ -25,6 +26,7 @@ internal sealed class BootSessionSignals : IDisposable
         Presentation = Create("Presentation");
         Released = Create("Released");
         Ready = Create("Ready");
+        MediaProgress = new(false, EventResetMode.AutoReset, Name(Token, "MediaProgress"));
         Restart = Create("Restart");
         Detach = Create("Detach");
     }
@@ -40,7 +42,7 @@ internal sealed class BootSessionSignals : IDisposable
     }
     public void Dispose()
     {
-        Presentation.Dispose(); Released.Dispose(); Ready.Dispose(); Restart.Dispose(); Detach.Dispose();
+        Presentation.Dispose(); Released.Dispose(); Ready.Dispose(); Restart.Dispose(); Detach.Dispose(); MediaProgress.Dispose();
     }
 }
 
@@ -90,6 +92,11 @@ internal static class BootSessionClient
             if (!InProcess.Ready.IsCompleted) return;
         }
         Signal("Ready");
+    }
+    internal static void MediaAdvanced()
+    {
+        InProcess?.MediaAdvanced();
+        Signal("MediaProgress");
     }
     internal static bool RequestRestart() => Signal("Restart");
     internal static bool IsPresentationReleased()

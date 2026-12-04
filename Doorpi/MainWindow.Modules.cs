@@ -303,6 +303,8 @@ namespace Doorpi
                 string exePath = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName
                               ?? System.Reflection.Assembly.GetExecutingAssembly().Location;
 
+                // A diagnostic executable must not replace the installed protocol handler.
+                if (LocalTestMode.Enabled || BootStartupTrace.Enabled) return;
                 // Chave raiz do protocolo
                 using var rootKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\doorpi");
                 rootKey.SetValue("", "URL:Doorpi Protocol");

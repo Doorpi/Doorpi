@@ -1187,7 +1187,6 @@ namespace Doorpi
             };
             parent.Children.Insert(index, replacement);
             webView = replacement;
-            StopWatchers();
             ResetCurrentUserContext();
             _interactiveUserSessionStarted = false;
 

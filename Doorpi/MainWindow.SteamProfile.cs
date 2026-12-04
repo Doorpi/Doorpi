@@ -120,6 +120,12 @@ public partial class MainWindow
             }
             if (action == "steamProfileStatus")
             {
+                if (root.TryGetProperty("profileArtwork", out var artwork) && artwork.ValueKind == JsonValueKind.True &&
+                    _interactiveUserSessionStarted && GetStr(root, "profileId") == owner)
+                {
+                    Interlocked.Exchange(ref _profileArtworkInterestGeneration, generation);
+                    ResumeProfileSyncArtworkDownloads(owner, initialDelayMs: 400);
+                }
                 string operationPath = Path.Combine(directory, "steam-sync-operation.json");
                 var operation = StateStorage.Exists(operationPath) ? JsonSerializer.Deserialize<SteamSyncOperation>(StateStorage.ReadAllText(operationPath)) : null;
                 currentOperation = operation;

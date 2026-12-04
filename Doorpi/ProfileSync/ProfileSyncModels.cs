@@ -64,6 +64,21 @@ public enum ProfileDifferenceKind
 
 public sealed class CloudProfileV1
 {
+    internal string VerificationKey(RemoteAppDataFile file)
+    {
+        // Include artwork and all other serialized fields. Creation of a local
+        // snapshot only changes these two envelope fields on an idle account.
+        var copy = (CloudProfileV1)MemberwiseClone();
+        copy.UpdatedAtUtc = default;
+        copy.LastModifiedDeviceId = "";
+        using var hash = System.Security.Cryptography.SHA256.Create();
+        using var stream = new System.Security.Cryptography.CryptoStream(System.IO.Stream.Null, hash,
+            System.Security.Cryptography.CryptoStreamMode.Write);
+        System.Text.Json.JsonSerializer.Serialize(stream, new { file.Id, file.Revision, profile = copy });
+        stream.FlushFinalBlock();
+        return Convert.ToHexString(hash.Hash!).ToLowerInvariant();
+    }
+
     public int SchemaVersion { get; set; } = 1;
     public string ProfileId { get; set; } = "";
     public string ProfileName { get; set; } = "";
@@ -229,6 +244,13 @@ public sealed class ProfileSyncState
     public string RemotePhotoRevision { get; set; } = "";
     public string RemoteCoverFileId { get; set; } = "";
     public string RemoteCoverRevision { get; set; } = "";
+    public string VerifiedSnapshot { get; set; } = "";
+    internal bool MatchesVerifiedSnapshot(CloudProfileV1 profile, RemoteAppDataFile file)
+        => IsConnected && PendingAction == null && PendingConflict == null && LastSyncedAtUtc.HasValue &&
+           !string.IsNullOrEmpty(VerifiedSnapshot) && !string.IsNullOrEmpty(file.Revision) &&
+           RemoteProfileFileId == file.Id && RemoteProfileRevision == file.Revision &&
+           VerifiedSnapshot == profile.VerificationKey(file);
+
     public string LastSyncedContentHash { get; set; } = "";
     public DateTimeOffset? LastSyncedAtUtc { get; set; }
     public ProfileSyncAction? PendingAction { get; set; }
@@ -284,6 +306,7 @@ public sealed class ProfileThreeWayMergeResult
 
 public sealed class ProfileSyncResult
 {
+    internal string? VerifiedRemoteVersions { get; set; }
     public SyncStatus Status { get; init; }
     public ProfileSyncAction Action { get; init; }
     public string Message { get; init; } = "";
@@ -296,7 +319,6 @@ public sealed class ProfileSyncResult
     public bool ConflictPromptDeferred { get; init; }
 }
 
-public sealed record RemoteProfilePhotoPayload(CloudProfilePhotoV1 Photo, byte[]? Content);
 
 public sealed class ProfileConnectionStatus
 {

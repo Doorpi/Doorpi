@@ -14,6 +14,10 @@
 
     function skipIntro() {
         if (!state.started || state.completed) return false;
+        if (!state.released && !isNativeIntroMode()) {
+            state.skipRequested = true;
+            return true;
+        }
         if (!isInitialUiReadyForSkip()) {
             // O Start pode chegar antes de o host informar se o destino inicial
             // é o seletor de usuário ou o setup. Memorize a intenção e conclua o
@@ -38,12 +42,12 @@
         if (state.inputHandlersInstalled) return;
         state.inputHandlersInstalled = true;
         const keyGuard = (e) => {
-            if (!state.started || state.completed) return;
+            if (!state.started || (state.completed && !state.customRevealActive)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
         const clickGuard = (e) => {
-            if (!state.started || state.completed) return;
+            if (!state.started || (state.completed && !state.customRevealActive)) return;
             e.preventDefault();
             e.stopPropagation();
         };

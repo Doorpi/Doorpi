@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="..\Doorpi.Storage\Doorpi.Storage.csproj" />
     <ProjectReference Include="..\DoorpiInputBridge\DoorpiInputBridge.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\DoorpiWindowsUpdateHelper\DoorpiWindowsUpdateHelper.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
@@ -57,7 +58,7 @@
     <None Update="wwwroot\intro-system.js">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="wwwroot\intros\**\*.*">
+    <None Update="wwwroot\intros\active-intro.json;wwwroot\intros\custom-video.html;wwwroot\intros\assinatura\**\*.*;wwwroot\intros\doorpi-neon\**\*.*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Update="wwwroot\native-assets\**\*.*">
@@ -132,8 +133,7 @@
     <None Update="wwwroot\navigation.js">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="wwwroot\sounds\achievement.wav" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="wwwroot\sounds\achievement-platinum.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="wwwroot\sounds\achievement.wav;wwwroot\sounds\achievement-platinum.wav" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="wwwroot\sounds\nav.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

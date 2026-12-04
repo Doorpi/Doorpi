@@ -44,7 +44,7 @@ namespace Doorpi
         public string Source { get; set; } = "";
     }
 
-    public class GameHistoryEntry
+    public sealed record GameHistoryEntry
     {
         public string Id { get; set; } = "";
         public int SteamAppId { get; set; }

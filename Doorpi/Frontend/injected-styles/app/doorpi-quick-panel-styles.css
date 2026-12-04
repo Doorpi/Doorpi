@@ -428,12 +428,6 @@
                 }
 
 /* Use the same quiet surfaces for system tasks; reserve contrast for navigation. */
-.doorpi-quick-panel .dq-sidebar { gap:clamp(10px,1.2vh,22px); }
-.doorpi-quick-panel .dq-brand { padding-inline:1rem; margin-bottom:.5rem; }
-.doorpi-quick-panel .dq-menu { gap:2px; }
-.doorpi-quick-panel .dq-menu-btn { padding-inline:1rem; border-radius:3px; }
-.doorpi-quick-panel .dq-menu-label { font-weight:500; }
-.doorpi-quick-panel .dq-sidebar-bottom .dq-menu-next { display:none; }
 .doorpi-quick-panel .dq-power-list { gap:0; max-width:min(36rem,100%); }
 .doorpi-quick-panel .dq-power-list .dq-action {
     justify-content:flex-start; min-height:clamp(44px,5.4vh,78px); border:0; border-radius:2px;

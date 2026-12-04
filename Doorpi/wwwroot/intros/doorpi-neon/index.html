@@ -4,8 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Doorpi OS</title>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@100;200;300;400;500&display=swap" rel="stylesheet">
     <style>
+        @font-face {
+            font-family: 'Outfit';
+            font-style: normal;
+            font-weight: 200 700;
+            font-display: swap;
+            src: url('../../fonts/outfit-latin.woff2') format('woff2');
+        }
         *, *::before, *::after {
             box-sizing: border-box;
         }
@@ -75,6 +81,11 @@
             animation: sceneIn 1.2s ease-out 0.2s forwards;
         }
 
+        .intro-preview #boot-sequence {
+            opacity: 1;
+            animation: none;
+        }
+
         @keyframes sceneIn {
             from {
                 opacity: 0;
@@ -117,7 +128,7 @@
 
         @keyframes traceLine {
             from {
-                stroke-dashoffset: var(--path-len);
+                stroke-dashoffset: var(--path-start);
             }
 
             to {
@@ -153,20 +164,19 @@
             animation: elegantCharge 3.5s cubic-bezier(0.2,0,0.1,1) forwards;
         }
 
-        /* Cores baseadas no seu novo SVG, trazendo um aspecto premium/vidro */
         @keyframes elegantCharge {
             0% {
-                stroke: rgba(138, 158, 188, 0.4);
-                fill: rgba(200, 214, 236, 0);
+                stroke-opacity: .46;
+                fill-opacity: 0;
             }
 
             100% {
-                stroke: rgba(200, 214, 236, 0.6);
-                fill: rgba(200, 214, 236, 0.15); /* Fundo translúcido sutil em vez do branco forte */
+                stroke-opacity: .72;
+                fill-opacity: .15;
             }
         }
 
-        .boot-step-detonate #boot-sequence {
+        .boot-step-detonate:not(.intro-embedded) #boot-sequence {
             animation: bootFadeOut 0.15s ease-out forwards !important;
         }
 
@@ -179,8 +189,10 @@
         }
 
         #door-path-stroke {
-            fill: transparent;
-            stroke: rgba(138, 158, 188, 0.5);
+            fill: url(#door-glass);
+            fill-opacity: 0;
+            stroke: url(#door-glass);
+            stroke-opacity: .58;
             stroke-width: 1.5;
             stroke-linecap: round;
             stroke-linejoin: round;
@@ -249,6 +261,14 @@
         <div id="logo-wrap">
             <svg viewBox="357 366 357 302" id="door-logo" xmlns="http://www.w3.org/2000/svg">
                 <!-- SVG totalmente limpo, sem galáxia/canvas no centro -->
+                <defs>
+                    <linearGradient id="door-glass" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stop-color="#69b2ac" />
+                        <stop offset="47%" stop-color="#a4a6d9" />
+                        <stop offset="76%" stop-color="#c0aacd" />
+                        <stop offset="100%" stop-color="#dbb194" />
+                    </linearGradient>
+                </defs>
                 <path id="door-path-stroke"
                       fill-rule="evenodd"
                       d="M491.466248,448.851471
@@ -287,8 +307,12 @@
     </div>
 
     <script>
-        const introAudio = new Audio('./intro.wav');
-        introAudio.preload = 'auto';
+        const preview = new URLSearchParams(location.search).has('preview');
+        const introAudio = new Audio();
+        if (!preview) {
+            introAudio.preload = 'auto';
+            introAudio.src = './intro.wav';
+        }
         let introVolumeScale = 1;
         introAudio.volume = 0.8;
 
@@ -301,18 +325,22 @@
 
         document.addEventListener("DOMContentLoaded", () => {
             const body = document.body;
+            const embedded = window !== parent;
+            body.classList.toggle('intro-embedded', embedded);
             const strokePath = document.getElementById('door-path-stroke');
             const logoSvg = document.getElementById('door-logo');
             const blobWrap = document.getElementById('appBlobWrap');
 
             const len = strokePath.getTotalLength();
-            strokePath.style.setProperty('--path-len', len + 'px');
+            const startOffset = preview ? len * .89 : len;
+            strokePath.style.setProperty('--path-start', startOffset + 'px');
             strokePath.style.strokeDasharray = len;
-            strokePath.style.strokeDashoffset = len;
+            strokePath.style.strokeDashoffset = startOffset;
 
             const wait = ms => new Promise(r => setTimeout(r, ms));
             function post(type, payload = {}) {
-                try { window.parent?.postMessage({ type, ...payload }, '*'); } catch (_) { }
+                const messageType = preview ? type.replace('doorpi:intro:', 'doorpi:intro-preview:') : type;
+                try { window.parent?.postMessage({ type: messageType, ...payload }, location.origin); } catch (_) { }
                 window.dispatchEvent(new CustomEvent(type, { detail: payload }));
             }
             /* ── BLOB PHYSICS (Mantido para a transição final) ──────── */
@@ -416,22 +444,38 @@
             }
 
             /* ── BOOT SEQUENCE ───────────────────────────────────────── */
+            let sequence = 0;
+            let sparkInterval;
+
+            function stopPreview() {
+                ++sequence;
+                clearInterval(sparkInterval);
+                body.classList.remove('boot-step-draw', 'boot-step-charge', 'boot-step-detonate');
+                strokePath.style.strokeDashoffset = startOffset;
+                body.querySelectorAll('.subtle-spark').forEach(spark => spark.remove());
+            }
+
             async function runBootSequence() {
-                await wait(500);
-                introAudio.currentTime = 0;
-                introAudio.play();
-                await wait(450);
+                const playback = ++sequence;
+                if (!preview) {
+                    await wait(500);
+                    introAudio.currentTime = 0;
+                    introAudio.play().catch(() => {});
+                    await wait(450);
+                }
 
                 body.classList.add('boot-step-draw');
                 await wait(2300);
+                if (playback !== sequence) return;
 
                 strokePath.style.strokeDashoffset = '0';
                 void strokePath.getBoundingClientRect();
 
                 body.classList.add('boot-step-charge');
 
-                const sparkInterval = setInterval(() => spawnSparks(false), 300);
+                sparkInterval = setInterval(() => spawnSparks(false), 300);
                 await wait(3200);
+                if (playback !== sequence) return;
                 clearInterval(sparkInterval);
 
                 body.classList.add('boot-step-detonate');
@@ -444,13 +488,23 @@
                         colors
                     }
                 });
-                // The host now reveals the prepared profile screen directly.
-                // Keep the logo's final accent, without a second moving backdrop.
-                await wait(180);
                 post('doorpi:intro:complete');
             }
 
-            runBootSequence().catch(() => post('doorpi:intro:error'));
+            const play = () => runBootSequence().catch(() => post('doorpi:intro:error'));
+            if (preview && embedded) {
+                body.classList.add('intro-preview');
+                addEventListener('message', event => {
+                    if (event.source !== parent || event.origin !== location.origin) return;
+                    if (event.data?.type === 'doorpi:intro-preview:stop') stopPreview();
+                    if (event.data?.type === 'doorpi:intro:start') {
+                        stopPreview();
+                        void strokePath.getBoundingClientRect();
+                        play();
+                    }
+                });
+                post('doorpi:intro:prepared');
+            } else play();
         });
     </script>
 </body>

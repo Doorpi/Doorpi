@@ -29,6 +29,8 @@ if (args.Contains("--doorpi-main"))
     if (!BootSessionClient.IsPresentationReleased()) return 22;
     if (mode == "must-skip" && !BootSessionClient.SkipIntro) return 23;
     if (mode == "coordinated-skip" && !BootSessionClient.SkipIntro) return 27;
+    if (mode == "long-video")
+        for (int i = 0; i < 12; i++) { BootSessionClient.MediaAdvanced(); await Task.Delay(150); }
     if ((mode is "restart" or "coordinated-restart") && BootSessionClient.SkipIntro) return 24;
     BootSessionClient.InteractiveReady();
     if (mode == "instant-exit") return 0;
@@ -42,7 +44,7 @@ void Assert(bool value, string name) { if (!value) throw new Exception(name); Co
 var fixture = Path.GetFullPath(Path.Combine("artifacts", "boot-startup-tests", Guid.NewGuid().ToString("N")));
 Directory.CreateDirectory(fixture);
 string experiment = Path.Combine(fixture, BootStartupSelection.FileName);
-Assert(BootStartupSelection.Read(Array.Empty<string>(), experiment).Path == BootStartupPath.Supervised, "default remains supervised");
+Assert(BootStartupSelection.Read(Array.Empty<string>(), experiment).Path == BootStartupPath.Monitored, "default uses the recovery monitor");
 File.WriteAllText(experiment, "{\"schemaVersion\":1,\"path\":\"direct\"}");
 Assert(BootStartupSelection.Read(Array.Empty<string>(), experiment).Path == BootStartupPath.Direct, "explicit experiment selects direct path");
 Assert(BootStartupSelection.Read(new[] { "--doorpi-boot-path=monitored" }, experiment).Path == BootStartupPath.Monitored,
@@ -72,6 +74,10 @@ BootSessionClient.InProcess = new(true);
 Assert(BootSessionClient.SkipIntro, "direct resume skips repeated intro");
 BootSessionClient.InProcess = null;
 
+var videoBudget = new BootStartupBudget(TimeSpan.FromMilliseconds(450));
+var playback = Stopwatch.StartNew();
+await videoBudget.WaitAsync(Task.Delay(900), () => true, () => playback.ElapsedMilliseconds / 100);
+Assert(true, "advancing custom media renews the direct startup deadline");
 var paused = new BootStartupBudget(TimeSpan.FromMilliseconds(200));
 await paused.WaitAsync(Task.Delay(450), () => false);
 Assert(true, "direct readiness budget pauses while locked");
@@ -147,6 +153,9 @@ Assert(!BootSessionSupervisor.ShouldResetFailureBudget(TimeSpan.FromSeconds(120)
 Assert(BootSessionSupervisor.ShouldResetFailureBudget(TimeSpan.FromSeconds(239), TimeSpan.FromSeconds(119)),
     "failure budget resets after two available minutes following readiness");
 var resumed = new Experience(new[] { "must-skip" });
+var longVideo = new Experience(new[] { "long-video" });
+await new BootSessionSupervisor(Environment.ProcessPath!, longVideo, TimeSpan.FromSeconds(1.5), TimeSpan.FromMilliseconds(50)).RunAsync();
+Assert(longVideo.Attempts == 1 && longVideo.Recoveries == 0, "playing custom media survives the startup watchdog");
 await new BootSessionSupervisor(Environment.ProcessPath!, resumed, introAlreadyPresented: true).RunAsync();
 Assert(resumed.Attempts == 1 && resumed.Recoveries == 0, "update resume skips intro in a fresh supervisor");
 var coordinated = new Experience(new[] { "coordinated" });

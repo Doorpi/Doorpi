@@ -41,6 +41,11 @@
         return false;
     }
 
+    function isInitialDestinationVisible() {
+        return isElementReady(document.getElementById('doorpiUserPicker')) ||
+            isElementReady(document.getElementById('setupContainer')) || window._doorpiUserSessionReady === true;
+    }
+
     function isConsoleShellMode() {
         return Number(state.bootMode || window.__doorpiBootMode || 0) === 2;
     }
@@ -140,15 +145,28 @@
         window.clearTimeout(state.completeTimer);
 
         const iframe = state.iframe;
+        const surface = document.getElementById('doorpiBootCurtain') || iframe;
+        if (surface && state.config?.customVideo && reason === 'message' && !immediate &&
+            !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !needsSystemPrepWait()) {
+            revealAfterCustomIntro(surface, iframe, reason);
+            return;
+        }
         // The destination is already composed behind the iframe. Skip uses the
         // same short dissolve as completion instead of tearing away the cover.
         const pickerReady = isElementReady(document.getElementById('doorpiUserPicker'));
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        const fadeMs = reducedMotion || immediate ? 0 : pickerReady ? 320 : Math.max(0, Number(state.config?.exitFadeMs ?? 520));
+        const fadeMs = reducedMotion || immediate ? 0 : Math.max(0, Number(state.config?.exitFadeMs ?? (pickerReady ? 320 : 520)));
+        const fromHandoff = state.config?.revealOnHandoff && reason === 'message';
         window._doorpiIntroInputBlockUntil = performance.now() + fadeMs + 450;
 
         const finish = () => {
-            iframe?.remove();
+            // Keep the final musical decay under the picker. Skips silence it immediately.
+            if (surface && iframe && (state.config?.preparedPlayback || fromHandoff) && !state.config.customVideo && reason === 'message') {
+                surface.style.visibility = 'hidden';
+                window.setTimeout(() => surface.remove(), 2600);
+            } else {
+                surface?.remove();
+            }
             state.iframe = null;
             if (needsSystemPrepWait()) {
                 showSystemPrepOverlay();
@@ -157,11 +175,56 @@
             finalizeIntroCompletion(reason);
         };
 
-        if (iframe && fadeMs > 0) {
-            iframe.style.transitionDuration = `${fadeMs}ms`;
-            iframe.style.opacity = '0';
-            iframe.style.pointerEvents = 'none';
+        const fadeOut = () => {
+            if (!surface || fadeMs <= 0) { finish(); return; }
+            window._doorpiIntroInputBlockUntil = performance.now() + fadeMs + 450;
+            surface.style.transition = `opacity ${fadeMs}ms cubic-bezier(.4,0,.2,1)`;
+            surface.style.opacity = '0';
+            surface.style.pointerEvents = 'none';
             window.setTimeout(finish, fadeMs);
-        } else { finish(); }
+        };
+
+        if (fromHandoff && fadeMs > 0 && !needsSystemPrepWait() && !isInitialDestinationVisible()) {
+            showPendingIntroSetup();
+            afterInitialDestinationPaint(fadeOut, 900);
+        } else fadeOut();
+    }
+
+    function afterInitialDestinationPaint(reveal, maxWait) {
+        const deadline = performance.now() + maxWait;
+        const check = () => {
+            if (!isInitialDestinationVisible() && performance.now() < deadline) {
+                setTimeout(check, 30);
+                return;
+            }
+            requestAnimationFrame(() => requestAnimationFrame(reveal));
+        };
+        check();
+    }
+
+    function revealAfterCustomIntro(surface, iframe, reason) {
+        // The player has already faded to the same black as the curtain.
+        if (iframe !== surface) iframe?.remove();
+        surface.style.background = '#020309';
+        state.iframe = null;
+        state.customRevealActive = true;
+        revealMainSystemUI();
+        showPendingIntroSetup();
+        window._doorpiIntroInputBlockUntil = performance.now() + 1380;
+        afterInitialDestinationPaint(() => {
+            surface.style.transition = 'opacity 360ms ease-out';
+            surface.style.opacity = '0';
+            setTimeout(() => {
+                surface.remove();
+                state.customRevealActive = false;
+                finalizeIntroCompletion(reason);
+            }, 360);
+        }, 1000);
+    }
+
+    function showPendingIntroSetup() {
+        const open = state.pendingSetup;
+        state.pendingSetup = null;
+        open?.();
     }
 

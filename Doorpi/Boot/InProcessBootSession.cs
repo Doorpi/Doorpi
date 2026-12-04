@@ -13,6 +13,8 @@ internal sealed class InProcessBootSession
     internal Task Prepared => _prepared.Task;
     internal Task Ready => _ready.Task;
     internal bool Released { get; private set; }
+    internal long MediaProgress { get; private set; }
+    internal void MediaAdvanced() => MediaProgress++;
     internal bool SkipIntro { get; }
     internal InProcessBootSession(bool skipIntro) => SkipIntro = skipIntro;
     internal void MarkPrepared() => _prepared.TrySetResult();
@@ -27,14 +29,20 @@ internal sealed class BootStartupBudget
     private readonly Stopwatch _interval = Stopwatch.StartNew();
     private bool _wasAvailable = true;
     internal BootStartupBudget(TimeSpan limit) => _limit = limit;
-    internal async Task WaitAsync(Task milestone, Func<bool> sessionAvailable)
+    internal async Task WaitAsync(Task milestone, Func<bool> sessionAvailable, Func<long>? mediaProgress = null)
     {
+        long previous = mediaProgress?.Invoke() ?? 0;
         Account(sessionAvailable);
         while (!milestone.IsCompleted)
         {
             if (_used >= _limit) throw new TimeoutException("Doorpi startup did not confirm readiness.");
             await Task.Delay(100);
             Account(sessionAvailable);
+            if (mediaProgress != null && mediaProgress() != previous)
+            {
+                previous = mediaProgress();
+                _used = TimeSpan.Zero;
+            }
         }
         await milestone;
     }

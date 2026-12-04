@@ -74,6 +74,17 @@ Reject<StorageConflictException>(() => app.SaveCatalog(staleCatalog), "Stale sca
 app.SelectUser("bob");
 Reject<OperationCanceledException>(() => app.SaveCatalog(loadedCatalog), "Alice's delayed catalog wrote into Bob.");
 Check(app.Catalog().SteamApps.Count == 0, "Machine catalog leaked between profile scopes.");
+app.SelectUser("alice");
+app.CheckpointHistory();
+Check(app.HistoryCheckpointCurrent(), "A fresh history checkpoint did not match its committed revisions.");
+long reconciledHistory = StateStorage.GetRevision(app.HistoryPath);
+app.CheckpointHistory();
+Check(StateStorage.GetRevision(app.HistoryPath) == reconciledHistory, "Rechecking an unchanged library invalidated the verified profile history.");
+app.SaveHistory(app.History());
+Check(!app.HistoryCheckpointCurrent(), "An independent history write failed to invalidate reconciliation.");
+app.CheckpointHistory();
+StateStorage.WriteAllText(Path.Combine(Path.GetDirectoryName(app.GamesPath)!, "local-steam-catalogs.json"), "{}");
+Check(!app.HistoryCheckpointCurrent(), "A Steam catalog update failed to invalidate the history checkpoint.");
 Console.WriteLine($"PASS: {checks} checks of production library/history consumers; WPF and network boundaries are stubbed.");
 
 namespace Doorpi
@@ -96,6 +107,13 @@ namespace Doorpi
         public void SaveCatalog(AppCacheModel cache) => SaveVersionedAppCache(cache);
         public List<GameModel> Load() => LoadGames();
         public void Save(List<GameModel> games) => SaveGames(games);
+        public void CheckpointHistory() => SaveGames(LoadGames(), recordHistoryCheckpoint: true);
+        public bool HistoryCheckpointCurrent()
+        {
+            string directory = Path.GetDirectoryName(GamesPath)!;
+            return JsonSerializer.Deserialize<HistoryReconciliation>(StateStorage.ReadAllText(
+                Path.Combine(directory, "game-history-reconciliation.json"))) == CaptureHistoryReconciliation(directory);
+        }
         public List<GameHistoryEntry> History() => LoadGameHistory();
         public void SaveHistory(List<GameHistoryEntry> history) => SaveGameHistory(history);
         public void SaveArt(List<GameModel> games, GameModel item) => SaveGameArtwork(games, item);

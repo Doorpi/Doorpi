@@ -62,7 +62,7 @@ namespace Doorpi
         private bool _gogBackInputPendingOnStoreResume;
         private long _storeChildDetectionSuppressUntilUtcTicks;
         private readonly object _storeLibraryMonitorLock = new();
-        private int _storeArtworkRefreshRunning;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<long, byte> _storeArtworkWorkers = new();
         private string storesFile = "";
         private IntPtr _xboxStoreWindowHandle = IntPtr.Zero;
         private int _xboxStoreWindowProcessId;
@@ -536,7 +536,7 @@ namespace Doorpi
             var settings = GetStoreAutoAddSettings();
             var toAutoAdd = newApps.Where(a => IsStoreAutoAddEnabled(settings, a.Source)).ToList();
             if (toAutoAdd.Count > 0) ShowPreparingGameSkeletons(toAutoAdd.Count);
-            bool autoAdded = toAutoAdd.Count > 0 && await UpsertAutoAddedPlatformGamesAsync(toAutoAdd).ConfigureAwait(false);
+            bool autoAdded = toAutoAdd.Count > 0 && UpsertAutoAddedPlatformGames(toAutoAdd);
             if (toAutoAdd.Count > 0) StartStoreArtworkRefresh();
             if (autoAdded) Dispatcher.Invoke(() => LoadGamesIntoUI());
 
@@ -580,17 +580,19 @@ namespace Doorpi
 
         private void StartStoreArtworkRefresh()
         {
-            if (Interlocked.CompareExchange(ref _storeArtworkRefreshRunning, 1, 0) != 0) return;
+            string owner = currentUserId;
+            long generation = Interlocked.Read(ref _themeProfileGeneration);
+            if (!_storeArtworkWorkers.TryAdd(generation, 0)) return;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await CacheSteamCdnImagesForExistingGamesAsync().ConfigureAwait(false);
-                    await EnrichPendingPlatformArtworkAsync().ConfigureAwait(false);
-                    SendInstalledAppsToUI();
+                    await CacheSteamCdnImagesForExistingGamesAsync(owner, generation).ConfigureAwait(false);
+                    await EnrichPendingPlatformArtworkAsync(owner, generation).ConfigureAwait(false);
+                    if (IsCurrentSession(owner, generation)) SendInstalledAppsToUI();
                 }
                 catch (Exception ex) { Debug.WriteLine("[Store] Artwork em segundo plano: " + ex.Message); }
-                finally { Interlocked.Exchange(ref _storeArtworkRefreshRunning, 0); }
+                finally { _storeArtworkWorkers.TryRemove(generation, out _); }
             });
         }
 
@@ -5417,7 +5419,7 @@ namespace Doorpi
             var toAutoAdd = newApps.Where(a => IsStoreAutoAddEnabled(settings, a.Source)).ToList();
 
             if (toAutoAdd.Count > 0) ShowPreparingGameSkeletons(toAutoAdd.Count);
-            bool autoAdded = toAutoAdd.Count > 0 && await UpsertAutoAddedPlatformGamesAsync(toAutoAdd).ConfigureAwait(false);
+            bool autoAdded = toAutoAdd.Count > 0 && UpsertAutoAddedPlatformGames(toAutoAdd);
             if (toAutoAdd.Count > 0) StartStoreArtworkRefresh();
             if (autoAdded) Dispatcher.Invoke(() => LoadGamesIntoUI());
 
@@ -5482,19 +5484,23 @@ namespace Doorpi
             SafeWriteAllText(storesFile, JsonSerializer.Serialize(stores, IndentedJsonOptions));
         }
 
-        private async Task InitializeStoreLaunchersAsync()
+        private async Task InitializeStoreLaunchersAsync(string owner, long generation)
         {
-            if (string.IsNullOrEmpty(storesFile)) return;
-
-            var existing = LoadStoreLaunchers();
+            if (!IsCurrentSession(owner, generation)) return;
+            string path = Path.Combine(dataFolder, "users", owner, "stores.json");
+            var snapshot = Doorpi.Storage.StateStorage.ReadSnapshot(new[] { path });
+            var existing = snapshot.Documents[path] is string json
+                ? JsonSerializer.Deserialize<List<MediaAppModel>>(json) ?? throw new InvalidDataException("Catálogo de lojas inválido.")
+                : new List<MediaAppModel>();
             var byId = existing.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
             var stores = new List<MediaAppModel>();
             bool changed = false;
 
             foreach (var (id, name, sgdbQuery) in StoreLauncherCatalog)
             {
+                if (!IsCurrentSession(owner, generation)) return;
                 byId.TryGetValue(id, out var entry);
-                entry ??= new MediaAppModel { Id = id, Name = name, Type = "store", Url = id, OwnerUserId = currentUserId, DateAdded = DateTime.Now };
+                entry ??= new MediaAppModel { Id = id, Name = name, Type = "store", Url = id, OwnerUserId = owner, DateAdded = DateTime.Now };
 
                 if (!entry.DisableGamepadControlConfigured && IsStoreMouseModeDisabledByDefault(id))
                 {
@@ -5577,11 +5583,14 @@ namespace Doorpi
                 stores.Add(entry);
             }
 
+            if (!IsCurrentSession(owner, generation)) return;
             if (changed || existing.Count != stores.Count)
-                SaveStoreLaunchers(stores);
+                Doorpi.Storage.StateStorage.WriteBatchIfRevision(
+                    new Dictionary<string,string?> { [path] = JsonSerializer.Serialize(stores, IndentedJsonOptions) }, snapshot.Revisions);
 
             _ = Dispatcher.BeginInvoke(() =>
             {
+                if (!IsCurrentSession(owner, generation)) return;
                 SendStoresToUI(stores);
                 SendStoreAutoAddSettingsToUI();
             });
@@ -5969,31 +5978,24 @@ namespace Doorpi
 
         // ========================= FINGERPRINTS =========================
 
+        private static HashSet<string> XboxFingerprint(IEnumerable<XboxPackageInfo> packages)
+            => packages.Select(pkg => $"{pkg.Name}|{pkg.Version}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
         private HashSet<string> GetXboxFingerprint()
         {
-            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (var pkg in EnumerateXboxPackages())
-                {
-                    if (!IsLikelyXboxGamePackage(pkg)) continue;
-                    keys.Add($"{pkg.Name}|{pkg.Version}");
-                }
-            }
-            catch (Exception ex) { Debug.WriteLine("XboxFingerprint: " + ex.Message); }
-            return keys;
+            try { return XboxFingerprint(EnumerateXboxPackages()); }
+            catch (Exception ex) { Debug.WriteLine("XboxFingerprint: " + ex.Message); return new(); }
         }
 
         // ========================= GAME SCANNERS =========================
 
-        private List<InstalledApp> GetXboxGames(bool includeIcons = true)
+        private List<InstalledApp> GetXboxGames(bool includeIcons = true, IEnumerable<XboxPackageInfo>? packages = null)
         {
             var list = new List<InstalledApp>();
             try
             {
-                foreach (var pkg in EnumerateXboxPackages())
+                foreach (var pkg in packages ?? EnumerateXboxPackages())
                 {
-                    if (!IsLikelyXboxGamePackage(pkg)) continue;
                     if (!TryParseXboxManifest(pkg, out string appId, out string displayName, out string logoPath))
                         continue;
 

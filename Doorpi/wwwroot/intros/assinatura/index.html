@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Doorpi · Assinatura</title>
+<style>
+@font-face{font-family:'Outfit';font-style:normal;font-weight:200 700;font-display:block;src:url('../../fonts/outfit-latin.woff2') format('woff2')}
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#080b14}body{display:grid;place-items:center}
+svg{display:block;width:min(23vw,35vh);overflow:visible}
+</style>
+<svg viewBox="357 366 357 404" aria-label="Doorpi"><defs><path id="marca" d="M491.466248,448.851471 C491.608276,430.705597 491.779083,413.042450 491.876709,395.378906 C491.981354,376.446472 508.188202,366.194916 525.097473,374.768524 C545.386963,385.055969 565.459961,395.770844 585.616089,406.320831 C594.313293,410.873047 602.936646,415.568481 611.678162,420.033142 C623.370544,426.004913 629.275146,435.542358 629.111328,448.569122 C628.545471,493.556702 627.830200,538.542419 627.159241,583.528687 C626.903259,600.689453 626.754395,617.853821 626.241333,635.007141 C626.110962,639.366943 627.244263,641.305237 631.672974,642.608398 C657.675049,650.259399 683.562744,658.299133 709.485840,666.218262 C710.266846,666.456848 711.013245,666.808777 713.093750,667.624756 C675.661926,667.624756 639.601135,667.624756 602.966492,667.624756 C602.966492,665.443115 602.941467,663.498840 602.970093,661.555298 C603.971924,593.576843 604.936218,525.597778 606.029602,457.620758 C606.198303,447.128326 601.579468,439.620483 592.603638,434.901001 C578.896790,427.694000 565.018494,420.808441 551.135925,413.942352 C543.803528,410.315796 539.581421,412.998871 539.488892,421.233521 C538.822205,480.550201 538.205566,539.867432 537.564026,599.184387 C537.333740,620.477661 536.995544,641.770325 536.914490,663.064087 C536.900513,666.735291 535.945618,667.921204 532.135193,667.910828 C475.811768,667.757141 419.487885,667.758850 363.164154,667.699768 C361.375824,667.697876 359.587738,667.440491 357.704132,666.710815 C365.264282,664.606689 372.823639,662.499756 380.384735,660.398987 C415.153320,650.738831 449.908630,641.030273 484.712067,631.497314 C488.290710,630.517151 489.743225,629.202698 489.761627,625.199585 C489.976105,578.551147 490.385681,531.903442 490.805603,485.256104 C490.913391,473.281097 491.237885,461.308014 491.466248,448.851471 z"/></defs>
+<g id="marca-grupo" transform="translate(-10 0)"><use href="#marca" fill="#515ee7" id="eco"/><use href="#marca" fill="#97aaff" id="meio"/><use href="#marca" fill="#eef1ff" id="frente"/></g><g id="titulo" fill="#b6c0d4" font-family="Outfit, Segoe UI, sans-serif" font-size="26" font-weight="200" letter-spacing="8" opacity="0"><text x="540.2" y="730" text-anchor="middle">DOORPI</text></g></svg>
+<script>
+const standalone=window===parent;
+const preview=new URLSearchParams(location.search).has('preview');
+const channel=preview?'doorpi:intro-preview:':'doorpi:intro:';
+const send=type=>{if(!standalone)parent.postMessage({type:channel+type},location.origin)};
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const layers=Array.from(document.querySelectorAll('use'));
+layers.forEach(el=>el.style.opacity=0);
+let started=false,volume=.8,context,gain;
+let previewMotions=[];
+function stopPreview(){
+ started=false;
+ for(const animation of previewMotions)animation.cancel();
+ previewMotions=[];
+}
+function chime(){
+ try{
+  context=new AudioContext();gain=context.createGain();gain.gain.value=volume*.12;gain.connect(context.destination);
+  context.resume().then(()=>{
+   const now=context.currentTime;
+   [[277.18,0,.48],[415.30,.13,.44],[554.37,.39,.38],[830.61,.4,.09]].forEach(([hz,delay,amp])=>{
+    const osc=context.createOscillator(),env=context.createGain(),t=now+delay;
+    osc.frequency.value=hz;env.gain.setValueAtTime(.0001,t);env.gain.exponentialRampToValueAtTime(amp,t+.035);
+    env.gain.exponentialRampToValueAtTime(.0001,t+1.13);osc.connect(env).connect(gain);osc.start(t);osc.stop(t+1.14);
+   });
+  }).catch(()=>{});
+ }catch{}
+}
+function start(){
+ if(started)return;started=true;if(!preview)chime();
+ const motions=layers.map((el,i)=>{
+  const dx=reduced?0:[-91,59,12][i],dy=reduced?0:[30,-20,-4][i];
+  return el.animate([{opacity:preview && i === 2 ? .34 : 0,transform:'translate('+dx+'px,'+dy+'px) scale(.91)',easing:'cubic-bezier(.17,.8,.25,1)'},
+   {offset:.37,opacity:1,transform:'translate(0,0) scale(1)'},{offset:.78,opacity:1,transform:'scale(1)'},
+   {opacity:0,transform:'scale('+ (reduced?1:1.025)+')'}],{duration:1810,delay:i*(65),fill:'forwards'});
+ });
+ const title=document.querySelector('#titulo');
+ motions.push(title.animate([
+  {opacity:0,transform:reduced?'none':'translateY(9px)',easing:'cubic-bezier(.22,.68,.2,1)'},
+  {offset:.26,opacity:1,transform:'translateY(0)'},
+  {offset:.76,opacity:1},{opacity:0}
+ ],{duration:1470,delay:470,fill:'both'}));
+ if(preview)previewMotions=motions;
+ Promise.all(motions.map(m=>m.finished)).then(()=>{send('complete');context?.close().catch(()=>{})},()=>{});
+}
+addEventListener('message',e=>{
+ if(e.origin!==location.origin||e.source!==parent)return;
+ if(preview&&e.data?.type==='doorpi:intro-preview:stop')stopPreview();
+ if(['doorpi:intro:start','doorpi:intro:set-volume'].includes(e.data?.type)){
+  volume=Math.max(0,Math.min(1,Number(e.data.volume)||0));if(gain)gain.gain.value=volume*.12;
+  if(e.data.type==='doorpi:intro:start'){if(preview)stopPreview();start();}
+ }
+});
+function ready(){if(standalone)start();else send('prepared')}
+ready();
+</script></html>

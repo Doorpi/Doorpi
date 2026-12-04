@@ -212,55 +212,6 @@
         return `<div class="doorpi-avatar">${image || `<svg viewBox="0 0 24 24" width="40" height="40" stroke="currentColor" fill="none" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`}</div>`;
     }
 
-    window._applyDoorpiCloudProfilePhoto = function (data) {
-        const profileId = String(data?.profileId || '').toLowerCase();
-        if (!profileId) return;
-        const user = (window._doorpiUsers || []).find(item =>
-            String(item.Id || item.id || '').toLowerCase() === profileId);
-        if (user) {
-            if (Object.prototype.hasOwnProperty.call(data, 'photoBase64')) user.PhotoBase64 = data.photoBase64 || '';
-            user.PhotoSource = data.photoSource || '';
-            user.PhotoSourceUrl = data.photoSourceUrl || '';
-            user.PhotoSteamGridAssetId = Number(data.photoSteamGridAssetId) || 0;
-            user.PhotoCropX = Number(data.photoCropX) || 0;
-            user.PhotoCropY = Number(data.photoCropY) || 0;
-            user.PhotoZoom = Number(data.photoZoom) > 0 ? Number(data.photoZoom) : 1;
-            const card = document.querySelector(`.doorpi-user-card[data-user-id="${CSS.escape(profileId)}"] .doorpi-avatar`);
-            if (card) card.innerHTML = avatarMarkup(user).replace(/^<div class="doorpi-avatar">|<\/div>$/g, '');
-        }
-
-        const activeProfile = window._doorpiProfile;
-        if (String(activeProfile?.Id || activeProfile?.id || window._doorpiCurrentUserId || '').toLowerCase() === profileId) {
-            if (activeProfile) Object.assign(activeProfile, {
-                PhotoSource: data.photoSource || '',
-                PhotoSourceUrl: data.photoSourceUrl || '',
-                PhotoSteamGridAssetId: Number(data.photoSteamGridAssetId) || 0,
-                PhotoCropX: Number(data.photoCropX) || 0,
-                PhotoCropY: Number(data.photoCropY) || 0,
-                PhotoZoom: Number(data.photoZoom) > 0 ? Number(data.photoZoom) : 1
-            });
-            if (activeProfile && Object.prototype.hasOwnProperty.call(data, 'photoBase64'))
-                activeProfile.PhotoBase64 = data.photoBase64 || '';
-            window._applyDoorpiTopProfile?.(activeProfile);
-            const photoMarkup = window._doorpiProfilePhotoMarkup?.(activeProfile || {
-                PhotoBase64: data.photoBase64,
-                PhotoSourceUrl: data.photoSourceUrl
-            }) || '';
-            document.querySelectorAll('.nav-profile-avatar-large, #navProfilePhoto').forEach(element => {
-                element.innerHTML = photoMarkup;
-            });
-        }
-
-        const pinPrompt = document.getElementById('doorpiUserPinPrompt');
-        if (pinPrompt && String(pinPrompt.dataset.profileId || '').toLowerCase() === profileId) {
-            const avatar = pinPrompt.querySelector('.doorpi-pin-avatar');
-            if (avatar) avatar.innerHTML = window._doorpiProfilePhotoMarkup?.(user || {
-                PhotoBase64: data.photoBase64,
-                PhotoSourceUrl: data.photoSourceUrl
-            }) || '';
-        }
-    };
-
     function closeUserPinPrompt(options = {}) {
         window._vkbForceClose?.({
             restoreFocus: options.restoreFocus !== false,

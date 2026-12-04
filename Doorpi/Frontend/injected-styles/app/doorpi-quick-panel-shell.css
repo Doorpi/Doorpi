@@ -32,7 +32,7 @@
                     flex: 0 0 var(--dq-sidebar-width);
                     max-width: 48vw;
                     min-width: 0;
-                    padding: calc(38 * var(--doorpi-shell-unit)) calc(30 * var(--doorpi-shell-unit));
+                    padding: clamp(18px, 2.6vh, 40px) calc(26 * var(--doorpi-shell-unit));
                     margin:clamp(16px, 2vh, 48px);
                     border: 1px solid var(--doorpi-shell-edge);
                     border-radius:12px;
@@ -42,8 +42,9 @@
                     box-shadow: 18px 0 56px rgba(0,0,0,.24);
                     display: flex;
                     flex-direction: column;
-                    gap: calc(16 * var(--doorpi-shell-unit));
+                    gap: clamp(7px, 1.2vh, 22px);
                     overflow-y: auto;
+                    scroll-padding-block: 6px;
                     transform-origin: left center;
                     animation: dqSidebarIn var(--doorpi-shell-motion-panel) cubic-bezier(.22,1,.36,1) both;
                     pointer-events: auto;
@@ -52,15 +53,25 @@
                     from { opacity: 0; transform: translateX(-24px); }
                     to { opacity: 1; transform: translateX(0); }
                 }
-                .dq-brand { display:grid; gap:6px; padding:0 10px calc(16 * var(--doorpi-shell-unit)); }
+                .dq-brand { display:grid; gap:6px; padding:0 .85rem clamp(6px, 1vh, 16px); }
                 .dq-brand-name { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:500; letter-spacing:.22em; }
                 .dq-title { margin:0; font-size:calc(28 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.02em; }
-                .dq-menu { display:flex; flex-direction:column; gap:calc(6 * var(--doorpi-shell-unit)); margin:0; flex-shrink:0; }
-                .dq-sidebar-bottom { margin-top:auto; padding-top:calc(18 * var(--doorpi-shell-unit)); border-top:1px solid var(--doorpi-shell-edge); }
+                .dq-menu { display:flex; flex-direction:column; gap:2px; margin:0; flex-shrink:0; }
+                .dq-menu + .dq-menu { padding-top:clamp(6px, 1.1vh, 16px); border-top:1px solid var(--doorpi-shell-edge); }
+                .dq-sidebar-bottom { margin-top:auto; }
+                .dq-menu-group-title {
+                    margin:0 0 2px;
+                    padding-inline:.85rem;
+                    color:var(--doorpi-shell-muted);
+                    font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px);
+                    font-weight:600;
+                    letter-spacing:.06em;
+                    line-height:1.25;
+                }
                 .dq-menu-btn {
-                    min-height: calc(64 * var(--doorpi-shell-unit));
+                    min-height: clamp(42px, 5.1vh, 84px);
                     border: 1px solid transparent;
-                    border-radius: var(--doorpi-shell-radius);
+                    border-radius: 4px;
                     background: transparent;
                     color: var(--doorpi-shell-ink);
                     font: inherit;
@@ -69,24 +80,30 @@
                     align-items: center;
                     justify-content: space-between;
                     gap: 8px;
-                    padding: calc(8 * var(--doorpi-shell-unit)) calc(10 * var(--doorpi-shell-unit));
+                    padding: 5px .85rem;
                     outline: none;
                     cursor: pointer;
                 }
                 .dq-menu-btn.active { background:#2b2c3c; color:var(--doorpi-shell-ink); border-color:var(--doorpi-shell-edge); box-shadow:inset 2px 0 0 var(--doorpi-shell-accent); }
                 .dq-menu-btn.nav-focused-el, .dq-menu-btn:focus {
-                    background: #eeedf6;
-                    color: #1d2030;
+                    background: var(--doorpi-shell-focus-fill);
+                    color: var(--doorpi-shell-ink);
                     border-color: var(--doorpi-shell-focus);
-                    box-shadow: 0 0 0 1px var(--doorpi-shell-focus);
+                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
                 }
-                .dq-menu-label { display:flex; align-items:center; gap:calc(14 * var(--doorpi-shell-unit)); min-width:0; font-size:max(18px, calc(22 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
-                .dq-menu-copy { display:grid; gap:4px; }
-                .dq-menu-copy strong { font:inherit; }
-                .dq-menu-ico { width:calc(34 * var(--doorpi-shell-unit)); height:calc(34 * var(--doorpi-shell-unit)); border:0; display:flex; align-items:center; justify-content:center; color:inherit; flex:0 0 auto; }
-                .dq-menu-ico svg { width:60%; height:60%; stroke-width:2; }
-                .dq-menu-next { margin-left:auto; flex:0 0 auto; display:flex; color:var(--doorpi-shell-muted); }
-                .dq-menu-next svg { width:calc(18 * var(--doorpi-shell-unit)); height:calc(18 * var(--doorpi-shell-unit)); stroke-width:2; }
-                .dq-menu-btn:focus .dq-menu-next, .dq-menu-btn.nav-focused-el .dq-menu-next { color:#50556b; }
-                .dq-menu-btn:focus .dq-menu-ico, .dq-menu-btn.nav-focused-el .dq-menu-ico { color:inherit; }
+                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:max(18px, calc(21 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
+                .dq-menu-trailing, .dq-menu-open { display:flex; align-items:center; gap:.45em; flex:none; }
+                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px); font-weight:600; }
+                .dq-menu-btn:focus .dq-menu-open { visibility:visible; }
+                .dq-menu-open .gp-face-btn {
+                    transition:none;
+                    color:inherit !important;
+                    border-color:currentColor !important;
+                    background:transparent !important;
+                    box-shadow:none !important;
+                }
                 .dq-dot { width:clamp(8px, .55vw, 20px); height:clamp(8px, .55vw, 20px); flex-shrink:0; border-radius:50%; background:#ffd58e; }
+                @media (max-width: 680px) {
+                    .doorpi-quick-panel.is-menu-only .dq-sidebar { max-width:calc(100vw - 32px); }
+                    .dq-menu-open > span:last-child { display:none; }
+                }

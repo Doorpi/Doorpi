@@ -38,6 +38,32 @@ public sealed class ProfileSyncLocalStore
         return WriteAsync(_statePath, ProfileSyncSerializer.SerializeState(state), cancellationToken);
     }
 
+    // Cache only metadata. Deletion, restore, profile edits, and interrupted operations must invalidate it.
+    internal sealed record Verification(string Stamp, string SnapshotKey, string RemoteVersions);
+
+    private string VerificationPath => Path.Combine(_profileDirectory, "profile-sync-verification.json");
+
+    internal string SourceStamp()
+    {
+        string data = Path.GetDirectoryName(Path.GetDirectoryName(_profileDirectory)!)!;
+        string[] names = ["user.json", "game-history.json", "media-history.json", "controls.json",
+            "steam-account.json", "steam-games.json", "steam-achievements.json", "doorpi-local-trophies.json",
+            "local-steam-catalogs.json", "profile-sync-state.json", "profile-sync-pending-remote.json",
+            "profile-sync-base.json", "profile-sync-operation.json"];
+        var paths = names.Select(name => Path.Combine(_profileDirectory, name)).Append(Path.Combine(data, "users.json")).Append(Path.Combine(data, "device-id.txt")).ToArray();
+        return typeof(ProfileSyncLocalStore).Module.ModuleVersionId.ToString("N") + StateStorage.ReadChangeStamp(paths);
+    }
+
+    internal Verification? ReadVerification()
+    {
+        if (!StateStorage.Exists(VerificationPath)) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<Verification>(StateStorage.ReadAllText(VerificationPath)); }
+        catch (System.Text.Json.JsonException) { return null; } // Derived cache only, rebuilt by verification.
+    }
+
+    internal void WriteVerification(Verification proof)
+        => StateStorage.WriteAllText(VerificationPath, System.Text.Json.JsonSerializer.Serialize(proof), keepBackup: false);
+
     public Task<CloudProfileV1?> LoadBaseSnapshotAsync(CancellationToken cancellationToken = default)
         => ReadAsync(_baseSnapshotPath, ProfileSyncSerializer.DeserializeProfile, cancellationToken);
 
@@ -68,7 +94,7 @@ public sealed class ProfileSyncLocalStore
     public async Task SaveSynchronizedAsync(ProfileSyncState state, CloudProfileV1 profile,
         CancellationToken cancellationToken = default,
         IReadOnlyDictionary<string, string?>? localWrites = null,
-        IReadOnlyDictionary<string, long>? expectedRevisions = null)
+        IReadOnlyDictionary<string, long>? expectedRevisions = null, string? verifiedRemoteVersions = null)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(profile);
@@ -82,7 +108,12 @@ public sealed class ProfileSyncLocalStore
             writes[_pendingRemotePath] = null;
             writes[_pendingRemotePath + ".bak"] = null;
             if (expectedRevisions == null) StateStorage.WriteBatch(writes);
-            else StateStorage.WriteBatchIfRevision(writes, expectedRevisions);
+            else StateStorage.ExecuteTransaction(() =>
+            {
+                StateStorage.WriteBatchIfRevision(writes, expectedRevisions);
+                if (verifiedRemoteVersions != null && state.VerifiedSnapshot.Length > 0)
+                    WriteVerification(new(SourceStamp(), state.VerifiedSnapshot, verifiedRemoteVersions));
+            });
         }
         finally { _gate.Release(); }
     }

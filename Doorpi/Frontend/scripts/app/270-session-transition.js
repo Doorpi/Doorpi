@@ -271,7 +271,7 @@
         const photo = user.PhotoBase64 || user.photoBase64 || '';
         const localSrc = /^(https?:|blob:)/i.test(String(photo)) ? '' : _normalizeUserPhotoSrc(photo);
         const remoteCandidate = user.AvatarFromGame
-            ? (/^https:\/\//i.test(String(photo)) ? photo : '')
+            ? user.GameAvatarUrl || (/^https:\/\//i.test(String(photo)) ? photo : '')
             : (user.PhotoSourceUrl || (/^https:\/\//i.test(String(photo)) ? photo : ''));
         let remoteSrc = '';
         try {
@@ -279,7 +279,7 @@
             if (parsed.protocol === 'https:') remoteSrc = parsed.href;
         } catch { }
 
-        const src = remoteSrc && navigator.onLine ? remoteSrc : (localSrc || remoteSrc);
+        const src = user.AvatarFromGame ? (remoteSrc || localSrc) : (localSrc || remoteSrc);
         if (!src) return '';
         const attr = value => String(value || '').replace(/[&<>"']/g, char => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -303,7 +303,7 @@
         document.querySelectorAll('img[data-doorpi-profile-photo="true"][data-doorpi-photo-url]')
             .forEach(image => {
                 const remoteSrc = image.dataset.doorpiPhotoUrl || '';
-                if (remoteSrc && image.src !== remoteSrc) {
+                if (remoteSrc && (image.hidden || !image.dataset.doorpiPhotoLocal) && image.src !== remoteSrc) {
                     image.hidden = false;
                     image.src = remoteSrc;
                 }
@@ -336,6 +336,7 @@
             if (title) title.textContent = copy.title;
             if (sub) { sub.textContent = copy.sub; sub.hidden = !copy.sub; }
         }
+        overlay.dataset.profileId = String(user.Id || user.id || '');
         overlay.dataset.transitionMode = mode;
         return overlay;
     }
@@ -547,9 +548,6 @@
         const target = await _waitForDoorpiHomeReady(valid);
         if (!valid()) return;
         if (!wrap || !target) { _showDoorpiHomeEntryRecovery(data, valid); return; }
-
-        await window.prepareDoorpiNavMenuEntry?.(valid);
-        if (!valid()) return;
 
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
         const remaining = reducedMotion ? 0 : Math.max(0, 120 - (performance.now() - (window._userSwitchStartedAt || 0)));

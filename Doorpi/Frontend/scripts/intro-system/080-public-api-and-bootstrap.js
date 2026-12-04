@@ -1,7 +1,8 @@
     window.DoorpiIntro = {
         start, runAfterIntro, finishHandoff, skip: skipIntro,
         isRunning: () => state.started && !state.completed,
-        isComplete: () => state.completed,
+        isComplete: () => state.finishDispatched,
+        customPlaybackTime: () => state.config?.customVideo && !state.completed ? state.playbackTime : -1,
         isPrepared: () => state.prepared,
         isHandoffActive: () => state.handoffActive,
         startUserPickerAmbient: () => {
@@ -31,9 +32,13 @@
                 ...classListFrom(setup.className || setup.class || cfg.setupClass || userPicker.className || userPicker.class || cfg.userPickerClass)
             ].filter(Boolean);
         },
-        prepareSetupHandoff: () => {
+        prepareSetupHandoff: open => {
             state.pendingInitialDestination = 'setup';
             createNativeHandoffAmbient();
+            if (typeof open === 'function') {
+                state.pendingSetup = open;
+                runAfterIntro(showPendingIntroSetup);
+            }
             if (state.skipRequested) requestAnimationFrame(skipIntro);
             return true;
         },

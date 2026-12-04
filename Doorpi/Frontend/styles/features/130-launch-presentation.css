@@ -313,8 +313,19 @@
 #gameLaunchOverlay.execution-lock-visible #executionLockActions {
     grid-column: 2;
     grid-row: 2;
+    align-self: start;
     justify-content: flex-start;
     margin: 0;
+}
+
+#gameLaunchOverlay.execution-lock-visible .launch-copy {
+    align-self: end;
+}
+
+@media (min-width: 3000px) and (min-height: 1600px) {
+    #gameLaunchOverlay.execution-lock-visible .overlay-card {
+        grid-template-columns: clamp(190px, 15.2vw, 300px) minmax(320px, 860px);
+    }
 }
 
 #gameLaunchOverlay.execution-lock-visible #executionLockSessionPair {

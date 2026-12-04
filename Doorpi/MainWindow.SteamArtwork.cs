@@ -26,10 +26,10 @@ public partial class MainWindow
         finally { _steamHeaderGate.Release(); }
         PostProfileSyncMessage(new { type = "steamGameHeader", appId, image });
     }
-    private readonly HashSet<string> _steamArtworkBackfilledUsers = new(StringComparer.OrdinalIgnoreCase);
-    private void BackfillSteamHistoryArtwork(string owner)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _steamArtworkBackfilledUsers = new(StringComparer.OrdinalIgnoreCase);
+    private void BackfillSteamHistoryArtwork(string owner, long generation)
     {
-        if (string.IsNullOrWhiteSpace(owner) || _steamArtworkBackfilledUsers.Contains(owner)) return;
+        if (string.IsNullOrWhiteSpace(owner) || _steamArtworkBackfilledUsers.ContainsKey(owner)) return;
         string path = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(owner), "game-history.json");
         var snapshot = StateStorage.ReadSnapshot(new[] { path });
         if (snapshot.Documents[path] is { } content)
@@ -39,11 +39,12 @@ public partial class MainWindow
             foreach (var entry in history) changed |= SteamHistoryArtwork.FillMissing(entry);
             if (changed)
             {
+                if (!IsCurrentSession(owner, generation)) return;
                 try { StateStorage.WriteBatchIfRevision(new Dictionary<string, string?> { [path] = JsonSerializer.Serialize(history) }, snapshot.Revisions); }
                 catch (StorageConflictException) { return; }
                 ScheduleProfileSync(owner);
             }
         }
-        _steamArtworkBackfilledUsers.Add(owner);
+        _steamArtworkBackfilledUsers.TryAdd(owner, 0);
     }
 }

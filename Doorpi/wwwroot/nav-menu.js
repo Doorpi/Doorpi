@@ -570,46 +570,10 @@ window.isNavMenuOpen = false;
         warmInitialPage() {
             const visible = this._cards.filter(card => this._isInViewportBand(card));
             for (const card of visible) this._loadCard(card);
-            const tasks = [];
-            for (const card of visible) {
-                const item = card._item;
-                const src = _restingGridSrc(item, this.catId);
-                if (src) tasks.push(this._preloadImage(src));
-            }
-            return Promise.allSettled(tasks);
-        }
-        _preloadImage(src) {
-            if (!src) return Promise.resolve();
-
-            const cache = window.__doorpiNavImagePreloadCache || (window.__doorpiNavImagePreloadCache = new Map());
-            if (cache.has(src)) return cache.get(src);
-
-            const promise = new Promise(resolve => {
-                let done = false;
-                const finish = () => {
-                    if (done) return;
-                    done = true;
-                    resolve();
-                };
-
-                const img = new Image();
-                img.decoding = 'async';
-                img.loading = 'eager';
-                img.onload = () => {
-                    if (typeof img.decode === 'function') img.decode().then(finish).catch(finish);
-                    else finish();
-                };
-                img.onerror = finish;
-                img.src = src;
-
-                if (img.complete) {
-                    if (typeof img.decode === 'function') img.decode().then(finish).catch(finish);
-                    else finish();
-                }
-            });
-
-            cache.set(src, promise);
-            return promise;
+            return Promise.all(visible.map(card => {
+                const img = card.querySelector('img');
+                return img && !img.complete ? img.decode?.().catch(() => {}) : undefined;
+            }));
         }
         hydrateViewportBand() {
             this.hydrateInitialPage();
@@ -1027,11 +991,16 @@ window.isNavMenuOpen = false;
         controls.querySelector('[data-library-action="search"]')?.addEventListener('click', () => _openLibrarySearch(catId));
         controls.querySelector('[data-library-action="filters"]')?.addEventListener('click', () => _openLibraryFilters());
 
-        document.addEventListener('doorpi-vkb-closed', event => {
-            if (event.detail?.input === search && _libraryInteractionMode === 'search') {
-                _closeLibrarySearch(catId);
-            }
-        });
+        // A closed keyboard belongs to one search field, including after its pane is recomposed.
+        if (!window._navLibraryKeyboardCloseBound) {
+            window._navLibraryKeyboardCloseBound = true;
+            document.addEventListener('doorpi-vkb-closed', event => {
+                if (_libraryInteractionMode !== 'search') return;
+                for (const category of ['games','media']) {
+                    if (event.detail?.input && _libraryPane(category)?.contains(event.detail.input)) _closeLibrarySearch(category);
+                }
+            });
+        }
 
         _libraryActionItems(catId).forEach(action => {
             action.addEventListener('mouseenter', () => {
@@ -1068,14 +1037,30 @@ window.isNavMenuOpen = false;
             _dualPaneContainer = null;
         }
         document.getElementById('navContentBody')?.classList.remove('dual-pane-active');
-        _contentItems = [];
+        if (_isLazyCat()) _contentItems = [];
     }
 
     function _activeUserIdFromPayload(user, currentUserId) {
         return currentUserId || user?.Id || user?.id || user?.UserId || user?.userId || '';
     }
 
-    async function _reloadMenuForCurrentUser(activeCatId) {
+    let _syncedHistoryRequest = 0;
+    async function _reloadSyncedHistory(profileId) {
+        const request = ++_syncedHistoryRequest;
+        const revision = _menuReloadToken;
+        const read = async name => {
+            const response = await fetch('https://data.local/users/' + encodeURIComponent(profileId) + '/' + name + '.json', {cache:'no-store'});
+            if (!response.ok) return null;
+            const value = await response.json();
+            return Array.isArray(value) ? value : null;
+        };
+        const [games, media] = await Promise.allSettled([read('game-history'), read('media-history')]);
+        if (request !== _syncedHistoryRequest || revision !== _menuReloadToken || !_sameId(profileId, window._doorpiCurrentUserId)) return;
+        if (games.status === 'fulfilled' && games.value) _menuData.history = games.value;
+        if (media.status === 'fulfilled' && media.value) _menuData.mediaHistory = media.value;
+    }
+
+    async function _reloadMenuForCurrentUser() {
         const token = ++_menuReloadToken;
         await _loadJSONs();
         if (token !== _menuReloadToken || !window.isNavMenuOpen) return;
@@ -1083,7 +1068,8 @@ window.isNavMenuOpen = false;
         const body = document.getElementById('navContentBody');
         if (!body) return;
 
-        const catId = activeCatId || CATS[_catIdx]?.id || 'games';
+        const catId = CATS[_catIdx]?.id || 'games';
+        if (catId === 'settings' && _settingsSubView === 'personalization') return;
         if (catId === 'games' || catId === 'media') {
             _attachDualPane(body);
             _switchDualPane(catId);
@@ -1093,32 +1079,30 @@ window.isNavMenuOpen = false;
         _updateContentFocus();
     }
 
-    async function _reloadMenuAfterLibraryChange(changedCatId = 'games') {
-        const token = ++_menuReloadToken;
-        const activeCatId = CATS[_catIdx]?.id || 'games';
-        await _loadJSONs();
-        if (token !== _menuReloadToken) return;
-        if (!window.isNavMenuOpen) {
-            if (changedCatId === 'games' || changedCatId === 'media') {
-                _destroyLazyGrid();
+    const _dirtyLibraryPanes = new Set();
+    let _libraryRefreshTimer = 0;
+    function _reloadMenuAfterLibraryChange(catId) {
+        if (catId !== 'games' && catId !== 'media') return;
+        _dirtyLibraryPanes.add(catId);
+        if (!window.isNavMenuOpen || _navMenuPhase !== 'open') return;
+        clearTimeout(_libraryRefreshTimer);
+        _libraryRefreshTimer = setTimeout(async () => {
+            if (!window.isNavMenuOpen) return;
+            const owner = window._doorpiCurrentUserId;
+            const revision = _menuReloadToken;
+            for (const category of [..._dirtyLibraryPanes]) {
+                try {
+                    const response = await fetch('https://data.local/' + category + '.json', {cache:'no-store'});
+                    if (!response.ok) continue;
+                    const items = await response.json();
+                    if (owner !== window._doorpiCurrentUserId || revision !== _menuReloadToken) return;
+                    if (!Array.isArray(items)) continue;
+                    if (category === 'games') _menuData.gamesTotal = items.length;
+                    _menuData[category] = category === 'games' ? items.filter(item => !(item.IsPendingArtwork || item.isPendingArtwork) && !_isArtworkPending(item, 'games')) : items;
+                    _dirtyLibraryPanes.add(category);
+                } catch { /* Next menu opening reads the authoritative local index. */ }
             }
-            return;
-        }
-
-        if (activeCatId === 'games' || activeCatId === 'media') {
-            _destroyLazyGrid();
-            const body = document.getElementById('navContentBody');
-            if (!body) return;
-            _attachDualPane(body);
-            _switchDualPane(activeCatId);
-            _updateContentFocus();
-            return;
-        }
-
-        if (changedCatId === activeCatId) {
-            _renderContent(activeCatId);
-            _updateContentFocus();
-        }
+        }, 160);
     }
 
     function _setMenuUserContext(user, currentUserId, forceReload = false) {
@@ -1128,6 +1112,8 @@ window.isNavMenuOpen = false;
         if (nextUserId) _menuDataUserId = nextUserId;
 
         if (!changed && !forceReload) return;
+        clearTimeout(_libraryRefreshTimer);
+        _dirtyLibraryPanes.clear();
         ++_menuReloadToken;
         _steamProfileView = { profileId:'', requested:false, games:[] };
         ++_steamAchievementRequest;
@@ -1143,11 +1129,10 @@ window.isNavMenuOpen = false;
         _librarySearch.media = '';
         _libraryFocusMemory.games = { key: '', index: 0 };
         _libraryFocusMemory.media = { key: '', index: 0 };
-        const activeCatId = CATS[_catIdx]?.id || 'games';
         _destroyLazyGrid();
 
         if (window.isNavMenuOpen) {
-            _reloadMenuForCurrentUser(activeCatId);
+            _reloadMenuForCurrentUser();
         }
     }
 
@@ -1197,7 +1182,15 @@ window.isNavMenuOpen = false;
 
     function _ensureLibraryPane(catId) {
         const pane = _libraryPane(catId);
-        if (!pane || pane.dataset.composed === 'true') return;
+        if (!pane) return;
+        if (_dirtyLibraryPanes.delete(catId) && pane.dataset.composed === 'true') {
+            _libraryGrid(catId)?.destroy();
+            if (catId === 'games') _lazyGrid = null;
+            else _lazyGridMedia = null;
+            pane.replaceChildren();
+            delete pane.dataset.composed;
+        }
+        if (pane.dataset.composed === 'true') return;
         pane.dataset.composed = 'true';
         const items = _menuData[catId] || [];
         if (items.length) {
@@ -3067,6 +3060,7 @@ window.isNavMenuOpen = false;
     async function _loadJSONs() {
         const requestedProfile = String(window._doorpiCurrentUserId || '');
         const requestedRevision = _menuReloadToken;
+        const current = () => requestedProfile === String(window._doorpiCurrentUserId || '') && requestedRevision === _menuReloadToken;
         const domCards = Array.from(document.querySelectorAll('#gameGrid .card:not(.add-card)'));
         if (domCards.length > 0 && _menuData.games.length > 0) {
             const domMeta = new Map();
@@ -3094,67 +3088,41 @@ window.isNavMenuOpen = false;
         let loadedGamesFromJson = false;
         let loadedMediaFromJson = false;
         try {
-            const ts = new Date().getTime();
-            const [uRes, gRes, hRes, mhRes, mRes, eRes] = await Promise.allSettled([
-                fetch(`https://data.local/user.json?t=${ts}`),
-                fetch(`https://data.local/games.json?t=${ts}`),
-                fetch(`https://data.local/game-history.json?t=${ts}`),
-                fetch(`https://data.local/media-history.json?t=${ts}`),
-                fetch(`https://data.local/media.json?t=${ts}`),
-                fetch(`https://data.local/emulators.json?t=${ts}`)
-            ]);
-
-            if (uRes.status === 'fulfilled' && uRes.value.ok) {
-                const storedUser = await uRes.value.json();
+            const read = async path => {
+                const response = await fetch('https://data.local/' + path + '.json', {cache:'no-store'});
+                return response.ok ? await response.json() : null;
+            };
+            const results = await Promise.allSettled(['user','games','game-history','media-history','media','emulators'].map(read));
+            if (!current()) return;
+            const [storedUser, games, history, mediaHistory, media, emulators] =
+                results.map(result => result.status === 'fulfilled' ? result.value : null);
+            if (storedUser) {
                 const liveUser = window._doorpiProfile || {};
                 _menuData.user = {
-                    ...storedUser,
-                    ...liveUser,
+                    ...storedUser, ...liveUser,
                     HasSteamGridApiKey: !!(liveUser.HasSteamGridApiKey ?? storedUser.SteamGridApiKey),
-                    HasPin: !!(liveUser.HasPin ?? storedUser.PinCode),
-                    SteamGridApiKey: '',
-                    PinCode: ''
+                    HasPin: !!(liveUser.HasPin ?? storedUser.PinCode), SteamGridApiKey: '', PinCode: ''
                 };
             }
-            if (gRes.status === 'fulfilled' && gRes.value.ok) {
-                const games = await gRes.value.json();
-                if (requestedProfile !== String(window._doorpiCurrentUserId || '') || requestedRevision !== _menuReloadToken) return;
-                _menuData.gamesTotal = Array.isArray(games) ? games.length : null;
-                _menuData.games = Array.isArray(games)
-                    ? games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'))
-                    : games;
+            if (Array.isArray(games)) {
+                _menuData.gamesTotal = games.length;
+                _menuData.games = games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'));
                 loadedGamesFromJson = true;
             }
-            if (hRes.status === 'fulfilled' && hRes.value.ok) {
-                const history = await hRes.value.json();
-                _menuData.history = Array.isArray(history) ? history : [];
-            }
-            if (mhRes.status === 'fulfilled' && mhRes.value.ok) {
-                const mediaHistory = await mhRes.value.json();
-                _menuData.mediaHistory = Array.isArray(mediaHistory) ? mediaHistory : [];
-            }
-            if (mRes.status === 'fulfilled' && mRes.value.ok) {
-                _menuData.media = await mRes.value.json();
-                loadedMediaFromJson = true;
-            }
-            if (eRes.status === 'fulfilled' && eRes.value.ok) {
-                const emulators = await eRes.value.json();
-                _menuData.emulators = Array.isArray(emulators) ? emulators : [];
-            }
-            if ((!_menuData.emulators || _menuData.emulators.length === 0) && window._doorpiCurrentUserId) {
-                try {
-                    const userId = encodeURIComponent(String(window._doorpiCurrentUserId));
-                    const userEmulators = await fetch(`https://data.local/users/${userId}/emulators.json?t=${ts}`);
-                    if (userEmulators.ok) {
-                        const emulators = await userEmulators.json();
-                        _menuData.emulators = Array.isArray(emulators) ? emulators : [];
-                    }
-                } catch (_) { }
+            if (Array.isArray(history)) _menuData.history = history;
+            if (Array.isArray(mediaHistory)) _menuData.mediaHistory = mediaHistory;
+            if (Array.isArray(media)) { _menuData.media = media; loadedMediaFromJson = true; }
+            if (Array.isArray(emulators)) _menuData.emulators = emulators;
+            if (!_menuData.emulators?.length && requestedProfile) {
+                const perUser = await read('users/' + encodeURIComponent(requestedProfile) + '/emulators');
+                if (!current()) return;
+                if (Array.isArray(perUser)) _menuData.emulators = perUser;
             }
         } catch (e) {
             console.warn("Fetch bloqueado pelo WebView (CORS). Usando fallback local...", e);
         }
 
+        if (!current()) return;
         if (!_menuData.user || Object.keys(_menuData.user).length === 0) {
             _menuData.user = window._doorpiProfile || {};
         }
@@ -5316,16 +5284,16 @@ window.isNavMenuOpen = false;
         const keys=['export','exporting','identifying','saving','unavailable','captureError','changed','openError','title'];
         return {action:'steamConnect',texts:Object.fromEntries(keys.map(key=>[key,_t('steam.'+key)]))};
     }
-    function _steamView() {
+    function _steamView(requestStatus = true) {
         const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
         if (_steamProfileView.profileId !== profileId) {
             _steamProfileView = { profileId, requested:false, games:[] };
             _steamAchievementGame = 0; _steamAchievementOffset = 0; _steamAchievementDetail = null;
             ++_steamAchievementRequest;
         }
-        if (profileId && !_steamProfileView.requested) {
+        if (requestStatus && profileId && !_steamProfileView.requested) {
             _steamProfileView.requested = true;
-            postToHost?.({ action:'steamProfileStatus' });
+            postToHost?.({ action:'steamProfileStatus', profileId, profileArtwork:true });
         }
         return _steamProfileView;
     }
@@ -5458,7 +5426,7 @@ window.isNavMenuOpen = false;
         },8000);
     }
     function _acceptSteamPresentation(data) {
-        const state = _steamView();
+        const state = _steamView(false);
         if (!state.profileId || String(data.profileId) !== state.profileId) return;
         if (!state.gameOrder && ['earned','hours','recent'].includes(data.gameOrder)) state.gameOrder=data.gameOrder;
         if (data.type === 'steamProfileStatus' && data.silent) {
@@ -5469,6 +5437,8 @@ window.isNavMenuOpen = false;
                 state[key] = data[key];
             const view = document.querySelector('.nav-achievements-profile');
             view?.refreshTrophies?.(data);
+            document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
+            document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
             for (const [tier,count] of Object.entries({...state.medals,platinum:state.completedGames})) {
                 for (const value of document.querySelectorAll('.nav-achievement-summary .nav-medal-'+tier+' strong')) {
                     const text = Number(count || 0).toLocaleString();
@@ -5478,26 +5448,17 @@ window.isNavMenuOpen = false;
             return;
         }
         if (data.type === 'steamProfileStatus') {
-            const hadIndex = state.receivedTrophyIndex;
-            if (Array.isArray(data.achievementIndex)) state.receivedTrophyIndex = true;
+            const summaryChanged = ['achievementCount','completedGames','achievementGames','gameCount'].some(key => data[key] != null && data[key] !== state[key]);
             if (!data.busy) state.userRequestedSync = false;
             for (const key of ['hasKey','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
                 if (data[key] != null) state[key] = data[key];
             window._refreshSteamProfileSyncUi?.();
-            if (hadIndex && Array.isArray(data.achievementIndex)) {
+            if (Array.isArray(data.achievementIndex)) {
                 _acceptSteamPresentation({...data,silent:true});
-                return;
+            } else if (summaryChanged) {
+                document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
             }
-            if (Array.isArray(data.achievementIndex)) state.games = [...data.achievementIndex].sort((a,b) => b.unlocked-a.unlocked || b.total-a.total || a.Name.localeCompare(b.Name));
-            if (Array.isArray(data.achievementIndex) && !state.games.some(game => game.AppId === _steamAchievementGame)) {
-                if (_steamAchievementGame) state.openGame = null;
-                _steamAchievementGame = 0;
-                _steamAchievementDetail = null;
-                ++_steamAchievementRequest;
-            }
-            document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
-            if (data.busy || !Array.isArray(data.achievementIndex)) return;
-            document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
+            return;
         } else {
             if (data.requestId !== String(_steamAchievementRequest) || data.appId !== _steamAchievementGame) return;
             if (_steamAchievementOffset && _steamAchievementDetail) {
@@ -6091,16 +6052,19 @@ window.isNavMenuOpen = false;
     function _renderContent(id) {
         const body = document.getElementById('navContentBody');
         if (!body) return;
+        if (id === 'settings' && _settingsSubView === 'personalization' &&
+            body.querySelector('#personalizationPanel')) return;
         if (id !== 'profile' || _profileSubView) {
             _clearProfileOverviewCarousel();
             _profileOverviewAdvance = null;
         }
         _overlay?.classList.toggle('settings-ambient-active', id === 'settings');
         const header = document.getElementById('navHeaderWrap');
-        if (id === 'settings' && header) header.style.display = _settingsSubView === 'account' ? 'none' : 'block';
+        if (id === 'settings' && header) header.style.display = ['account', 'personalization', 'themes'].includes(_settingsSubView) ? 'none' : 'block';
         body.classList.toggle('profile-showcase-active', id === 'profile' && _profileSubView !== 'history');
         body.classList.toggle('settings-home-active', id === 'settings' && !_settingsSubView);
         body.classList.toggle('theme-settings-active', id === 'settings' && _settingsSubView === 'themes');
+        body.classList.toggle('personalization-active', id === 'settings' && _settingsSubView === 'personalization');
         body.classList.toggle('storage-management-active', id === 'settings' && _settingsSubView === 'system' && _systemSubView === 'storage');
 
         switch (id) {
@@ -7388,6 +7352,7 @@ window.isNavMenuOpen = false;
 
     function _renderSettings(body) {
         body.classList.toggle('settings-home-active', !_settingsSubView);
+        if (_settingsSubView === 'personalization') { _renderPersonalization(body); return; }
         if (_settingsSubView === 'themes') { _renderThemes(body); return; }
         if (_settingsSubView === 'webPermissions') { _renderWebPermissions(body); return; }
         if (_settingsSubView) {
@@ -7406,9 +7371,9 @@ window.isNavMenuOpen = false;
         const entries = [
             {
                 id: 'setThemes', group: 'Experiência', icon: svgVideo,
-                title: 'Temas', short: 'Combine visuais por área da interface',
-                description: 'Adicione pacotes e escolha o visual da home, dos menus, dos popups e da tela de perfis.',
-                scope: ['Temas instalados', 'Escolha por área', 'Padrão disponível', 'Tela de perfis'], action: 'themes'
+                title: 'Personalização do sistema', short: 'Temas, introdução e som de conquistas',
+                description: 'Escolha o que aparece ao ligar o Doorpi e personalize o visual da interface.',
+                scope: ['Introdução', 'Vídeo personalizado', 'Temas', 'Som de conquistas'], action: 'personalization'
             },
             {
                 id: 'setAccount', group: 'Conta', icon: svgUser,
@@ -7556,9 +7521,9 @@ window.isNavMenuOpen = false;
             });
             button.addEventListener('click', () => {
                 switch (entry.action) {
-                    case 'themes':
-                        _settingsSubView = 'themes'; _contentIdx = 0;
-                        _renderContent('settings'); _updateContentFocus();
+                    case 'personalization':
+                        _startPersonalization(false);
+                        _renderContent('settings'); _setTopbarFocus(false);
                         break;
                     case 'account':
                         _settingsReturnToRoot = false;
@@ -7794,14 +7759,454 @@ window.isNavMenuOpen = false;
 
     window.chrome?.webview?.addEventListener('message', _receiveWebPermissions);
 
-    function _renderThemes(body) {
+    function _ensureThemeSettingsStyles() {
         if (!document.getElementById('doorpiThemeSettingsStyles')) {
             const style = document.createElement('style');
             style.id = 'doorpiThemeSettingsStyles';
             style.textContent = `.nav-content-body.theme-settings-active { overflow: hidden; padding-bottom: clamp(20px, 3vh, 42px); }
 .theme-settings { display: flex; flex-direction: column; width: min(100%, 1100px); height: 100%; min-height: 0; margin: 0 auto; }
-.theme-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-shrink: 0; }
+.theme-settings-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; flex-shrink: 0; }
+.theme-settings-heading { min-width: 0; display: grid; gap: clamp(2px, .45vh, 7px); }
+.theme-settings-heading .settings-breadcrumb { margin-left: -0.55em; }
 .theme-settings-header .nav-settings-subheader { margin: 0; }
+.nav-content-body.personalization-active { overflow: hidden; padding-bottom: clamp(16px, 2.4vh, 32px); }
+.personalization-panel {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(10px, 1.45vh, 20px);
+    color: var(--doorpi-shell-ink);
+    font-size: max(16px, calc(18 * var(--doorpi-shell-unit)));
+}
+.personalization-panel [hidden] { display: none !important; }
+.personalization-header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: clamp(5px, .75vh, 10px);
+    flex-shrink: 0;
+}
+.settings-breadcrumb {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .42em;
+    color: var(--doorpi-shell-muted);
+    font-size: .82em;
+    line-height: 1.25;
+}
+.settings-breadcrumb-link {
+    min-height: 2.25em;
+    padding: .28em .55em;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--doorpi-shell-muted);
+    font: inherit;
+    cursor: pointer;
+}
+.settings-breadcrumb-link:hover { color: var(--doorpi-shell-ink); background: rgb(255 255 255 / .055); }
+.settings-breadcrumb-link.nav-focused-el, .settings-breadcrumb-link:focus-visible {
+    color: var(--doorpi-shell-ink);
+    outline: 2px solid var(--doorpi-shell-focus);
+    outline-offset: -2px;
+}
+.settings-breadcrumb-sep { opacity: .42; }
+.settings-breadcrumb-current { color: var(--doorpi-shell-ink); font-weight: 560; }
+.personalization-heading h2 {
+    margin: 0;
+    font-size: clamp(1.55em, 2.5vw, 2.35em);
+    font-weight: 360;
+    line-height: 1.08;
+    letter-spacing: -.025em;
+}
+.personalization-heading p {
+    max-width: 760px;
+    margin: .36em 0 0;
+    color: var(--doorpi-shell-muted);
+    font-size: clamp(.82em, .9vw, 1em);
+    line-height: 1.45;
+}
+.personalization-layout {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr);
+    gap: clamp(16px, 2.6vw, 46px);
+}
+.personalization-nav {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--doorpi-shell-edge) transparent;
+    padding: 3px 12px clamp(24px, 3vh, 42px) 3px;
+    scroll-padding: 8px;
+}
+.personalization-group + .personalization-group { margin-top: clamp(14px, 1.9vh, 26px); }
+.personalization-group-title {
+    display: block;
+    margin: 0 0 clamp(5px, .7vh, 9px);
+    padding: 0 clamp(15px, 1.1vw, 22px);
+    color: var(--doorpi-shell-muted);
+    font-size: clamp(.65rem, .68vw, .8rem);
+    font-weight: 720;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+}
+.personalization-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.personalization-choice {
+    width: 100%;
+    min-height: clamp(54px, 6vh, 78px);
+    display: grid;
+    grid-template-columns: clamp(36px, 2.8vw, 49px) minmax(0, 1fr) 20px;
+    align-items: center;
+    gap: clamp(12px, 1.2vw, 19px);
+    padding: clamp(9px, 1.1vh, 15px) clamp(15px, 1.35vw, 23px);
+    box-sizing: border-box;
+    border: 1px solid transparent;
+    border-radius: clamp(7px, .6vw, 11px);
+    outline: 0;
+    background: transparent;
+    color: var(--doorpi-shell-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background .12s ease, border-color .12s ease;
+}
+.personalization-choice[aria-pressed="true"] { background: rgb(255 255 255 / .055); }
+.personalization-choice-icon {
+    width: clamp(34px, 2.75vw, 48px);
+    height: clamp(34px, 2.75vw, 48px);
+    display: grid;
+    place-items: center;
+    color: rgb(255 255 255 / .56);
+    transition: color .16s ease, transform .16s ease;
+}
+.personalization-choice-icon svg { width: 72%; height: 72%; display: block; }
+.personalization-choice-copy { min-width: 0; display: grid; gap: 3px; }
+.personalization-choice-copy strong {
+    overflow: hidden;
+    color: rgb(255 255 255 / .92);
+    font-size: clamp(.95rem, 1.05vw, 1.25rem);
+    font-weight: 540;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+}
+.personalization-choice-copy small {
+    overflow: hidden;
+    color: var(--doorpi-shell-muted);
+    font-size: clamp(.7rem, .76vw, .9rem);
+    line-height: 1.28;
+    overflow-wrap: anywhere;
+}
+.personalization-choice-tail {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .35em;
+    color: var(--doorpi-shell-muted);
+    font-size: 1.35rem;
+    font-weight: 300;
+    transition: color .16s ease, transform .16s ease;
+}
+.personalization-choice-expand {
+    width: .34em;
+    height: .34em;
+    flex: none;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+}
+.personalization-choice[aria-expanded="true"] .personalization-choice-expand { transform: rotate(225deg); }
+.personalization-choice.is-current .personalization-choice-icon { color: var(--doorpi-shell-ink); transform: scale(1.04); }
+.personalization-choice.is-current .personalization-choice-copy strong { color: var(--doorpi-shell-ink); }
+.personalization-choice.is-current .personalization-choice-tail { color: var(--doorpi-shell-ink); transform: translateX(1px); }
+.personalization-selected { color: var(--doorpi-shell-accent); flex: none; font-size: .9rem; }
+#navMenuOverlay .personalization-choice.nav-focused-el,
+.personalization-choice:focus-visible {
+    background: rgb(255 255 255 / .115) !important;
+    border-color: rgb(255 255 255 / .76) !important;
+    box-shadow: none !important;
+}
+.personalization-choice.nav-focused-el .personalization-choice-icon { color: #fff; transform: scale(1.04); }
+.personalization-choice.nav-focused-el .personalization-choice-copy strong { color: #fff; }
+.personalization-choice.nav-focused-el .personalization-choice-copy small { color: rgb(255 255 255 / .67); }
+.personalization-choice.nav-focused-el .personalization-choice-tail { color: #fff; transform: translateX(1px); }
+.personalization-preview {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    align-self: stretch;
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--doorpi-shell-edge);
+    border-radius: clamp(12px, 1vw, 18px);
+    background: linear-gradient(145deg, rgb(255 255 255 / .06), rgb(255 255 255 / .016) 74%);
+    box-shadow: 0 26px 72px rgb(0 0 0 / .2);
+}
+.personalization-pane {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--doorpi-shell-edge) transparent;
+}
+.personalization-stage {
+    position: relative;
+    flex: none;
+    min-height: clamp(150px, 23vh, 285px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(10px, 1.4vh, 20px);
+    overflow: hidden;
+    padding: clamp(18px, 2vw, 34px);
+    border-bottom: 1px solid var(--doorpi-shell-edge);
+    background:
+        radial-gradient(ellipse 48% 72% at 50% 44%, rgb(91 113 255 / .16), transparent 72%),
+        linear-gradient(155deg, rgb(255 255 255 / .045), rgb(255 255 255 / .008));
+}
+.personalization-stage::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, transparent 58%, rgb(0 0 0 / .16));
+}
+#personalizationStage {
+    width: min(100%, 100vh);
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+    align-self: center;
+    padding: 0;
+    container-type: inline-size;
+    isolation: isolate;
+    background: #020309;
+}
+#personalizationStage::after { content: none; }
+.personalization-preview-film {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    border: 0;
+    pointer-events: none;
+    background: #020309;
+    opacity: 0;
+}
+.personalization-preview-film.is-ready { opacity: 1; }
+.personalization-demo-picker {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 4.8cqw;
+    padding: 0 8cqw;
+    color: #f4f1fc;
+    background:
+        linear-gradient(115deg, transparent 52%, #b9b2ed12 52.1%, transparent 72%),
+        radial-gradient(ellipse at 85% 15%, #454569 0%, transparent 52%),
+        linear-gradient(115deg, #171b35, #0b1022);
+    opacity: 0;
+    pointer-events: none;
+}
+[data-scene="arrival"] .personalization-demo-picker { transition: opacity var(--personalization-arrival-time, 360ms) ease-out; }
+:is([data-scene="arrival"], [data-scene="profiles"]) .personalization-demo-picker { opacity: 1; }
+.personalization-demo-heading { display: grid; justify-items: center; gap: .7cqw; text-align: center; }
+.personalization-demo-heading strong {
+    max-width: 15ch;
+    font-size: 3.7cqw;
+    font-weight: 350;
+    line-height: 1.08;
+    letter-spacing: -.025em;
+}
+.personalization-demo-heading span { color: #cbc6dd; font-size: 1.8cqw; }
+.personalization-demo-profiles { display: flex; justify-content: center; gap: 3cqw; }
+.personalization-demo-profiles > span {
+    display: grid;
+    justify-items: center;
+    min-width: 11.5cqw;
+    gap: 1.35cqw;
+    font-size: 1.8cqw;
+}
+.personalization-demo-profiles i {
+    display: grid;
+    place-items: center;
+    width: 11.5cqw;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: linear-gradient(145deg, #627495, #304364);
+    outline: 1px solid #f4f1fc;
+    outline-offset: .35cqw;
+    font-style: normal;
+    font-size: 4.2cqw;
+}
+.personalization-demo-profiles > span + span i {
+    transform: scale(.74);
+    background: #222740;
+    outline-color: #555975;
+}
+.personalization-demo-caption {
+    position: absolute;
+    right: 3.2cqw;
+    bottom: 3.2cqw;
+    color: #cbc6dd;
+    font-size: max(10px, 1.4cqw);
+}
+.personalization-stage-message {
+    display: none;
+    padding-inline: 1.2em;
+    margin: 0;
+    text-align: center;
+    color: var(--doorpi-shell-muted);
+}
+[data-scene="no-video"] [data-for="no-video"],
+[data-scene="unavailable"] [data-for="unavailable"] { display: block; }
+@media (prefers-reduced-motion: reduce) {
+    .personalization-demo-picker { transition: none !important; }
+}
+.personalization-stage--sound > svg,
+.personalization-stage--themes > svg {
+    position: relative;
+    z-index: 1;
+    width: clamp(62px, 6.5vw, 112px);
+    height: clamp(62px, 6.5vw, 112px);
+    color: rgb(255 255 255 / .78);
+}
+.personalization-stage--sound { background: radial-gradient(ellipse 46% 72% at 50% 45%, rgb(87 144 224 / .18), transparent 70%), linear-gradient(155deg, rgb(255 255 255 / .045), rgb(255 255 255 / .008)); }
+.personalization-stage--themes { background: radial-gradient(ellipse 46% 72% at 50% 45%, rgb(147 112 222 / .18), transparent 70%), linear-gradient(155deg, rgb(255 255 255 / .045), rgb(255 255 255 / .008)); }
+.personalization-preview-body {
+    display: grid;
+    align-content: start;
+    gap: clamp(8px, 1.1vh, 14px);
+    padding: clamp(20px, 2.2vw, 38px);
+}
+.personalization-preview-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+.personalization-kicker {
+    color: var(--doorpi-shell-muted);
+    font-size: clamp(.67rem, .72vw, .83rem);
+    font-weight: 720;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+}
+.personalization-preview-state {
+    flex: none;
+    padding: .22em .7em;
+    border: 1px solid color-mix(in srgb, var(--doorpi-shell-accent) 48%, transparent);
+    border-radius: 999px;
+    color: var(--doorpi-shell-accent);
+    font-size: .72em;
+    font-weight: 650;
+    letter-spacing: .04em;
+}
+.personalization-preview-body h3 {
+    margin: 0;
+    color: var(--doorpi-shell-ink);
+    font-size: clamp(1.45rem, 2.2vw, 2.8rem);
+    font-weight: 340;
+    line-height: 1.06;
+    letter-spacing: -.025em;
+}
+.personalization-preview-body > p {
+    max-width: 760px;
+    margin: 0;
+    color: var(--doorpi-shell-muted);
+    font-size: clamp(.86rem, .95vw, 1.1rem);
+    line-height: 1.55;
+}
+.personalization-preview-body > .personalization-duration { font-size: .82em; }
+.personalization-inline-actions {
+    display: grid;
+    gap: 4px;
+    margin: 4px 3px 8px clamp(16px, 2vw, 38px);
+    padding-inline-start: clamp(8px, 1vw, 16px);
+    border-inline-start: 1px solid var(--doorpi-shell-edge);
+}
+.personalization-inline-actions .nav-back-btn {
+    display: block;
+    min-width: 0;
+    padding: .48em .9em;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#navMenuOverlay .personalization-inline-actions .nav-back-btn:is(:focus, .nav-focused-el) { transform: none; }
+.personalization-inline-actions small {
+    display: block;
+    margin-top: .12em;
+    color: var(--doorpi-shell-muted);
+    font-size: .82em;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.personalization-panel .nav-back-btn { min-height: 2.45em; font-size: .9em; }
+.personalization-panel button:disabled,
+.personalization-inline-actions button[aria-disabled="true"] { opacity: .5; }
+.personalization-panel button.nav-focused-el,
+.personalization-panel button:focus-visible {
+    color: var(--doorpi-shell-ink);
+    background: var(--doorpi-shell-focus-fill);
+    outline: 2px solid var(--doorpi-shell-focus);
+    outline-offset: -2px;
+}
+.personalization-themes-action {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75em;
+    margin-top: clamp(4px, .8vh, 12px);
+}
+.personalization-open-themes {
+    min-height: 2.7em;
+    padding: .55em 1em;
+    border: 1px solid rgb(255 255 255 / .25);
+    border-radius: 7px;
+    background: rgb(255 255 255 / .065);
+    color: var(--doorpi-shell-ink);
+    font: inherit;
+    font-size: .9em;
+    cursor: pointer;
+}
+.personalization-status,
+.personalization-hints { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; flex-shrink: 0; }
+.personalization-status p { font-size: .88em; color: var(--doorpi-shell-muted); margin: .2em 0; }
+.personalization-status p:empty { display: none; }
+.personalization-status .is-error { color: #f5c7a4; }
+.personalization-hints { justify-content: flex-end; color: var(--doorpi-shell-muted); font-size: .84em; }
+.personalization-hints .gp-hint-item { display: inline-flex; align-items: center; gap: .4em; }
+@media (max-width: 760px) {
+    .nav-content-body.personalization-active { overflow-y: auto; }
+    .personalization-panel { height: auto; min-height: 100%; }
+    .personalization-layout { grid-template-columns: minmax(0, 1fr); }
+    .personalization-preview { overflow: visible; }
+    .personalization-nav, .personalization-pane { overflow: visible; }
+    .personalization-nav { padding-bottom: 4px; }
+}
+@media (max-height: 700px) {
+    .personalization-panel { font-size: 15px; gap: 7px; }
+    .personalization-stage { min-height: 138px; }
+    .personalization-preview-body { padding: 18px; }
+    .personalization-hints { font-size: .78em; }
+}
 .theme-settings-actions { display:flex;gap:12px;flex-wrap:wrap;justify-content:flex-end; }
 .theme-settings-areas { display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;flex-shrink:0; }
 .theme-settings-modules { margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,.1); }
@@ -7827,8 +8232,558 @@ window.isNavMenuOpen = false;
 `;
             document.head.appendChild(style);
         }
+    }
+
+    let introSelection = null, introRequest = '', introError = '', introReturnId = '';
+    let introReading = false;
+    let personalizationSection = 'intro';
+    let personalizationPreviewChoice = 'assinatura';
+    let personalizationFromQuick = false;
+    let introPreviewLoadTimer;
+
+    function _startPersonalization(fromQuick) {
+        _settingsSubView = 'personalization';
+        _systemSubView = null;
+        _settingsReturnToRoot = false;
+        personalizationSection = 'intro';
+        personalizationPreviewChoice = introSelection?.id || 'assinatura';
+        personalizationFromQuick = fromQuick;
+    }
+
+    function requestIntroSettings(action, id) {
+        if (introRequest) return;
+        introRequest = String(performance.now());
+        introReading = action === 'requestIntroSettings';
+        introError = '';
+        introReturnId = introReading ? '' : document.activeElement?.id || '';
+        postToHost({ action, id, revision: introSelection?.revision, requestId: introRequest });
+        refreshIntroSettings();
+    }
+
+    function refreshIntroSettings() {
+        const panel = document.getElementById('personalizationPanel');
+        if (!panel) return;
+        const state = introSelection;
+        const busy = !!introRequest;
+        for (const button of panel.querySelectorAll('[data-intro-id]')) {
+            const id = button.dataset.introId;
+            const selected = id === state?.id;
+            button.setAttribute('aria-pressed', String(selected));
+            button.querySelector('.personalization-selected').hidden = !selected;
+        }
+        panel.querySelector('#introImportLabel').textContent = _t(state?.hasVideo ? 'personalizationReplaceVideo' : 'personalizationChooseVideo');
+        panel.querySelector('#introFileName').textContent = state?.name || _t('personalizationVideoFormats');
+        panel.querySelector('#introUseSavedVideo').hidden = !state?.hasVideo || state.id === 'custom';
+        if (personalizationSection === 'intro') _refreshIntroPreviewMedia(panel);
+        panel.querySelector('#achievementSoundName').textContent = state?.soundName || _t('personalizationSoundDefault');
+        panel.querySelector('#achievementSoundReset').hidden = !state?.soundName;
+        panel.querySelector('#introRetry').hidden = busy || !!state || !introError;
+        panel.querySelector('#introStatus').textContent = introError || (busy && !introReading ? _t('personalizationWorking') : '');
+        panel.querySelector('#introStatus').classList.toggle('is-error', !!introError);
+        for (const control of panel.querySelectorAll('[data-personalization-setting]')) {
+            control.setAttribute('aria-disabled', String(busy || !state));
+        }
+
+        const previewState = panel.querySelector('#personalizationPreviewState');
+        if (previewState) {
+            const inUse = personalizationSection === 'intro' && state?.id === personalizationPreviewChoice;
+            previewState.textContent = inUse ? _t('personalizationInUse') : '';
+            previewState.hidden = !inUse;
+        }
+
+        const focused = document.activeElement;
+        const previous = _contentItems[_contentIdx];
+        _contentItems = [...panel.querySelectorAll('button:not(:disabled)')].filter(button => !button.closest('[hidden]'));
+        const returnTarget = !busy && introReturnId ? document.getElementById(introReturnId) : null;
+        const fallbackAction = introReturnId === 'achievementSoundReset' ? panel.querySelector('#achievementSoundImport')
+            : introReturnId === 'introUseSavedVideo' ? panel.querySelector('#introImport') : null;
+        const current = [previous, focused, returnTarget, fallbackAction, panel.querySelector('[data-personalization-nav].is-current')]
+            .find(item => _contentItems.includes(item));
+        _contentIdx = Math.max(0, _contentItems.indexOf(current));
+        if (!busy) introReturnId = '';
+        if (current !== previous && !_topbarFocus && !window.isDoorpiFileBrowserOpen?.()) _updateContentFocus();
+    }
+
+    function _syncPersonalizationItems(panel) {
+        const focused = document.activeElement;
+        _contentItems = [...panel.querySelectorAll('button:not(:disabled)')].filter(button => !button.closest('[hidden]'));
+        const index = _contentItems.indexOf(focused);
+        if (index >= 0) _contentIdx = index;
+        else _contentIdx = Math.max(0, Math.min(_contentIdx, _contentItems.length - 1));
+    }
+
+    function _personalizationPreviewTarget(item) {
+        return item.dataset.personalizationAction || item.dataset.introId || item.dataset.personalizationPane;
+    }
+
+    function _togglePersonalizationActions(panel, button) {
+        const options = panel.querySelectorAll('.personalization-choice[aria-controls]');
+        const expand = button.getAttribute('aria-expanded') !== 'true';
+        for (const option of options) {
+            const expanded = option === button && expand;
+            option.setAttribute('aria-expanded', String(expanded));
+            panel.querySelector('#' + option.getAttribute('aria-controls')).hidden = !expanded;
+        }
+        _setPersonalizationPreview(_personalizationPreviewTarget(button));
+        _syncPersonalizationItems(panel);
+        _contentIdx = _contentItems.indexOf(button);
+        _updateContentFocus();
+    }
+
+    function _navigatePersonalization(key) {
+        const from = _contentItems[_contentIdx];
+        if (!from) return true;
+        const panel = document.getElementById('personalizationPanel');
+        const preview = panel?.querySelector('#personalizationPreview');
+        const navItems = _contentItems.filter(item => item.hasAttribute('data-personalization-nav'));
+        const previewItems = _contentItems.filter(item => preview?.contains(item));
+        const navForSection = () => navItems.find(item =>
+            personalizationSection === 'intro'
+                ? item.dataset.personalizationPane === 'intro' && item.dataset.introId === personalizationPreviewChoice
+                : item.dataset.personalizationPane === personalizationSection) || navItems[0];
+        const focusItem = item => {
+            if (!_contentItems.includes(item)) return false;
+            if (navItems.includes(item)) _setPersonalizationPreview(_personalizationPreviewTarget(item));
+            _contentIdx = _contentItems.indexOf(item);
+            _updateContentFocus();
+            return true;
+        };
+
+        if (navItems.includes(from)) {
+            if (key === 'ArrowUp' || key === 'ArrowDown') {
+                const index = navItems.indexOf(from);
+                const next = navItems[index + (key === 'ArrowDown' ? 1 : -1)];
+                if (next) return focusItem(next);
+                if (key === 'ArrowDown' && previewItems[0]) return focusItem(previewItems[0]);
+                if (key === 'ArrowUp') return focusItem(panel.querySelector('#personalizationBack'));
+                return true;
+            }
+            if (from.dataset.personalizationAction && key === 'ArrowLeft') return focusItem(navForSection());
+            if (!from.dataset.personalizationAction && key === 'ArrowRight') {
+                const target = navItems.find(item => item.dataset.personalizationAction === _personalizationPreviewTarget(from)) || previewItems[0];
+                if (target) return focusItem(target);
+                return true;
+            }
+            return true;
+        }
+
+        if (previewItems.includes(from)) {
+            if (key === 'ArrowUp' || key === 'ArrowDown') {
+                const index = previewItems.indexOf(from);
+                const next = previewItems[index + (key === 'ArrowDown' ? 1 : -1)];
+                if (next) return focusItem(next);
+                if (key === 'ArrowUp') return focusItem(navForSection());
+                return true;
+            }
+            if (key === 'ArrowLeft') return focusItem(navForSection());
+            return true;
+        }
+
+        if (key === 'ArrowUp' && from.id === 'personalizationBack') {
+            _setTopbarFocus(true);
+            return true;
+        }
+        if (key === 'ArrowDown' || key === 'ArrowRight' || key === 'ArrowUp') return focusItem(navForSection());
+        return true;
+    }
+
+    window.chrome?.webview?.addEventListener('message', event => {
+        let data = event.data;
+        try { if (typeof data === 'string') data = JSON.parse(data); } catch { return; }
+        if (data?.type === 'probeIntroVideo') {
+            const video = document.createElement('video');
+            video.muted = true;
+            video.preload = 'auto';
+            const done = ok => {
+                video.onloadeddata = video.onerror = null;
+                clearTimeout(timer);
+                video.removeAttribute('src'); video.load();
+                postToHost({ action: 'introVideoProbeResult', file: data.file, ok });
+            };
+            const timer = setTimeout(() => done(false), 15000);
+            video.onloadeddata = () => done(video.videoWidth > 0 && video.videoHeight > 0);
+            video.onerror = () => done(false);
+            video.src = 'https://data.local/intros/videos/' + encodeURIComponent(data.file);
+        } else if (data?.type === 'introSettingsState' && data.requestId === introRequest) {
+            introRequest = '';
+            introReading = false;
+            introSelection = data.selection;
+            introError = data.error || '';
+            refreshIntroSettings();
+        }
+    });
+    window.addEventListener('message', event => {
+        if (event.origin !== location.origin) return;
+        const stage = document.getElementById('personalizationStage');
+        if (!stage) return;
+        const frame = [...stage.querySelectorAll('.personalization-preview-film')].find(item =>
+            event.source === item.contentWindow);
+        if (!frame) return;
+        const selected = frame.dataset.preview === stage.dataset.preview;
+        const type = event.data?.type;
+        if (type === 'doorpi:intro-preview:prepared') {
+            frame.dataset.prepared = 'true';
+            if (selected) _playIntroPreview(stage, frame);
+        } else if (type === 'doorpi:intro-preview:error') {
+            frame.remove();
+            if (selected) _showIntroPreviewScene(stage, 'unavailable');
+        } else if (selected && stage.dataset.scene === 'film' && frame.classList.contains('is-ready') &&
+            (type === 'doorpi:intro-preview:handoff' || type === 'doorpi:intro-preview:complete')) {
+            stage.style.setProperty('--personalization-arrival-time', `${frame.dataset.arrivalMs}ms`);
+            stage.dataset.scene = 'arrival';
+        }
+    });
+
+    const _INTRO_CHOICES = [
+        { id: 'assinatura', title: 'personalizationSignature', note: 'personalizationSignatureNote', detail: 'personalizationSignatureDetail',
+          duration: 'personalizationDurationShort', kind: 'signature', preview: 'intros/assinatura/index.html?preview=1', arrivalMs: 320 },
+        { id: 'doorpi-neon', title: 'personalizationSignatureFull', note: 'personalizationSignatureFullNote', detail: 'personalizationSignatureFullDetail',
+          duration: 'personalizationDurationLong', kind: 'neon', preview: 'intros/doorpi-neon/index.html?preview=1', arrivalMs: 520 },
+        { id: 'none', title: 'personalizationNoIntro', note: 'personalizationNoIntroNote', detail: 'personalizationNoIntroDetail',
+          duration: 'personalizationDurationNone', kind: 'none' },
+        { id: 'custom', title: 'personalizationCustomVideo', note: 'personalizationCustomVideoNote', detail: 'personalizationCustomVideoDetail',
+          duration: 'personalizationDurationCustom', kind: 'custom', arrivalMs: 360 }
+    ];
+
+    function _personalizationIcon(kind) {
+        const icons = {
+            signature: '<path d="M5 20V6.5L12 3l7 3.5V20"/><path d="M9.5 20v-6h5v6"/>',
+            neon: '<path d="m12 3 1.7 4.5L18 9.2l-4.3 1.7L12 15.4l-1.7-4.5L6 9.2l4.3-1.7L12 3Z"/><path d="M18.4 15.2l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8.8-2.1Z"/>',
+            none: '<circle cx="12" cy="12" r="8"/><path d="m6 18 12-12"/>',
+            custom: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m10 9 5 3-5 3V9Z"/>',
+            sound: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a9 9 0 0 1 0 12"/>',
+            themes: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>'
+        };
+        return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[kind] || icons.signature}</svg>`;
+    }
+
+    function _setPersonalizationPreview(target) {
+        const panel = document.getElementById('personalizationPanel');
+        if (!panel || panel.dataset.previewTarget === target) return;
+        panel.dataset.previewTarget = target;
+        const mode = target === 'sound' || target === 'themes' ? target : 'intro';
+        personalizationSection = mode;
+        if (mode === 'intro') {
+            const choice = _INTRO_CHOICES.find(item => item.id === target) || _INTRO_CHOICES[0];
+            personalizationPreviewChoice = choice.id;
+            panel.querySelector('#personalizationPreviewTitle').textContent = _t(choice.title);
+            panel.querySelector('#personalizationPreviewNote').textContent = _t(choice.detail);
+            panel.querySelector('#personalizationPreviewDuration').textContent = _t(choice.duration);
+        } else {
+            _stopPersonalizationPreview({ keepPrepared: true });
+        }
+        panel.querySelector('#personalizationIntroPane').hidden = mode !== 'intro';
+        panel.querySelector('#personalizationSoundPane').hidden = mode !== 'sound';
+        panel.querySelector('#personalizationThemesPane').hidden = mode !== 'themes';
+        if (mode === 'intro') _refreshIntroPreviewMedia(panel);
+        panel.querySelectorAll('[data-personalization-nav]').forEach(item => {
+            const active = !item.dataset.personalizationAction && _personalizationPreviewTarget(item) === target;
+            item.classList.toggle('is-current', active);
+            if (active) item.setAttribute('aria-current', 'true');
+            else item.removeAttribute('aria-current');
+        });
+        const state = panel.querySelector('#personalizationPreviewState');
+        if (state) {
+            const inUse = mode === 'intro' && introSelection?.id === personalizationPreviewChoice;
+            state.textContent = inUse ? _t('personalizationInUse') : '';
+            state.hidden = !inUse;
+        }
+        _syncPersonalizationItems(panel);
+    }
+
+    function _showIntroPreviewScene(stage, scene) {
+        clearTimeout(introPreviewLoadTimer);
+        _hideIntroPreviewFilm(stage.querySelector('.personalization-preview-film.is-ready'));
+        stage.dataset.scene = scene;
+    }
+
+    function _hideIntroPreviewFilm(frame) {
+        if (!frame) return;
+        frame.classList.remove('is-ready');
+        frame.contentWindow.postMessage({ type: 'doorpi:intro-preview:stop' }, location.origin);
+    }
+
+    function _playIntroPreview(stage, frame) {
+        if (frame.classList.contains('is-ready') && stage.dataset.scene === 'film') return;
+        clearTimeout(introPreviewLoadTimer);
+        _hideIntroPreviewFilm(stage.querySelector('.personalization-preview-film.is-ready'));
+        frame.classList.add('is-ready');
+        stage.dataset.scene = 'film';
+        frame.contentWindow.postMessage({ type: 'doorpi:intro:start', volume: 0 }, location.origin);
+    }
+
+    function _stopPersonalizationPreview({ keepPrepared = false } = {}) {
+        const stage = document.getElementById('personalizationStage');
+        if (!stage) return;
+        _showIntroPreviewScene(stage, 'idle');
+        if (!keepPrepared) stage.querySelectorAll('.personalization-preview-film').forEach(frame => frame.remove());
+        delete stage.dataset.preview;
+    }
+
+    function _introPreviewSource(choice) {
+        const file = introSelection?.file || '';
+        return choice.preview || (choice.id === 'custom' && /^[a-f0-9]{32}\.(mp4|webm)$/.test(file)
+            ? 'intros/custom-video.html?preview=1&video=' + encodeURIComponent(file) : '');
+    }
+
+    function _warmIntroPreviewFilm(stage, choice, src) {
+        const existing = [...stage.querySelectorAll('.personalization-preview-film')].find(frame => frame.dataset.preview === src);
+        if (existing) return existing;
+        const frame = document.createElement('iframe');
+        frame.className = 'personalization-preview-film';
+        frame.dataset.preview = src;
+        frame.dataset.choice = choice.id;
+        frame.dataset.arrivalMs = choice.arrivalMs;
+        frame.title = _t(choice.title);
+        frame.tabIndex = -1;
+        frame.inert = true;
+        frame.setAttribute('aria-hidden', 'true');
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        frame.setAttribute('allow', 'autoplay');
+        frame.src = src;
+        stage.append(frame);
+        return frame;
+    }
+
+    function _refreshIntroPreviewMedia(panel) {
+        const stage = panel.querySelector('#personalizationStage');
+        const choice = _INTRO_CHOICES.find(item => item.id === personalizationPreviewChoice) || _INTRO_CHOICES[0];
+        const src = _introPreviewSource(choice);
+        const key = src || choice.id;
+        const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const changed = stage.dataset.preview !== key;
+        stage.dataset.preview = key;
+        if (changed) clearTimeout(introPreviewLoadTimer);
+
+        if (!reducedMotion) {
+            for (const candidate of _INTRO_CHOICES) {
+                const url = _introPreviewSource(candidate);
+                if (candidate.id === 'custom') {
+                    const old = stage.querySelector('[data-choice="custom"]');
+                    if (old && old.dataset.preview !== url) old.remove();
+                }
+                if (url) _warmIntroPreviewFilm(stage, candidate, url);
+            }
+        }
+        if (!changed) return;
+        if (!src || reducedMotion) {
+            _showIntroPreviewScene(stage, choice.id === 'custom' && !src ? 'no-video' : 'profiles');
+            return;
+        }
+        const frame = _warmIntroPreviewFilm(stage, choice, src);
+        if (frame.dataset.prepared === 'true') {
+            _playIntroPreview(stage, frame);
+            return;
+        }
+        introPreviewLoadTimer = setTimeout(() => {
+            if (frame.isConnected && !frame.classList.contains('is-ready') && stage.dataset.preview === key) {
+                frame.remove();
+                _showIntroPreviewScene(stage, 'unavailable');
+            }
+        }, 8000);
+    }
+
+    function _renderPersonalization(body) {
+        _ensureThemeSettingsStyles();
+        const label = key => _esc(_t(key));
+        body.innerHTML = `<section id="personalizationPanel" class="personalization-panel" aria-labelledby="personalizationTitle">
+            <header class="personalization-header">
+                <nav class="settings-breadcrumb" aria-label="${label('personalizationTitle')}">
+                    <button id="personalizationBack" class="settings-breadcrumb-link" tabindex="-1">‹ ${label(personalizationFromQuick ? 'quickPanel' : 'navSettings')}</button>
+                    <span class="settings-breadcrumb-sep" aria-hidden="true">›</span>
+                    <span class="settings-breadcrumb-current" aria-current="page">${label('personalizationTitle')}</span>
+                </nav>
+                <div class="personalization-heading">
+                    <h2 id="personalizationTitle">${label('personalizationTitle')}</h2>
+                    <p>${label('personalizationBrowseHelp')}</p>
+                </div>
+            </header>
+            <div class="personalization-layout">
+                <nav class="personalization-nav" aria-label="${label('personalizationTitle')}">
+                    <section class="personalization-group">
+                        <span class="personalization-group-title">${label('personalizationSectionIntro')}</span>
+                        <div class="personalization-list">
+                            ${_INTRO_CHOICES.map(choice => `<button id="intro-choice-${choice.id}" class="personalization-choice" data-personalization-nav data-personalization-pane="intro" data-intro-id="${choice.id}" ${choice.id === 'custom' ? 'aria-controls="personalizationVideoActions" aria-expanded="false"' : 'data-personalization-setting'} tabindex="-1">
+                                <span class="personalization-choice-icon">${_personalizationIcon(choice.kind)}</span>
+                                <span class="personalization-choice-copy"><strong>${label(choice.title)}</strong><small>${label(choice.note)}</small></span>
+                                <span class="personalization-choice-tail"><span class="personalization-selected" aria-hidden="true" hidden>✓</span>${choice.id === 'custom' ? '<span class="personalization-choice-expand" aria-hidden="true"></span>' : ''}</span>
+                            </button>`).join('')}
+                            <div class="personalization-inline-actions" id="personalizationVideoActions" hidden>
+                                <button class="nav-back-btn" id="introImport" data-personalization-nav data-personalization-action="custom" data-personalization-setting tabindex="-1">
+                                    <span id="introImportLabel">${label('personalizationChooseVideo')}</span>
+                                    <small id="introFileName"></small>
+                                </button>
+                                <button class="nav-back-btn" id="introUseSavedVideo" data-personalization-nav data-personalization-action="custom" data-personalization-setting tabindex="-1" hidden>${label('personalizationUseSavedVideo')}</button>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="personalization-group">
+                        <span class="personalization-group-title">${label('personalizationSectionExperience')}</span>
+                        <div class="personalization-list">
+                            <button id="personalizationSound" class="personalization-choice personalization-section-entry" data-personalization-nav data-personalization-pane="sound" aria-controls="personalizationSoundActions" aria-expanded="false" tabindex="-1">
+                                <span class="personalization-choice-icon">${_personalizationIcon('sound')}</span>
+                                <span class="personalization-choice-copy"><strong>${label('personalizationSound')}</strong><small>${label('personalizationSoundShort')}</small></span>
+                                <span class="personalization-choice-tail" aria-hidden="true"><span class="personalization-choice-expand"></span></span>
+                            </button>
+                            <div class="personalization-inline-actions" id="personalizationSoundActions" hidden>
+                                <button class="nav-back-btn" id="achievementSoundImport" data-personalization-nav data-personalization-action="sound" data-personalization-setting tabindex="-1">
+                                    <span>${label('personalizationChooseAudio')}</span>
+                                    <small id="achievementSoundName"></small>
+                                </button>
+                                <button class="nav-back-btn" id="achievementSoundPreview" data-personalization-nav data-personalization-action="sound" data-personalization-setting tabindex="-1">${label('personalizationListen')}</button>
+                                <button class="nav-back-btn" id="achievementSoundReset" data-personalization-nav data-personalization-action="sound" data-personalization-setting tabindex="-1">${label('personalizationResetSound')}</button>
+                            </div>
+                            <button id="personalizationThemes" class="personalization-choice personalization-section-entry" data-personalization-nav data-personalization-pane="themes" tabindex="-1">
+                                <span class="personalization-choice-icon">${_personalizationIcon('themes')}</span>
+                                <span class="personalization-choice-copy"><strong>${label('personalizationThemes')}</strong><small>${label('personalizationThemesNote')}</small></span>
+                                <span class="personalization-choice-tail" aria-hidden="true">›</span>
+                            </button>
+                        </div>
+                    </section>
+                </nav>
+                <aside class="personalization-preview" id="personalizationPreview">
+                    <div class="personalization-pane" id="personalizationIntroPane">
+                        <div class="personalization-stage" id="personalizationStage">
+                            <div class="personalization-demo-picker" aria-hidden="true">
+                                <div class="personalization-demo-heading">
+                                    <strong>${label('whoIsPlaying')}</strong>
+                                    <span>${label('welcomeBack')}</span>
+                                </div>
+                                <div class="personalization-demo-profiles">
+                                    <span><i>A</i>Alex</span>
+                                    <span><i>+</i>${label('newUser')}</span>
+                                </div>
+                                <span class="personalization-demo-caption">${label('personalizationDemoProfiles')}</span>
+                            </div>
+                            <p class="personalization-stage-message" data-for="no-video">${label('personalizationPreviewNoVideo')}</p>
+                            <p class="personalization-stage-message" data-for="unavailable">${label('personalizationPreviewUnavailable')}</p>
+                        </div>
+                        <div class="personalization-preview-body">
+                            <div class="personalization-preview-heading">
+                                <span class="personalization-kicker">${label('personalizationPreviewLabel')}</span>
+                                <span class="personalization-preview-state" id="personalizationPreviewState" hidden></span>
+                            </div>
+                            <h3 id="personalizationPreviewTitle"></h3>
+                            <p id="personalizationPreviewNote"></p>
+                            <p class="personalization-duration" id="personalizationPreviewDuration"></p>
+                        </div>
+                    </div>
+                    <div class="personalization-pane" id="personalizationSoundPane" hidden>
+                        <div class="personalization-stage personalization-stage--sound" aria-hidden="true">${_personalizationIcon('sound')}</div>
+                        <div class="personalization-preview-body">
+                            <span class="personalization-kicker">${label('personalizationSound')}</span>
+                            <h3>${label('personalizationSound')}</h3>
+                            <p>${label('personalizationSoundNote')}</p>
+                        </div>
+                    </div>
+                    <div class="personalization-pane" id="personalizationThemesPane" hidden>
+                        <div class="personalization-stage personalization-stage--themes" aria-hidden="true">${_personalizationIcon('themes')}</div>
+                        <div class="personalization-preview-body">
+                            <span class="personalization-kicker">${label('personalizationThemes')}</span>
+                            <h3>${label('personalizationThemes')}</h3>
+                            <p>${label('personalizationThemesDetail')}</p>
+                            <div class="personalization-themes-action">
+                                <button id="personalizationOpenThemes" class="personalization-open-themes" tabindex="-1">${label('personalizationOpenThemes')} <span aria-hidden="true">›</span></button>
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+            <div class="personalization-status">
+                <p id="introStatus" role="status" aria-live="polite"></p>
+                <button class="nav-back-btn" id="introRetry" tabindex="-1" hidden>${label('personalizationRetry')}</button>
+            </div>
+            <footer class="personalization-hints" aria-hidden="true">
+                <span class="gp-hint-item"><span class="gp-face-btn gp-a">A</span>${label('hintConfirm')}</span>
+                <span class="gp-hint-item"><span class="gp-face-btn gp-b">B</span>${label('hintBack')}</span>
+            </footer>
+        </section>`;
+        const panel = body.querySelector('#personalizationPanel');
+        const openThemes = () => {
+            _stopPersonalizationPreview();
+            _settingsSubView = 'themes'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+        };
+        panel.querySelector('#personalizationBack').onclick = () => {
+            if (personalizationFromQuick) {
+                personalizationFromQuick = false;
+                close(() => window.DoorpiQuickPanel?.openMenu?.('personalization'));
+                return;
+            }
+            _stopPersonalizationPreview();
+            _settingsSubView = null;
+            _renderContent('settings');
+            _contentIdx = Math.max(0, _contentItems.findIndex(item => item.id === 'setThemes'));
+            _updateContentFocus();
+        };
+        panel.querySelector('#personalizationThemes').onclick = openThemes;
+        panel.querySelector('#personalizationOpenThemes').onclick = openThemes;
+        panel.querySelectorAll('button').forEach(button => {
+            button.addEventListener('focus', () => {
+                const index = _contentItems.indexOf(button);
+                if (index < 0) return;
+                _contentIdx = index;
+                if (_topbarFocus) {
+                    _topbarFocus = false;
+                    _updateTopbarFocusVisual();
+                }
+                _updateContentFocus();
+            });
+        });
+        panel.querySelectorAll('[data-personalization-nav]').forEach(button => {
+            const previewTarget = _personalizationPreviewTarget(button);
+            button.addEventListener('focus', () => _setPersonalizationPreview(previewTarget));
+            button.addEventListener('mouseenter', () => {
+                _topbarFocus = false;
+                _contentIdx = Math.max(0, _contentItems.indexOf(button));
+                _setPersonalizationPreview(previewTarget);
+                _updateContentFocus();
+            });
+            if (button.hasAttribute('aria-controls')) {
+                button.addEventListener('click', () => _togglePersonalizationActions(panel, button));
+            } else if (button.dataset.personalizationPane === 'intro') {
+                button.addEventListener('click', () => {
+                    if (!introSelection || introRequest) return;
+                    const id = button.dataset.introId;
+                    if (id !== introSelection.id) requestIntroSettings('saveIntroSettings', id);
+                });
+            }
+        });
+        const bind = (selector, action) => {
+            panel.querySelector(selector).onclick = () => {
+                if (introSelection && !introRequest) requestIntroSettings(action);
+            };
+        };
+        bind('#introImport', 'importIntroVideo');
+        panel.querySelector('#introUseSavedVideo').onclick = () => {
+            if (introSelection?.hasVideo && !introRequest) requestIntroSettings('saveIntroSettings', 'custom');
+        };
+        bind('#achievementSoundImport', 'importAchievementSound');
+        bind('#achievementSoundReset', 'resetAchievementSound');
+        panel.querySelector('#achievementSoundPreview').onclick = () => {
+            if (introSelection && !introRequest) postToHost({ action: 'previewAchievementSound' });
+        };
+        panel.querySelector('#introRetry').onclick = () => requestIntroSettings('requestIntroSettings');
+        _contentItems = [];
+        _setPersonalizationPreview(personalizationSection === 'intro' ? personalizationPreviewChoice : personalizationSection);
+        _contentIdx = Math.max(0, _contentItems.indexOf(panel.querySelector('[data-personalization-nav].is-current')));
+        refreshIntroSettings();
+        if (!introRequest) requestIntroSettings('requestIntroSettings');
+    }
+
+    function _renderThemes(body) {
+        _ensureThemeSettingsStyles();
         body.innerHTML = `<section id="themeSettingsRoot" class="theme-settings">
-            <header class="theme-settings-header"><div class="nav-settings-subheader"><button class="nav-back-btn" id="themeSettingsBack" tabindex="-1">‹ ${_esc(_t('navBack', 'Voltar'))}</button><h2>Temas</h2></div><div class="theme-settings-actions"><button id="themeImportPackage" class="nav-back-btn" tabindex="-1">Adicionar pacote</button><button id="themeRestoreDefault" class="nav-back-btn theme-restore" tabindex="-1">Restaurar padrão</button></div></header>
+            <header class="theme-settings-header">
+                <div class="theme-settings-heading">
+                    <nav class="settings-breadcrumb" aria-label="${_esc(_t('personalizationTitle'))}">
+                        <button class="settings-breadcrumb-link" id="themeSettingsBack" tabindex="-1">‹ ${_esc(_t('personalizationTitle'))}</button>
+                        <span class="settings-breadcrumb-sep" aria-hidden="true">›</span>
+                        <span class="settings-breadcrumb-current" aria-current="page">${_esc(_t('personalizationThemes'))}</span>
+                    </nav>
+                    <div class="nav-settings-subheader"><h2>${_esc(_t('personalizationThemes'))}</h2></div>
+                </div>
+                <div class="theme-settings-actions"><button id="themeImportPackage" class="nav-back-btn" tabindex="-1">${_esc(_t('personalizationImportTheme'))}</button><button id="themeRestoreDefault" class="nav-back-btn theme-restore" tabindex="-1">${_esc(_t('personalizationResetTheme'))}</button></div>
+            </header>
             <div class="theme-settings-areas theme-settings-groups" role="group" aria-label="Escopo do tema">
                 <button id="theme-group-system" data-theme-group="system" class="theme-area" tabindex="-1">Temas do sistema</button>
                 <button id="theme-area-login" data-theme-area="login" class="theme-area" tabindex="-1">Tela de Perfis</button>
@@ -7855,8 +8810,9 @@ window.isNavMenuOpen = false;
     }
 
     function _leaveThemeSettings() {
-        _settingsSubView = null; _contentIdx = 0; _renderContent('settings');
-        const index = _contentItems.findIndex(button => button.id === 'setThemes');
+        personalizationSection = 'themes';
+        _settingsSubView = 'personalization'; _contentIdx = 0; _renderContent('settings');
+        const index = _contentItems.findIndex(button => button.id === 'personalizationThemes');
         if (index >= 0) _contentIdx = index;
         _setTopbarFocus(false); _updateContentFocus();
     }
@@ -10658,6 +11614,10 @@ window.isNavMenuOpen = false;
                     _revealInsideScrollContainer(focused, focused.closest?.('.nav-settings-home-nav'));
                 } else if (isThemeSettings) {
                     _revealInsideScrollContainer(focused, focused.closest?.('.theme-settings-list'));
+                } else if (_settingsSubView === 'personalization') {
+                    const scroll = focused.closest?.('.personalization-nav, .personalization-pane');
+                    _revealInsideScrollContainer(focused, scroll, 8, true);
+                    _revealInsideScrollContainer(focused, document.getElementById('navContentBody'), 8, true);
                 } else if (isScreenshotGallery) {
                     window.DoorpiScreenshotGallery?.revealFocus?.(focused);
                 } else if (isExtensionsView) {
@@ -10755,45 +11715,6 @@ window.isNavMenuOpen = false;
         window.updateNavHint?.();
     }
 
-    // Prepare only the initial games viewport, behind Entrando. No focus,
-    // history/settings reads, inactive app grid or remaining card batches.
-    window.prepareDoorpiNavMenuEntry = async function (sessionValid = () => true) {
-        if (!window._userSwitching || _navMenuPhase !== 'closed') return;
-        const profile = String(window._doorpiCurrentUserId || '');
-        const revision = _menuReloadToken;
-        const valid = () => sessionValid() && window._userSwitching &&
-            profile === String(window._doorpiCurrentUserId || '') && revision === _menuReloadToken &&
-            _navMenuPhase === 'closed';
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 900);
-        try {
-            const response = await fetch(`https://data.local/games.json?t=${Date.now()}`, { signal: controller.signal });
-            if (!response.ok || !valid()) return;
-            const games = await response.json();
-            if (!valid() || !Array.isArray(games)) return;
-            _menuData.gamesTotal = games.length;
-            _menuData.games = games.filter(g => !(g.IsPendingArtwork || g.isPendingArtwork) && !_isArtworkPending(g, 'games'));
-            _buildOverlay();
-            _overlay.inert = true;
-            _overlay.style.display = 'flex';
-            _attachDualPane(document.getElementById('navContentBody'));
-            _applyPaneVisibility('games');
-            await Promise.race([
-                _lazyGrid?.warmInitialPage?.() || Promise.resolve(),
-                new Promise(resolve => setTimeout(resolve, 400))
-            ]);
-        } catch (error) {
-            // Optional preparation: normal opening retains its loading fallback.
-            if (error.name !== 'AbortError') console.warn('Nav-menu preparation deferred', error);
-        } finally {
-            clearTimeout(timeout);
-            if (_navMenuPhase === 'closed' && _overlay) {
-                _overlay.style.display = 'none';
-                _overlay.inert = false;
-            }
-        }
-    };
-
     // ── Abrir / Fechar ────────────────────────────────────────────────────────
     async function open(startIdx = 0) {
         if (window.isDoorpiUpdatePromptOpen?.() || document.querySelector('.doorpi-update-prompt.is-visible')) return;
@@ -10820,12 +11741,12 @@ window.isNavMenuOpen = false;
         _overlay.style.display = 'flex';
         window.updateNavHint?.();
         const loading = _loadJSONs();
-        if (!_dualPaneContainer) await loading;
+        if (!_dualPaneContainer || _dirtyLibraryPanes.size) await loading;
         if (lifecycleToken !== _navMenuLifecycleToken || !window.isNavMenuOpen || _navMenuPhase !== 'opening') return;
 
         const body = document.getElementById('navContentBody');
-        if (body) {
-            const initialPane = CATS[_catIdx]?.id === 'media' ? 'media' : 'games';
+        const initialPane = CATS[_catIdx]?.id;
+        if (body && (initialPane === 'games' || initialPane === 'media')) {
             _attachDualPane(body);
             _applyPaneVisibility(initialPane);
             const initialGrid = initialPane === 'media' ? _lazyGridMedia : _lazyGrid;
@@ -10856,9 +11777,10 @@ window.isNavMenuOpen = false;
         }));
     }
 
-    function close() {
+    function close(afterClose) {
         if (!window.isNavMenuOpen || _navMenuPhase === 'closing') return;
         _clearProfileOverviewCarousel();
+        _stopPersonalizationPreview();
         _stopLibraryDirectionHold({ settle: false });
         if (_settingsSubView === 'bluetooth' && _bluetoothUpdateStatus?.discovering)
             postToHost?.({ action: 'stopBluetoothDiscovery' });
@@ -10885,6 +11807,7 @@ window.isNavMenuOpen = false;
             _navMenuPhase = 'closed';
             window._navMenuPhase = _navMenuPhase;
             window.resumeDoorpiArtworkAfterTransition?.(_lastFocus);
+            if (typeof afterClose === 'function') afterClose();
         });
         _overlay?.classList.remove('visible');
     }
@@ -10971,6 +11894,9 @@ window.isNavMenuOpen = false;
         if ((key === 'Escape' || key === 'Backspace') && _libraryInteractionMode === 'filters' &&
             _closeLibraryFilters()) return true;
         if ((key === 'Escape' || key === 'Backspace') && window._navMenuExitReleaseNotesScroll?.()) return true;
+        if ((key === 'Escape' || key === 'Backspace') && CATS[_catIdx]?.id === 'settings' &&
+            (_settingsSubView === 'themes' || _settingsSubView === 'personalization'))
+            return _navContent(key, repeat) === true;
         if ((key === 'L1' || key === 'R1') && window._navMenuCycleSharingSubtab?.(key === 'R1' ? 1 : -1)) return true;
         if (key === 'L1') { window._navMenuCycleTab(-1); return true; }
         if (key === 'R1') { window._navMenuCycleTab(1); return true; }
@@ -11252,6 +12178,11 @@ window.isNavMenuOpen = false;
     function _navContent(key,repeat = false) {
         const cols = _gridCols();
         const total = _contentItems.length;
+        if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'personalization') {
+            if (key === 'Escape' || key === 'Backspace') { document.getElementById('personalizationBack')?.click(); return true; }
+            if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key))
+                return _navigatePersonalization(key);
+        }
 
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'themes' &&
             ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Backspace'].includes(key)) {
@@ -11971,15 +12902,17 @@ window.isNavMenuOpen = false;
 
     window.addEventListener('doorpi:profile-sync-message', event => {
         const data = event.detail || {};
-        if (data.setup) return;
+        if (data.setup || (data.profileId && !_sameId(data.profileId, window._doorpiCurrentUserId))) return;
         if (data.type === 'profileSyncDataApplied') {
-            const profileId = data.profileId || window._doorpiCurrentUserId || '';
+            const profileId = data.profileId;
             if (_sameId(profileId, window._doorpiCurrentUserId || _menuDataUserId)) {
-                _setMenuUserContext(window._doorpiProfile || _menuData.user, profileId, true);
+                // Retain the current subview, search, scroll and controller selection.
+                if (window.isNavMenuOpen) _reloadSyncedHistory(profileId);
             }
             return;
         }
         if (data.type === 'profileSyncArtworkUpdated') {
+            if (!data.profileId || !_sameId(data.profileId, window._doorpiCurrentUserId)) return;
             const item = (_menuData.history || []).find(entry =>
                 String(entry?.Name || '').localeCompare(String(data.gameName || ''), undefined, { sensitivity: 'base' }) === 0);
             if (!item) return;
@@ -12029,7 +12962,6 @@ window.isNavMenuOpen = false;
                         : (_profileSyncUi.connected ? _t('profileSyncConnected', 'Sincronizado') : _t('profileSyncDisconnected', 'Não conectado')));
         }
         window._refreshProfileSyncAccountUi?.();
-        if (window.isNavMenuOpen && _settingsSubView === 'account') _updateContentFocus();
     });
 
     // ── Bridge Update ─────────────────────────────────────────────────────────
@@ -12257,6 +13189,25 @@ window.isNavMenuOpen = false;
     // ── Expose ────────────────────────────────────────────────────────────────
     window.openNavMenu = open;
     window.closeNavMenu = close;
+    window._navMenuOpenPersonalization = async function () {
+        const settings = CATS.findIndex(category => category.id === 'settings');
+        if (settings < 0) return;
+        if (!window.isNavMenuOpen) {
+            _startPersonalization(true);
+            _preserveSettingsSubViewOnce = true;
+            await open(settings);
+            if (!window.isNavMenuOpen) {
+                _preserveSettingsSubViewOnce = false;
+                _settingsSubView = null;
+                return;
+            }
+        } else {
+            _startPersonalization(false);
+            _preserveSettingsSubViewOnce = true;
+            _selectCat(settings);
+        }
+        _setTopbarFocus(false);
+    };
     window._navMenuOpenSettings = async function () {
         _catIdx = 2;
         _settingsSubView = null;

@@ -21,7 +21,7 @@ public partial class MainWindow
     private DispatcherTimer? _localTrophyTimeout;
     private bool _localTrophyPopupIsPlatinum;
     private double _trophyPopupScale;
-    private MediaPlayer? _achievementSoundPlayer;
+    private readonly AchievementSoundPlayback _achievementSound = new();
     private readonly Queue<TrophyNotice> _pendingTrophyNotices = new();
 
     private sealed record TrophyNotice(string GameName, SteamAchievementData[]? Achievements, string Owner, long Generation)
@@ -171,46 +171,26 @@ public partial class MainWindow
         timeout.Interval = TimeSpan.FromSeconds(8);
         timeout.Start();
 
-        if (!created) return;
-        PlayAchievementSound(notice.IsPlatinum);
+        if (created || !_achievementSound.IsActive)
+            PlayAchievementSound(notice.IsPlatinum);
     }
 
     private void PlayAchievementSound(bool platinum)
     {
-        StopAchievementSound();
-        int volume = GetAchievementVolume();
-        if (volume == 0) return;
+        string file = platinum ? "achievement-platinum.wav" : "achievement.wav";
+        string bundled = Path.Combine(AppContext.BaseDirectory, "wwwroot", "sounds", file);
+        string? custom = null;
         try
         {
-            string file = platinum ? "achievement-platinum.wav" : "achievement.wav";
-            string soundPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "sounds", file);
-            if (!File.Exists(soundPath)) return;
-            var player = new MediaPlayer { Volume = volume / 100.0 };
-            _achievementSoundPlayer = player;
-            player.MediaEnded += (_, _) =>
-            {
-                if (_achievementSoundPlayer == player) StopAchievementSound();
-            };
-            player.MediaFailed += (_, e) =>
-            {
-                System.Diagnostics.Debug.WriteLine("[Local trophies] Som de conquista: " + e.ErrorException.Message);
-                if (_achievementSoundPlayer == player) StopAchievementSound();
-            };
-            player.Open(new Uri(soundPath, UriKind.Absolute));
-            player.Play();
+            var store = IntroPreferences;
+            if (store.Read().SoundFile is string saved)
+                custom = Path.Combine(store.SoundFolder, saved);
         }
         catch (Exception ex)
         {
-            StopAchievementSound();
-            System.Diagnostics.Debug.WriteLine("[Local trophies] Som de conquista: " + ex.Message);
+            DoorpiBootDiagnostics.Log("achievement-audio-preference-unavailable", ex.GetType().Name);
         }
-    }
-
-    private void StopAchievementSound()
-    {
-        var player = _achievementSoundPlayer;
-        _achievementSoundPlayer = null;
-        player?.Close();
+        _achievementSound.Play(bundled, custom, GetAchievementVolume());
     }
 
     private void DismissLocalTrophies()

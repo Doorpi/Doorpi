@@ -1,9 +1,11 @@
 (function () {
     const DEFAULT_CONFIG = {
         enabled: true,
-        entryUrl: 'intros/doorpi-neon/index.html',
+        preparedPlayback: true,
+        entryUrl: 'intros/assinatura/index.html',
         name: 'Doorpi Intro',
-        durationMs: 12000,
+        durationMs: 1940,
+        fallbackTimeoutMs: 5000,
         exitFadeMs: 520,
         handoff: {
             background: '#0b1232',
@@ -24,6 +26,9 @@
         failed: false,
         config: null,
         iframe: null,
+        framePrepared: null,
+        released: false,
+        playbackTime: -1,
         completeTimer: null,
         waiters: [],
         handoffActive: false,
@@ -40,17 +45,27 @@
         consoleExplorerReady: window.__doorpiConsoleShellExplorerReady === true,
         systemPrepOverlay: null,
         finishDispatched: false,
+        customRevealActive: false,
         pendingInitialDestination: '',
+        pendingSetup: null,
         skipRequested: false
     };
 
     async function fetchIntroConfig() {
+        const choice = window.__doorpiIntroChoice;
+        if (choice?.id === 'none') return { enabled: false };
+        if (choice?.id === 'custom') return {
+            ...DEFAULT_CONFIG, customVideo: true, fallbackTimeoutMs: 12000, handoff: { enabled: false },
+            entryUrl: 'intros/custom-video.html?video=' + encodeURIComponent(choice.file)
+        };
         try {
-            // 1. Lê o active.json direto da wwwroot via app.local
-            const activeRes = await fetch('https://app.local/intros/active-intro.json', { cache: 'no-store' });
-            if (!activeRes.ok) return DEFAULT_CONFIG;
-
-            const activeData = await activeRes.json();
+            let activeData;
+            if (choice?.id) activeData = { manifest: choice.id + '/manifest.json' };
+            else {
+                const activeRes = await fetch('intros/active-intro.json', { cache: 'no-store' });
+                if (!activeRes.ok) return DEFAULT_CONFIG;
+                activeData = await activeRes.json();
+            }
 
             // 2. Se a intro foi desligada
             if (activeData.enabled === false) {
@@ -62,7 +77,7 @@
             // 3. Monta a URL do manifest.json sempre apontando para app.local
             let manifestUrl = activeData.manifest;
             if (!manifestUrl.startsWith('http')) {
-                manifestUrl = `https://app.local/intros/${manifestUrl}`;
+                manifestUrl = `intros/${manifestUrl}`;
             }
 
             // 4. Lê o manifest da intro escolhida
@@ -78,6 +93,7 @@
             return {
                 ...DEFAULT_CONFIG,
                 ...manifest,
+                preparedPlayback: manifest.preparedPlayback === true,
                 entryUrl: entryUrl,
                 handoff: {
                     ...DEFAULT_CONFIG.handoff,
@@ -85,7 +101,7 @@
                 }
             };
         } catch (e) {
-            console.warn("[Doorpi Intro] Falha ao ler active.json. Acionando Fallback (Neon).", e);
+            console.warn("[Doorpi Intro] Falha ao ler active.json. Acionando Fallback (Assinatura curta).", e);
             return DEFAULT_CONFIG;
         }
     }
@@ -105,7 +121,7 @@
                 transition: opacity 520ms cubic-bezier(0.4, 0, 0.2, 1);
             }
             #doorpiIntroSystemPrep {
-                position: fixed; inset: 0; z-index: 99998;
+                position: fixed; inset: 0; z-index: 2147483647;
                 display: flex; flex-direction: column; align-items: center; justify-content: center;
                 gap: 16px; background: #020309; color: #fff; opacity: 0;
                 transition: opacity 220ms ease; pointer-events: all;
@@ -172,7 +188,7 @@
                     filter: blur(0) brightness(1);
                 } 
             }
-        `;
+`;
         document.head.appendChild(style);
     }
 
@@ -205,6 +221,11 @@
         if (isElementReady(document.getElementById('doorpiUserPicker'))) return true;
         if (isElementReady(document.getElementById('setupContainer'))) return true;
         return false;
+    }
+
+    function isInitialDestinationVisible() {
+        return isElementReady(document.getElementById('doorpiUserPicker')) ||
+            isElementReady(document.getElementById('setupContainer')) || window._doorpiUserSessionReady === true;
     }
 
     function isConsoleShellMode() {
@@ -306,15 +327,28 @@
         window.clearTimeout(state.completeTimer);
 
         const iframe = state.iframe;
+        const surface = document.getElementById('doorpiBootCurtain') || iframe;
+        if (surface && state.config?.customVideo && reason === 'message' && !immediate &&
+            !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches && !needsSystemPrepWait()) {
+            revealAfterCustomIntro(surface, iframe, reason);
+            return;
+        }
         // The destination is already composed behind the iframe. Skip uses the
         // same short dissolve as completion instead of tearing away the cover.
         const pickerReady = isElementReady(document.getElementById('doorpiUserPicker'));
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        const fadeMs = reducedMotion || immediate ? 0 : pickerReady ? 320 : Math.max(0, Number(state.config?.exitFadeMs ?? 520));
+        const fadeMs = reducedMotion || immediate ? 0 : Math.max(0, Number(state.config?.exitFadeMs ?? (pickerReady ? 320 : 520)));
+        const fromHandoff = state.config?.revealOnHandoff && reason === 'message';
         window._doorpiIntroInputBlockUntil = performance.now() + fadeMs + 450;
 
         const finish = () => {
-            iframe?.remove();
+            // Keep the final musical decay under the picker. Skips silence it immediately.
+            if (surface && iframe && (state.config?.preparedPlayback || fromHandoff) && !state.config.customVideo && reason === 'message') {
+                surface.style.visibility = 'hidden';
+                window.setTimeout(() => surface.remove(), 2600);
+            } else {
+                surface?.remove();
+            }
             state.iframe = null;
             if (needsSystemPrepWait()) {
                 showSystemPrepOverlay();
@@ -323,12 +357,57 @@
             finalizeIntroCompletion(reason);
         };
 
-        if (iframe && fadeMs > 0) {
-            iframe.style.transitionDuration = `${fadeMs}ms`;
-            iframe.style.opacity = '0';
-            iframe.style.pointerEvents = 'none';
+        const fadeOut = () => {
+            if (!surface || fadeMs <= 0) { finish(); return; }
+            window._doorpiIntroInputBlockUntil = performance.now() + fadeMs + 450;
+            surface.style.transition = `opacity ${fadeMs}ms cubic-bezier(.4,0,.2,1)`;
+            surface.style.opacity = '0';
+            surface.style.pointerEvents = 'none';
             window.setTimeout(finish, fadeMs);
-        } else { finish(); }
+        };
+
+        if (fromHandoff && fadeMs > 0 && !needsSystemPrepWait() && !isInitialDestinationVisible()) {
+            showPendingIntroSetup();
+            afterInitialDestinationPaint(fadeOut, 900);
+        } else fadeOut();
+    }
+
+    function afterInitialDestinationPaint(reveal, maxWait) {
+        const deadline = performance.now() + maxWait;
+        const check = () => {
+            if (!isInitialDestinationVisible() && performance.now() < deadline) {
+                setTimeout(check, 30);
+                return;
+            }
+            requestAnimationFrame(() => requestAnimationFrame(reveal));
+        };
+        check();
+    }
+
+    function revealAfterCustomIntro(surface, iframe, reason) {
+        // The player has already faded to the same black as the curtain.
+        if (iframe !== surface) iframe?.remove();
+        surface.style.background = '#020309';
+        state.iframe = null;
+        state.customRevealActive = true;
+        revealMainSystemUI();
+        showPendingIntroSetup();
+        window._doorpiIntroInputBlockUntil = performance.now() + 1380;
+        afterInitialDestinationPaint(() => {
+            surface.style.transition = 'opacity 360ms ease-out';
+            surface.style.opacity = '0';
+            setTimeout(() => {
+                surface.remove();
+                state.customRevealActive = false;
+                finalizeIntroCompletion(reason);
+            }, 360);
+        }, 1000);
+    }
+
+    function showPendingIntroSetup() {
+        const open = state.pendingSetup;
+        state.pendingSetup = null;
+        open?.();
     }
 
     function clearHandoffAssets() {
@@ -459,6 +538,10 @@
 
     function skipIntro() {
         if (!state.started || state.completed) return false;
+        if (!state.released && !isNativeIntroMode()) {
+            state.skipRequested = true;
+            return true;
+        }
         if (!isInitialUiReadyForSkip()) {
             // O Start pode chegar antes de o host informar se o destino inicial
             // é o seletor de usuário ou o setup. Memorize a intenção e conclua o
@@ -483,12 +566,12 @@
         if (state.inputHandlersInstalled) return;
         state.inputHandlersInstalled = true;
         const keyGuard = (e) => {
-            if (!state.started || state.completed) return;
+            if (!state.started || (state.completed && !state.customRevealActive)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
         const clickGuard = (e) => {
-            if (!state.started || state.completed) return;
+            if (!state.started || (state.completed && !state.customRevealActive)) return;
             e.preventDefault();
             e.stopPropagation();
         };
@@ -567,7 +650,7 @@
     }
 
     function runAfterIntro(callback) {
-        if (state.completed || state.failed) { callback(); return; }
+        if (state.finishDispatched) { callback(); return; }
         state.waiters.push(callback);
     }
 
@@ -575,8 +658,23 @@
         const data = event.data;
         if (!data || (typeof data !== 'object' && typeof data !== 'string')) return;
         const type = typeof data === 'string' ? data : data.type;
+        if (type?.startsWith?.('doorpi:intro:')) {
+            if (!state.iframe || event.source !== state.iframe.contentWindow) return;
+            if (type === 'doorpi:intro:prepared' || type === 'doorpi:intro:error') {
+                state.framePrepared?.(type === 'doorpi:intro:prepared');
+            }
+            if (!state.released || state.completed) return;
+            if (type === 'doorpi:intro:progress' && state.config?.preparedPlayback && Number.isFinite(data.time)
+                && data.time > state.playbackTime) {
+                state.playbackTime = data.time;
+                armPlaybackTimeout();
+            }
+        }
 
-        if (type === 'doorpi:intro:handoff') createAmbient(typeof data === 'object' ? data.handoff : {});
+        if (type === 'doorpi:intro:handoff') {
+            createAmbient(typeof data === 'object' ? data.handoff : {});
+            if (state.config?.revealOnHandoff) completeIntro('message');
+        }
         else if (type === 'doorpi:intro:complete') completeIntro('message');
         else if (type === 'doorpi:intro:error') { state.failed = true; completeIntro('error'); }
         else if (type === 'nativeBootIntroComplete') {
@@ -614,7 +712,7 @@
             state.consoleExplorerReady = true;
             window.__doorpiConsoleShellExplorerReady = true;
             window.dispatchEvent(new CustomEvent('doorpi:console-shell-ready'));
-            if (state.completed && !state.finishDispatched) {
+            if (state.completed && !state.finishDispatched && !state.customRevealActive) {
                 finalizeIntroCompletion('system-ready');
             }
             return;
@@ -633,7 +731,6 @@
         } catch { }
     }
 
-    // The native prelude yields before this package starts its own timeline/audio.
     async function waitForNativePresentationRelease() {
         state.prepared = true;
         if (window.__doorpiBootstrapManaged !== true || window.__doorpiPresentationReleased === true) return;
@@ -647,22 +744,54 @@
         });
     }
 
-    // Adicione 'async' aqui na frente
+    function introVolume() {
+        const value = window.DoorpiSoundSettings?.getInternalVolumes?.().intro;
+        return value === undefined ? 1 : value / 100;
+    }
+
+    function mountIntroFrame() {
+        const iframe = document.createElement('iframe');
+        iframe.id = 'doorpiIntroFrame';
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+        iframe.setAttribute('allow', 'autoplay');
+        iframe.setAttribute('tabindex', '-1');
+        iframe.title = state.config.name || 'Doorpi';
+        iframe.src = state.config.entryUrl;
+        iframe.addEventListener('load', () => postIntroVolume(introVolume()), { once: true });
+        state.iframe = iframe;
+        (document.getElementById('doorpiBootCurtain') || document.body).appendChild(iframe);
+    }
+
+    function prepareFilm() {
+        return new Promise(resolve => {
+            const timer = window.setTimeout(() => state.framePrepared?.(false), 10000);
+            state.framePrepared = ok => {
+                window.clearTimeout(timer);
+                state.framePrepared = null;
+                resolve(ok);
+            };
+            mountIntroFrame();
+        });
+    }
+
+    function armPlaybackTimeout() {
+        window.clearTimeout(state.completeTimer);
+        const timeout = Math.max(1000, Number(state.config.fallbackTimeoutMs ?? state.config.durationMs ?? 12000));
+        state.completeTimer = window.setTimeout(() => {
+            createAmbient();
+            completeIntro('timeout');
+        }, timeout);
+    }
+
     async function start() {
         if (state.started) return;
         state.started = true;
-        state.bootMode = Number(window.__doorpiBootMode || state.bootMode || 0);
-        state.nativeIntro = window.__doorpiUseNativeIntro === true || state.nativeIntro === true;
-        state.consoleIntroSkippable = window.__doorpiConsoleShellIntroSkippable === true || state.consoleIntroSkippable === true;
-        state.consoleExplorerReady = window.__doorpiConsoleShellExplorerReady === true || state.consoleExplorerReady === true;
-
         injectStyles();
         installInputGuards();
-
-        await waitForConsoleShellReady();
-
         if (isNativeIntroMode()) {
+            await waitForConsoleShellReady();
             state.config = { ...DEFAULT_CONFIG, enabled: false, exitFadeMs: 0 };
+            state.prepared = true;
             if (window.__doorpiNativeIntroComplete === true) {
                 createNativeHandoffAmbient();
                 completeIntro('native-ready', true);
@@ -670,46 +799,31 @@
             return;
         }
 
-        // Use o await para esperar a leitura do JSON que criamos acima
+        window.addEventListener('message', handleIntroMessage);
+        const shellReady = waitForConsoleShellReady();
         state.config = await fetchIntroConfig();
-
-        // O usuário pode ter pulado durante a leitura assíncrona do manifesto.
-        if (state.completed) return;
-
+        const shouldPlay = state.config.enabled && !window.__doorpiSkipBootIntro;
+        const filmReady = shouldPlay && state.config.preparedPlayback ? await prepareFilm() : true;
+        await shellReady;
         await waitForNativePresentationRelease();
-        if (state.completed) return;
-        if (!state.config.enabled || window.__doorpiSkipBootIntro === true) {
-            completeIntro('disabled-or-session-recovery', true);
+        state.released = true;
+        if (!shouldPlay || window.__doorpiSkipBootIntro || !filmReady) {
+            completeIntro(filmReady ? 'disabled-or-session-recovery' : 'media-unavailable', true);
             return;
         }
-
-        window.addEventListener('message', handleIntroMessage);
-
-        const iframe = document.createElement('iframe');
-        iframe.id = 'doorpiIntroFrame';
-        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-        iframe.setAttribute('loading', 'eager'); // Pede máxima prioridade no download ao browser
-        iframe.title = state.config.name || 'Doorpi Intro';
-        iframe.src = state.config.entryUrl;
-
-        document.body.appendChild(iframe);
-        state.iframe = iframe;
-        iframe.addEventListener('load', () => {
-            const volume = window.DoorpiSoundSettings?.getInternalVolumes?.().intro;
-            postIntroVolume(volume === undefined ? 1 : volume / 100);
-        }, { once: true });
-
-        const fallbackMs = Math.max(1000, Number(state.config.fallbackTimeoutMs ?? state.config.durationMs ?? 12000));
-        state.completeTimer = window.setTimeout(() => {
-            createAmbient();
-            completeIntro('timeout');
-        }, fallbackMs);
+        if (state.skipRequested && isInitialUiReadyForSkip() && skipIntro()) return;
+        if (state.config.preparedPlayback) {
+            state.iframe.contentWindow.postMessage({ type: 'doorpi:intro:start', volume: introVolume() }, location.origin);
+        } else {
+            mountIntroFrame();
+        }
+        armPlaybackTimeout();
     }
-
     window.DoorpiIntro = {
         start, runAfterIntro, finishHandoff, skip: skipIntro,
         isRunning: () => state.started && !state.completed,
-        isComplete: () => state.completed,
+        isComplete: () => state.finishDispatched,
+        customPlaybackTime: () => state.config?.customVideo && !state.completed ? state.playbackTime : -1,
         isPrepared: () => state.prepared,
         isHandoffActive: () => state.handoffActive,
         startUserPickerAmbient: () => {
@@ -739,9 +853,13 @@
                 ...classListFrom(setup.className || setup.class || cfg.setupClass || userPicker.className || userPicker.class || cfg.userPickerClass)
             ].filter(Boolean);
         },
-        prepareSetupHandoff: () => {
+        prepareSetupHandoff: open => {
             state.pendingInitialDestination = 'setup';
             createNativeHandoffAmbient();
+            if (typeof open === 'function') {
+                state.pendingSetup = open;
+                runAfterIntro(showPendingIntroSetup);
+            }
             if (state.skipRequested) requestAnimationFrame(skipIntro);
             return true;
         },

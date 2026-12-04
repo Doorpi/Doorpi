@@ -354,7 +354,7 @@ function openAddModal(kind) {
     const isMedia = kind === 'media';
     window.setInlineScanStatus(true, t(isMedia ? 'inlineScanSearchingApps' : 'inlineScanSearchingGames'));
     switchTab(isMedia ? 'media-apps' : 'apps');
-    postToHost({ action: 'requestInstalledApps', cachedOnly: true, refreshRiot: true });
+    postToHost({ action: 'requestInstalledApps' });
 }
 
 document.getElementById('btnAdd').addEventListener('click', () => openAddModal('games'));

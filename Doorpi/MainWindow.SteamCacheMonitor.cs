@@ -24,6 +24,8 @@ public partial class MainWindow
             busy = true;
             try
             {
+                var active = CurrentTrophySession();
+                if (active.App <= 0 || !active.Official || !CatalogOwnerMatches || _registeredSteamGames.Count == 0) return;
                 string owner = currentUserId;
                 long generation = _themeProfileGeneration;
                 string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
@@ -31,9 +33,6 @@ public partial class MainWindow
                 if (!ulong.TryParse(account, out var steamId)) return;
                 string identity = owner + "/" + account + "/" + generation;
                 if (priorIdentity != identity) { processed.Clear(); priorIdentity = identity; }
-                if (!CatalogOwnerMatches || _registeredSteamGames.Count == 0) return;
-                var active = CurrentTrophySession();
-                if(active.App<=0 || !active.Official) return;
                 var session = _localSession;
                 if (session == null) return;
                 var registered = _registeredSteamGames;

@@ -56,10 +56,12 @@ internal sealed class BootSessionSupervisor
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Doorpi process did not start.");
                 try
                 {
+                    if (_prepareInChild) _experience.TransferForegroundTo(child.Id);
                     DoorpiBootDiagnostics.Log("boot-child-started", $"pid={child.Id} attempt={failures + 1}");
                     var elapsed = Stopwatch.StartNew();
                     bool ready = false, released = false;
                     TimeSpan readyAt = TimeSpan.Zero;
+                    TimeSpan lastVideoProgress = TimeSpan.Zero;
                     while (true)
                     {
                         // The main UI deliberately waits for unlock. Time spent on
@@ -100,7 +102,8 @@ internal sealed class BootSessionSupervisor
                             introPresented = true;
                             DoorpiBootDiagnostics.Log("boot-presentation-released");
                         }
-                        if (!ready && elapsed.Elapsed >= _startupTimeout)
+                        if (released && !ready && signals.MediaProgress.WaitOne(0)) lastVideoProgress = elapsed.Elapsed;
+                        if (!ready && elapsed.Elapsed - lastVideoProgress >= _startupTimeout)
                         {
                             await StopOwnedChildAsync(child);
                             throw new TimeoutException("Doorpi did not confirm an interactive interface.");

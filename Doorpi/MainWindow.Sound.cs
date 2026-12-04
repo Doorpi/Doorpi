@@ -81,7 +81,7 @@ public partial class MainWindow
                 JsonSerializer.Serialize(new { achievementVolume = volume }));
             _achievementVolume = volume;
         }
-        if (_achievementSoundPlayer != null) _achievementSoundPlayer.Volume = volume / 100.0;
+        _achievementSound.SetVolume(volume);
     }
 
     private static async Task RunSoundActionAsync(Func<Task> action)
@@ -122,7 +122,7 @@ public partial class MainWindow
 
     private void DisposeSoundManager()
     {
-        StopAchievementSound();
+        _achievementSound.Stop();
         SoundManager? manager;
         lock (_soundManagerLock)
         {

@@ -341,11 +341,16 @@
         controls.querySelector('[data-library-action="search"]')?.addEventListener('click', () => _openLibrarySearch(catId));
         controls.querySelector('[data-library-action="filters"]')?.addEventListener('click', () => _openLibraryFilters());
 
-        document.addEventListener('doorpi-vkb-closed', event => {
-            if (event.detail?.input === search && _libraryInteractionMode === 'search') {
-                _closeLibrarySearch(catId);
-            }
-        });
+        // A closed keyboard belongs to one search field, including after its pane is recomposed.
+        if (!window._navLibraryKeyboardCloseBound) {
+            window._navLibraryKeyboardCloseBound = true;
+            document.addEventListener('doorpi-vkb-closed', event => {
+                if (_libraryInteractionMode !== 'search') return;
+                for (const category of ['games','media']) {
+                    if (event.detail?.input && _libraryPane(category)?.contains(event.detail.input)) _closeLibrarySearch(category);
+                }
+            });
+        }
 
         _libraryActionItems(catId).forEach(action => {
             action.addEventListener('mouseenter', () => {
@@ -382,14 +387,30 @@
             _dualPaneContainer = null;
         }
         document.getElementById('navContentBody')?.classList.remove('dual-pane-active');
-        _contentItems = [];
+        if (_isLazyCat()) _contentItems = [];
     }
 
     function _activeUserIdFromPayload(user, currentUserId) {
         return currentUserId || user?.Id || user?.id || user?.UserId || user?.userId || '';
     }
 
-    async function _reloadMenuForCurrentUser(activeCatId) {
+    let _syncedHistoryRequest = 0;
+    async function _reloadSyncedHistory(profileId) {
+        const request = ++_syncedHistoryRequest;
+        const revision = _menuReloadToken;
+        const read = async name => {
+            const response = await fetch('https://data.local/users/' + encodeURIComponent(profileId) + '/' + name + '.json', {cache:'no-store'});
+            if (!response.ok) return null;
+            const value = await response.json();
+            return Array.isArray(value) ? value : null;
+        };
+        const [games, media] = await Promise.allSettled([read('game-history'), read('media-history')]);
+        if (request !== _syncedHistoryRequest || revision !== _menuReloadToken || !_sameId(profileId, window._doorpiCurrentUserId)) return;
+        if (games.status === 'fulfilled' && games.value) _menuData.history = games.value;
+        if (media.status === 'fulfilled' && media.value) _menuData.mediaHistory = media.value;
+    }
+
+    async function _reloadMenuForCurrentUser() {
         const token = ++_menuReloadToken;
         await _loadJSONs();
         if (token !== _menuReloadToken || !window.isNavMenuOpen) return;
@@ -397,7 +418,8 @@
         const body = document.getElementById('navContentBody');
         if (!body) return;
 
-        const catId = activeCatId || CATS[_catIdx]?.id || 'games';
+        const catId = CATS[_catIdx]?.id || 'games';
+        if (catId === 'settings' && _settingsSubView === 'personalization') return;
         if (catId === 'games' || catId === 'media') {
             _attachDualPane(body);
             _switchDualPane(catId);
@@ -407,32 +429,30 @@
         _updateContentFocus();
     }
 
-    async function _reloadMenuAfterLibraryChange(changedCatId = 'games') {
-        const token = ++_menuReloadToken;
-        const activeCatId = CATS[_catIdx]?.id || 'games';
-        await _loadJSONs();
-        if (token !== _menuReloadToken) return;
-        if (!window.isNavMenuOpen) {
-            if (changedCatId === 'games' || changedCatId === 'media') {
-                _destroyLazyGrid();
+    const _dirtyLibraryPanes = new Set();
+    let _libraryRefreshTimer = 0;
+    function _reloadMenuAfterLibraryChange(catId) {
+        if (catId !== 'games' && catId !== 'media') return;
+        _dirtyLibraryPanes.add(catId);
+        if (!window.isNavMenuOpen || _navMenuPhase !== 'open') return;
+        clearTimeout(_libraryRefreshTimer);
+        _libraryRefreshTimer = setTimeout(async () => {
+            if (!window.isNavMenuOpen) return;
+            const owner = window._doorpiCurrentUserId;
+            const revision = _menuReloadToken;
+            for (const category of [..._dirtyLibraryPanes]) {
+                try {
+                    const response = await fetch('https://data.local/' + category + '.json', {cache:'no-store'});
+                    if (!response.ok) continue;
+                    const items = await response.json();
+                    if (owner !== window._doorpiCurrentUserId || revision !== _menuReloadToken) return;
+                    if (!Array.isArray(items)) continue;
+                    if (category === 'games') _menuData.gamesTotal = items.length;
+                    _menuData[category] = category === 'games' ? items.filter(item => !(item.IsPendingArtwork || item.isPendingArtwork) && !_isArtworkPending(item, 'games')) : items;
+                    _dirtyLibraryPanes.add(category);
+                } catch { /* Next menu opening reads the authoritative local index. */ }
             }
-            return;
-        }
-
-        if (activeCatId === 'games' || activeCatId === 'media') {
-            _destroyLazyGrid();
-            const body = document.getElementById('navContentBody');
-            if (!body) return;
-            _attachDualPane(body);
-            _switchDualPane(activeCatId);
-            _updateContentFocus();
-            return;
-        }
-
-        if (changedCatId === activeCatId) {
-            _renderContent(activeCatId);
-            _updateContentFocus();
-        }
+        }, 160);
     }
 
     function _setMenuUserContext(user, currentUserId, forceReload = false) {
@@ -442,6 +462,8 @@
         if (nextUserId) _menuDataUserId = nextUserId;
 
         if (!changed && !forceReload) return;
+        clearTimeout(_libraryRefreshTimer);
+        _dirtyLibraryPanes.clear();
         ++_menuReloadToken;
         _steamProfileView = { profileId:'', requested:false, games:[] };
         ++_steamAchievementRequest;
@@ -457,11 +479,10 @@
         _librarySearch.media = '';
         _libraryFocusMemory.games = { key: '', index: 0 };
         _libraryFocusMemory.media = { key: '', index: 0 };
-        const activeCatId = CATS[_catIdx]?.id || 'games';
         _destroyLazyGrid();
 
         if (window.isNavMenuOpen) {
-            _reloadMenuForCurrentUser(activeCatId);
+            _reloadMenuForCurrentUser();
         }
     }
 
@@ -511,7 +532,15 @@
 
     function _ensureLibraryPane(catId) {
         const pane = _libraryPane(catId);
-        if (!pane || pane.dataset.composed === 'true') return;
+        if (!pane) return;
+        if (_dirtyLibraryPanes.delete(catId) && pane.dataset.composed === 'true') {
+            _libraryGrid(catId)?.destroy();
+            if (catId === 'games') _lazyGrid = null;
+            else _lazyGridMedia = null;
+            pane.replaceChildren();
+            delete pane.dataset.composed;
+        }
+        if (pane.dataset.composed === 'true') return;
         pane.dataset.composed = 'true';
         const items = _menuData[catId] || [];
         if (items.length) {

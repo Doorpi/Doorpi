@@ -493,8 +493,7 @@
                     if (typeof openSetup === 'function') openSetup();
                 };
                 if (window.DoorpiIntro?.isRunning?.()) {
-                    window.DoorpiIntro.prepareSetupHandoff?.();
-                    window.DoorpiIntro.runAfterIntro(open);
+                    window.DoorpiIntro.prepareSetupHandoff?.(open);
                 }
                 else open();
             }
@@ -600,6 +599,7 @@
                     window.AppStore?.mutations?.clearNewIds?.();
                     document.querySelectorAll('.new-game').forEach(el => el.classList.remove('new-game'));
                 }
+                const previous = window._doorpiProfile;
                 window._doorpiProfile = data.user;
                 window._doorpiCurrentUserId = nextUserId;
                 window.DoorpiHomeTrophies?.setProfile(nextUserId);
@@ -609,6 +609,20 @@
                 window._adminBlockedStoreIds = new Set(data.blockedStoreIds || []);
                 window._steamForceAccountSelection = !!data.steamForceAccountSelection;
                 window._applyDoorpiTopProfile?.(data.user);
+                if (userChanged || ['PhotoBase64','PhotoSourceUrl','AvatarFromGame','GameAvatarUrl','Name']
+                    .some(key => previous?.[key] !== data.user?.[key])) {
+                    const overlay = document.getElementById('doorpiUserSwitchLogout');
+                    if (window._userSwitching && overlay?.dataset.profileId === nextUserId) {
+                        const slot = overlay.querySelector('.logout-avatar-slot');
+                        if (slot) slot.innerHTML = _userSwitchAvatarHtml(data.user);
+                    }
+                    if (!userChanged) {
+                        const avatar = document.querySelector('.nav-unified-avatar');
+                        if (avatar) avatar.innerHTML = window._doorpiProfilePhotoMarkup?.(data.user) || '◎';
+                        const name = document.querySelector('.nav-unified-name h2');
+                        if (name) name.textContent = data.user?.Name || 'Doorpi';
+                    }
+                }
                 window._navMenuCurrentUserChanged?.(data.user, nextUserId, userChanged);
                 if (window._pendingUserSwitchId && String(window._pendingUserSwitchId).toLowerCase() === String(nextUserId || '').toLowerCase()) {
                     closeUserPinPrompt();
@@ -621,7 +635,7 @@
                 }
                 window.DoorpiFirstRunTutorial?.maybeShow?.();
                 setTimeout(() => window.DoorpiUpdatePrompt?.evaluate?.(), 420);
-                if (typeof clearHero === 'function') clearHero();
+                if (userChanged && typeof clearHero === 'function') clearHero();
             }
             else if (data.type === 'homeTrophyProgress') {
                 window.DoorpiHomeTrophies?.onProgress(data);
@@ -814,9 +828,6 @@
                 window._doorpiUsers = data.users || [];
                 window._doorpiCurrentUserId = data.currentUserId || '';
                 window._doorpiUsersDataReady?.(window._doorpiUsers, window._doorpiCurrentUserId);
-            }
-            else if (data.type === 'profilePhotoCloudUpdated') {
-                window._applyDoorpiCloudProfilePhoto?.(data);
             }
             else if (data.type === 'userPinRejected') {
                 const shown = setUserPinError(t('pinPromptInvalid'), true);

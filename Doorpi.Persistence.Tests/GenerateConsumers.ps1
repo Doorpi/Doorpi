@@ -11,7 +11,8 @@ function Get-Member([string]$signature) {
 $members=@('void SaveGames(', 'List<GameModel> LoadGames()', 'List<GameHistoryEntry> LoadGameHistory()',
  'void SaveGameHistory(', 'void MergeGamesWithHistory(', 'static long SaturatingAddPlaytimeMinutes(',
  'static long SaturatingSumPlaytimeMinutes(', 'static bool HasGameBeenPlayed(', 'static string FirstNotBlank(', 'string NormalizeGameName(',
- 'Dictionary<string,int> ProfileGameNames(', 'int HistoryAppId(')
+ 'Dictionary<string,int> ProfileGameNames(', 'int HistoryAppId(', 'sealed record HistoryReconciliation(',
+ 'static HistoryReconciliation CaptureHistoryReconciliation(')
 $result="#nullable enable`nusing System.IO;`nusing System.Text.Json;`nnamespace Doorpi;`npublic partial class MainWindow {`n"
 foreach($member in $members){$result+=(Get-Member $member)+"`n"}
 $result+="}`n"

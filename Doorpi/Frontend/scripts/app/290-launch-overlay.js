@@ -42,8 +42,13 @@
             lockActions = document.createElement('div');
             lockActions.id = 'executionLockActions';
             lockActions.innerHTML = `
-                <button id="executionLockRestore" class="lock-action" tabindex="0">${t('executionLockRestore')}</button>
-                <button id="executionLockClose" class="lock-action danger" tabindex="0">${t('executionLockCloseProcess')}</button>
+                <button id="executionLockRestore" class="lock-action" type="button" data-gamepad-hint="confirm">
+                    <span class="lock-action-icon" aria-hidden="true"></span>
+                    <span class="lock-action-label">${t('executionLockRestore')}</span>
+                </button>
+                <button id="executionLockClose" class="lock-action danger" type="button" data-gamepad-hint="confirm">
+                    <span class="lock-action-label">${t('executionLockCloseProcess')}</span>
+                </button>
             `;
 
             const consumeGpuUpdaterReturnClick = event => {
@@ -404,13 +409,13 @@
             statusEl.textContent = t('executionLockStatusRunning');
             overlay.classList.toggle('store-install-lock', isStoreInstallLock);
             overlay.classList.toggle('gpu-updater-lock', isGpuUpdaterLock);
-            const closeAction = document.getElementById('executionLockClose');
+            const closeAction = lockActions.querySelector('#executionLockClose .lock-action-label');
             if (closeAction) {
                 closeAction.textContent = isStoreInstallLock
                     ? t('executionLockCancelInstall')
                     : t('executionLockCloseProcess');
             }
-            const restoreAction = document.getElementById('executionLockRestore');
+            const restoreAction = lockActions.querySelector('#executionLockRestore .lock-action-label');
             if (restoreAction) {
                 restoreAction.textContent = isStoreInstallLock
                     ? t('executionLockReturnInstall')

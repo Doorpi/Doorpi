@@ -109,7 +109,8 @@ namespace Doorpi
         private int _webKeyboardHomeRequested;
         private static readonly HttpClient _ytHttp = new();
         // ── EasyList ──────────────────────────────────────────────────────────────
-        private static readonly HashSet<string> _easyListDomains = new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Lazy<Task> EasyListLoad = new(() => Task.Run(LoadEasyListAsync));
+        private static volatile HashSet<string> _easyListDomains = new(StringComparer.OrdinalIgnoreCase);
         private static readonly string EasyListCachePath = Path.Combine(DoorpiPaths.DataFolder, "easylist.txt");
         private static readonly Dictionary<string, string> _loadedExtensionIdsByPath = new(StringComparer.OrdinalIgnoreCase);
         private Grid RootGrid => (Grid)this.Content;
@@ -4684,44 +4685,42 @@ namespace Doorpi
         {
             try
             {
-                bool needsFetch = !File.Exists(EasyListCachePath) ||
-                                  (DateTime.Now - File.GetLastWriteTime(EasyListCachePath)).TotalHours > 24;
-
-                string content;
-                if (needsFetch)
-                {
-                    using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-                    content = await http.GetStringAsync(
-                        "https://raw.githubusercontent.com/easylist/easylist/master/easylist.txt");
-                    Directory.CreateDirectory(Path.GetDirectoryName(EasyListCachePath)!);
-                    await File.WriteAllTextAsync(EasyListCachePath, content);
-                    Debug.WriteLine("[EasyList] Lista atualizada do GitHub.");
-                }
-                else
-                {
-                    content = await File.ReadAllTextAsync(EasyListCachePath);
-                    Debug.WriteLine("[EasyList] Carregada do cache local.");
-                }
-
-                ParseEasyList(content);
-                Debug.WriteLine($"[EasyList] {_easyListDomains.Count} domínios carregados.");
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[EasyList] Falha ao carregar: {ex.Message}");
-                // Tenta o cache mesmo que esteja velho
                 if (File.Exists(EasyListCachePath))
                 {
                     ParseEasyList(await File.ReadAllTextAsync(EasyListCachePath));
-                    Debug.WriteLine("[EasyList] Usando cache antigo como fallback.");
+                    if (_easyListDomains.Count > 0)
+                    {
+                        if ((DateTime.Now - File.GetLastWriteTime(EasyListCachePath)).TotalHours > 24)
+                            _ = RefreshEasyListAsync();
+                        return;
+                    }
                 }
             }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("[EasyList] Cache indisponível: " + ex.Message);
+            }
+            await RefreshEasyListAsync();
+        }
+
+        private static async Task RefreshEasyListAsync()
+        {
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                string content = await http.GetStringAsync("https://raw.githubusercontent.com/easylist/easylist/master/easylist.txt");
+                ParseEasyList(content);
+                Directory.CreateDirectory(Path.GetDirectoryName(EasyListCachePath)!);
+                await File.WriteAllTextAsync(EasyListCachePath, content);
+            }
+            catch (Exception ex) { Debug.WriteLine("[EasyList] Atualização indisponível: " + ex.Message); }
         }
 
         private static void ParseEasyList(string content)
         {
-            _easyListDomains.Clear();
-            foreach (var rawLine in content.Split('\n'))
+            var domains = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var reader = new StringReader(content);
+            while (reader.ReadLine() is string rawLine)
             {
                 var line = rawLine.Trim();
 
@@ -4743,8 +4742,10 @@ namespace Doorpi
 
                 // Só aceita domínios puros (sem wildcards ou caminhos)
                 if (domain.Length > 0 && !domain.Contains('/') && !domain.Contains('*'))
-                    _easyListDomains.Add(domain);
+                    domains.Add(domain);
             }
+            if (domains.Count == 0) throw new InvalidDataException("EasyList sem regras de domínio.");
+            _easyListDomains = domains;
         }
 
         private static bool IsBlockedByEasyList(string url)
@@ -7126,7 +7127,7 @@ namespace Doorpi
 
         private async Task OpenWebViewInlineAsync(string url, bool isYouTube = false, string appName = "", string heroImg = "", string gridImg = "", bool isGenericBrowser = false, string logoImg = "", SteamConnectAttempt? steamConnection = null, SteamGridBrowser? steamGridBrowser = null)
         {
-            CancelMediaWebViewGlobalWarmup();
+            if (isYouTube) await EasyListLoad.Value;
             ResetWebKeyboardBackState(suppressUntilPhysicalRelease: IsWebKeyboardBackPhysicallyDown());
             HideWebAppCloseHoldOverlay();
 
@@ -7365,7 +7366,6 @@ namespace Doorpi
                 _ytWebView.CoreWebView2,
                 profile.ProfileName,
                 url);
-            MarkMediaWebViewEnvironmentWarmed(isYouTube);
             LogWebViewDiagnostic(
                 $"profile-open name={profile.ProfileName} owner={profile.OwnerUserId} app={profile.AppKey} kind={profile.EnvironmentKind}");
             LogWebViewProcessSnapshot($"open-start url={url} generic={isGenericBrowser} youtube={isYouTube} utility={isUtility}", _ytWebView.CoreWebView2);
@@ -7595,8 +7595,6 @@ namespace Doorpi
             StartMediaControllerMode();
             if (isYouTube && _webAppWindow != null)
                 ScheduleYouTubeCursorParking(new System.Windows.Interop.WindowInteropHelper(_webAppWindow).Handle);
-            if (isGenericBrowser)
-                _ = PrewarmDoorpiFileBrowserOverlayAsync();
             SendRuntimeSessionsToUI();
         }
         private static async Task InjectNativeMediaActivityTrackerAsync(CoreWebView2 cw)
@@ -8807,7 +8805,7 @@ namespace Doorpi
             if (shouldRefreshWatchedFoldersAfterClose)
                 ScheduleWatchedFolderRefresh("fechamento do navegador");
 
-            _ = PrewarmMediaWebViewEnvironmentsAsync(delayMilliseconds: 2200);
+            _ = RetryPendingWebViewProfileDeletionsAsync(CancellationToken.None);
         }
 
         // ── Handlers ─────────────────────────────────────────────────────────

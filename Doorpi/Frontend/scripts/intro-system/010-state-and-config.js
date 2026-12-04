@@ -1,9 +1,11 @@
 (function () {
     const DEFAULT_CONFIG = {
         enabled: true,
-        entryUrl: 'intros/doorpi-neon/index.html',
+        preparedPlayback: true,
+        entryUrl: 'intros/assinatura/index.html',
         name: 'Doorpi Intro',
-        durationMs: 12000,
+        durationMs: 1940,
+        fallbackTimeoutMs: 5000,
         exitFadeMs: 520,
         handoff: {
             background: '#0b1232',
@@ -24,6 +26,9 @@
         failed: false,
         config: null,
         iframe: null,
+        framePrepared: null,
+        released: false,
+        playbackTime: -1,
         completeTimer: null,
         waiters: [],
         handoffActive: false,
@@ -40,17 +45,27 @@
         consoleExplorerReady: window.__doorpiConsoleShellExplorerReady === true,
         systemPrepOverlay: null,
         finishDispatched: false,
+        customRevealActive: false,
         pendingInitialDestination: '',
+        pendingSetup: null,
         skipRequested: false
     };
 
     async function fetchIntroConfig() {
+        const choice = window.__doorpiIntroChoice;
+        if (choice?.id === 'none') return { enabled: false };
+        if (choice?.id === 'custom') return {
+            ...DEFAULT_CONFIG, customVideo: true, fallbackTimeoutMs: 12000, handoff: { enabled: false },
+            entryUrl: 'intros/custom-video.html?video=' + encodeURIComponent(choice.file)
+        };
         try {
-            // 1. Lê o active.json direto da wwwroot via app.local
-            const activeRes = await fetch('https://app.local/intros/active-intro.json', { cache: 'no-store' });
-            if (!activeRes.ok) return DEFAULT_CONFIG;
-
-            const activeData = await activeRes.json();
+            let activeData;
+            if (choice?.id) activeData = { manifest: choice.id + '/manifest.json' };
+            else {
+                const activeRes = await fetch('intros/active-intro.json', { cache: 'no-store' });
+                if (!activeRes.ok) return DEFAULT_CONFIG;
+                activeData = await activeRes.json();
+            }
 
             // 2. Se a intro foi desligada
             if (activeData.enabled === false) {
@@ -62,7 +77,7 @@
             // 3. Monta a URL do manifest.json sempre apontando para app.local
             let manifestUrl = activeData.manifest;
             if (!manifestUrl.startsWith('http')) {
-                manifestUrl = `https://app.local/intros/${manifestUrl}`;
+                manifestUrl = `intros/${manifestUrl}`;
             }
 
             // 4. Lê o manifest da intro escolhida
@@ -78,6 +93,7 @@
             return {
                 ...DEFAULT_CONFIG,
                 ...manifest,
+                preparedPlayback: manifest.preparedPlayback === true,
                 entryUrl: entryUrl,
                 handoff: {
                     ...DEFAULT_CONFIG.handoff,
@@ -85,7 +101,7 @@
                 }
             };
         } catch (e) {
-            console.warn("[Doorpi Intro] Falha ao ler active.json. Acionando Fallback (Neon).", e);
+            console.warn("[Doorpi Intro] Falha ao ler active.json. Acionando Fallback (Assinatura curta).", e);
             return DEFAULT_CONFIG;
         }
     }

@@ -63,7 +63,6 @@ public partial class App
         public bool IsSessionAvailable => !DoorpiBootDiagnostics.IsWorkstationLocked();
         public void TransferForegroundTo(int processId)
         {
-            if (!showPreparation) return; // The child already owns both presentation windows.
             bool allowed = AllowSetForegroundWindow((uint)processId);
             DoorpiBootDiagnostics.Log("boot-focus-transfer", $"pid={processId} allowed={allowed}");
         }
