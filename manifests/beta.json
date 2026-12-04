@@ -1,48 +1,51 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1796080009484,
-  "publishedAt": "2026-11-30T23:08:28.7862041Z",
-  "expiresAt": "2026-12-14T23:08:28.7862041Z",
+  "manifestVersion": 1796379488007,
+  "publishedAt": "2026-12-04T10:19:41.5620065Z",
+  "expiresAt": "2026-12-18T10:19:41.5620065Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.8.44",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.8.44/doorpi-0.8.44.doorpiupdate.zip",
-    "sha256": "afecc49e803cd013e8b3b2ec6795c9844cfa0bfc812cfaef63f0bfc98e3e162c",
-    "sizeBytes": 138755292,
+    "version": "0.9.44",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.9.44/doorpi-0.9.44.doorpiupdate.zip",
+    "sha256": "d2e9a1ff1f39cc01fd791c5ea8196a17cdb60d9b1aa0ecdbb8e3336f82c027b5",
+    "sizeBytes": 138634984,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.8.44/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "b83fb7cfb4945d707395322b55c7b7af0e4abe0dbe2af6c1524f445d0b997083",
-    "sizeBytes": 73571399,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.9.44/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "63c5047eb8af038fee4a9af06b41f8fd916f570a00b234c3116beb0cd00196ac",
+    "sizeBytes": 73572337,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.8.44",
-      "title": "Doorpi 0.8.44",
+      "version": "0.9.44",
+      "title": "Doorpi 0.9.44",
       "items": [
-        "Corrigidos problemas com conquistas em jogos locais.",
-        "Adicionado o gerenciamento de saves por perfil."
+        "Grandes melhorias de desempenho.",
+        "Mais opções de personalização do sistema.",
+        "Inicialização no modo imersivo otimizada."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.8.44",
+          "title": "Doorpi 0.9.44",
           "items": [
-            "Corrigidos problemas com conquistas em jogos locais.",
-            "Adicionado o gerenciamento de saves por perfil."
+            "Grandes melhorias de desempenho.",
+            "Mais opções de personalização do sistema.",
+            "Inicialização no modo imersivo otimizada."
           ]
         },
         "en": {
-          "title": "Doorpi 0.8.44",
+          "title": "Doorpi 0.9.44",
           "items": [
-            "Fixed achievement tracking for local games.",
-            "Added per-profile save management."
+            "Major performance improvements.",
+            "More system customization options.",
+            "Optimized startup in immersive mode."
           ]
         }
       }
@@ -51,6 +54,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "LlEJ6egkYITphi5QGFRZY+ZlkO+9Bcw0M2d8WZbBZ/AxiYhqmKeH6vH2ySMYyRFqngqolsUouVf4YSTz00VifSBRuyQ4luBOxE8eFBs2j9f+EaJHlJyMiB/azU2AzjZNJLqWuFMmnIU4SXl7LpM7KjPOw+eFPDlYRvU7zoMU6IYBW04C4Ijgi+pnrmMTuoe7g91sGuLyOo+RezXhWWBMb2UbiQ9AVpSx2qOAZ4H2DhZQhF8IgzzAM4HgEV3RhtL2RsTSgQhUNSLm0D0GZEiDbOdHqLb/4pfuUZlQ5Lbe/t55XEFbF5A567+3IrKGqPBDeSwgKF2Me1c/fiF8bMrReDLTJru2DdPpsnu718UzIwv5XW+w9h/XSJcSL37c6AOB5upInW3y1TciZRIPUAEaq3OJbqvX3pm6BiROghbAZ8WrV+InhOWvWR5h+9bAdhuGSrLQ6HIW7EmyPGYXurB9RkTJyNRP6AnPwxJclwnRJloVKFJxxAWRq2Vo5LGHlR7A"
+    "value": "NaKdoTiSU/S0rbxCqno4tRTgbRmffFXWLF6LSy2nbXQQ4DAjeXM4Ddl3FCiaRjhbPMe/H5qMYJlYdLBbgWe0FIDPC3bKYjw1EuhzowtMuNmixLaziB+PIhSlRpnNRy1L0ZgmkCxccWNvQIpi1b1sI1qIZw1UrhFel0fK2wq9z1yKuNFKcGuMxdIviqeOhUI5nhSfWEtURSJ3RiQZilo3gDxf/wEpdVqL57tqaNCf/5IkQMknu/i/tEf1J9FmrT6/WXntzN9iY9bQm/lrhNM0DAGGnYKn1AYIMDbjBfNXG4AZ6tmM6o0sIGIoDyqzmPgQ1NBT1Lsqw0BBT7rhX+sHqPsqPTRu8SjgBV/IITsUjTTILO7TlC9iKo5sVEzcK7KpkKeoSSgxjnJU4jGkVvAn8cQCCPqMuBXMVoIam8oNh+p1ov/HaeRSQXzsNQJH5N4uuC1N1gUTkDdhghqob/UHtmBr+3zRd50MHmsRzqs0QsOrbCuu9VjL+nP8vjmV55/W"
   }
 }
