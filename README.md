@@ -92,6 +92,10 @@ _If you enjoy Doorpi and want to support its development, you can buy me a coffe
 
 ## Créditos
 
+**Capas, banners e dados de jogos fornecidos pela [IGDB](https://www.igdb.com/).**
+
+_Game covers, banners, and data provided by [IGDB](https://www.igdb.com/)._
+
 **Ambientação sonora e música de introdução por Gabriel "Morti" Vicentini.**
 
 _Ambience and intro music by Gabriel "Morti" Vicentini._

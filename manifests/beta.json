@@ -1,51 +1,54 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1796379488007,
-  "publishedAt": "2026-12-04T10:19:41.5620065Z",
-  "expiresAt": "2026-12-18T10:19:41.5620065Z",
+  "manifestVersion": 1796940613525,
+  "publishedAt": "2026-12-10T22:13:37.6781500Z",
+  "expiresAt": "2026-12-24T22:13:37.6781500Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.9.44",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.9.44/doorpi-0.9.44.doorpiupdate.zip",
-    "sha256": "d2e9a1ff1f39cc01fd791c5ea8196a17cdb60d9b1aa0ecdbb8e3336f82c027b5",
-    "sizeBytes": 138634984,
+    "version": "0.10.44",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.10.44/doorpi-0.10.44.doorpiupdate.zip",
+    "sha256": "6115110c67e94495d5381daaa281ef1de8046fed444720a2d5dcce0c70e6a731",
+    "sizeBytes": 141040479,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.9.44/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "63c5047eb8af038fee4a9af06b41f8fd916f570a00b234c3116beb0cd00196ac",
-    "sizeBytes": 73572337,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.10.44/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "5d708e194c212c0960c968f90de418e7c0d6818b4af2721e7b119e34882df7bf",
+    "sizeBytes": 73573085,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.9.44",
-      "title": "Doorpi 0.9.44",
+      "version": "0.10.44",
+      "title": "Doorpi 0.10.44",
       "items": [
-        "Grandes melhorias de desempenho.",
-        "Mais opções de personalização do sistema.",
-        "Inicialização no modo imersivo otimizada."
+        "Integração com a IGDB para buscar imagens de jogos.",
+        "Não é mais necessário configurar o SteamGridDB para criar uma conta no Doorpi.",
+        "Novo formato de banners e nova inicialização no modo imersivo.",
+        "Integração com o novo launcher da Epic Games."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.9.44",
+          "title": "Doorpi 0.10.44",
           "items": [
-            "Grandes melhorias de desempenho.",
-            "Mais opções de personalização do sistema.",
-            "Inicialização no modo imersivo otimizada."
+            "Integração com a IGDB para buscar imagens de jogos.",
+            "Não é mais necessário configurar o SteamGridDB para criar uma conta no Doorpi.",
+            "Novo formato de banners e nova inicialização no modo imersivo.",
+            "Integração com o novo launcher da Epic Games."
           ]
         },
         "en": {
-          "title": "Doorpi 0.9.44",
+          "title": "Doorpi 0.10.44",
           "items": [
-            "Major performance improvements.",
-            "More system customization options.",
-            "Optimized startup in immersive mode."
+            "Added IGDB integration for game artwork.",
+            "SteamGridDB setup is no longer required to create a Doorpi account.",
+            "New banner format and redesigned immersive startup.",
+            "Added integration with the new Epic Games launcher."
           ]
         }
       }
@@ -54,6 +57,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "NaKdoTiSU/S0rbxCqno4tRTgbRmffFXWLF6LSy2nbXQQ4DAjeXM4Ddl3FCiaRjhbPMe/H5qMYJlYdLBbgWe0FIDPC3bKYjw1EuhzowtMuNmixLaziB+PIhSlRpnNRy1L0ZgmkCxccWNvQIpi1b1sI1qIZw1UrhFel0fK2wq9z1yKuNFKcGuMxdIviqeOhUI5nhSfWEtURSJ3RiQZilo3gDxf/wEpdVqL57tqaNCf/5IkQMknu/i/tEf1J9FmrT6/WXntzN9iY9bQm/lrhNM0DAGGnYKn1AYIMDbjBfNXG4AZ6tmM6o0sIGIoDyqzmPgQ1NBT1Lsqw0BBT7rhX+sHqPsqPTRu8SjgBV/IITsUjTTILO7TlC9iKo5sVEzcK7KpkKeoSSgxjnJU4jGkVvAn8cQCCPqMuBXMVoIam8oNh+p1ov/HaeRSQXzsNQJH5N4uuC1N1gUTkDdhghqob/UHtmBr+3zRd50MHmsRzqs0QsOrbCuu9VjL+nP8vjmV55/W"
+    "value": "LQBACzrvIt38WaVa6RKHml4AIcM7lz61HyRWt7WEc+del/5s2fjEs1eEbw3augDvf83JIugWzvRgT3DCgY6lr0AKjkkwIE49pUNaxCsrfRf4+2FdJ7u+rl5diHNJzUEL18/7tGz1G5FBLY4OA9lGIFHYMcnVL0ZZj2pG9fl3rVT7nGlF11oimEzx0dmaBvfgXAxF0LI6OCoHW+Fg+lT3y3M+YfcyrRW4xAGc0q+K9DiyYy4V0WuldJDlbDUBrkgbxi93Zt8WsPG7Zg4gT5ut5tPkZEmYrivlVVtK8Dcio4emQvshnAIgo6Q+Ot4LEOG3AOnIY5oeA0ysqnF/iboz7T3eKRzDoKepTLLIxaQ0zHKMfcQrMFfs2nu3vNM2XmJy53YMPdavxwr+BcDev+hiUVsOIHuIpfS65UHZOAFs/wKmbbtclPwqwTQcNb7ba+qDXXgnakamDfP6tToPe0Ri/CozrGRm8Kju+58EsA+BtTcWK/uS/gp5M77vz6azC9k3"
   }
 }
