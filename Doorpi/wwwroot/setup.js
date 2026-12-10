@@ -392,7 +392,7 @@ let _setupSyncMessage = '';
             <button class="setup-section-header setup-focusable" data-section="apikey">
                 <span class="setup-section-step">03</span>
                 <span class="setup-section-label" data-i18n="setupSectionApiKey"></span>
-                <span class="setup-section-status required-empty" id="statusApiKey"></span>
+                <span class="setup-section-status " id="statusApiKey"></span>
                 ${chevron}
             </button>
             <div class="setup-section-body">
@@ -468,11 +468,11 @@ let _setupSyncMessage = '';
     const layoutSection = container.querySelector('#setupSectionLayout');
     const syncSection = container.querySelector('#setupSectionGoogleSync');
     if (apiSection && identitySection && layoutSection && syncSection) {
-        layoutSection.after(apiSection);
-        apiSection.after(identitySection);
-        identitySection.after(syncSection);
-        apiSection.querySelector('.setup-section-step').textContent = '02';
-        identitySection.querySelector('.setup-section-step').textContent = '03';
+        layoutSection.after(identitySection);
+        identitySection.after(apiSection);
+        apiSection.after(syncSection);
+        apiSection.querySelector('.setup-section-step').textContent = '03';
+        identitySection.querySelector('.setup-section-step').textContent = '02';
     }
 
     if (typeof applyI18n === 'function') applyI18n();
@@ -675,11 +675,11 @@ function _updateStatus() {
         statusId.className = 'setup-section-status ' + (nameDone ? 'done' : 'required-empty');
     }
 
-    const apiDone = !!_currUser.importCloud;
+    const apiDone = !!_currUser.apiKey?.trim();
     const statusApi = document.getElementById('statusApiKey');
     if (statusApi) {
         statusApi.textContent = apiDone ? '✓' : '';
-        statusApi.className = 'setup-section-status ' + (apiDone ? 'done' : 'required-empty');
+        statusApi.className = 'setup-section-status ' + (apiDone ? 'done' : '');
     }
 
     const folderCount = _currUser.folders.length;
@@ -973,7 +973,7 @@ function _setupShowRegistration(preferredSectionId = '') {
     if (finish) finish.textContent = _isAddingUserMode
         ? (typeof t === 'function' ? t('addUsuario', 'Adicionar usuário') : 'Adicionar usuário')
         : (typeof t === 'function' ? t('setupStep4Finish', 'Concluir') : 'Concluir');
-    const firstSection = document.getElementById(preferredSectionId || (_currUser?.importCloud ? 'setupSectionFolders' : 'setupSectionApiKey'));
+    const firstSection = document.getElementById(preferredSectionId || (_currUser?.importCloud ? 'setupSectionFolders' : 'setupSectionIdentity'));
     if (firstSection) _expandSection(firstSection);
     requestAnimationFrame(() => firstSection?.querySelector('.setup-section-header')?.focus());
 }
@@ -1349,13 +1349,6 @@ function _validateAndFinish() {
     for (let i = 0; i < _setupUsers.length; i++) {
         const u = _setupUsers[i];
         if (u.importCloud) continue;
-        if (!u.apiKey.trim()) {
-            _currUser = u; _loadCurrentUserIntoForm(); _renderSetupUsers();
-            _expandSection(document.getElementById('setupSectionApiKey'));
-            _setSetupApiHint('steamGridKeyRequired', true);
-            setTimeout(() => { _shakeField(document.getElementById('setupApiInput')); document.getElementById('setupApiInput')?.focus(); }, 80);
-            return;
-        }
         if (!u.name) {
             _currUser = u; _loadCurrentUserIntoForm(); _renderSetupUsers();
             _expandSection(document.getElementById('setupSectionIdentity'));

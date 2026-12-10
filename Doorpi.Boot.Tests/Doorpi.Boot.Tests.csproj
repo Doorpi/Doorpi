@@ -6,6 +6,11 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Doorpi.Storage/Doorpi.Storage.csproj" />
+    <PackageReference Include="System.Management" Version="7.0.2" />
+    <Compile Include="../DoorpiWindowsUpdateHelper/WelcomeScreen.cs" Link="WelcomeScreen.cs" />
+    <Compile Include="../DoorpiWindowsUpdateHelper/AutomaticSignIn.cs" Link="AutomaticSignIn.cs" />
+    <Compile Include="../DoorpiWindowsUpdateHelper/LogonCredential.cs" Link="LogonCredential.cs" />
     <Compile Include="../Doorpi/Boot/BootSessionSignals.cs" Link="BootSessionSignals.cs" />
     <Compile Include="../Doorpi/Boot/BootSessionSupervisor.cs" Link="BootSessionSupervisor.cs" />
     <Compile Include="../Doorpi/Boot/BootConfiguration.cs" Link="BootConfiguration.cs" />

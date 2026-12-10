@@ -10,6 +10,7 @@
     <Compile Include="../Doorpi/SaveSessionJob.cs" Link="SaveSessionJob.cs" />
     <Compile Include="../Doorpi/SaveLaunchRoute.cs" Link="SaveLaunchRoute.cs" />
     <Compile Include="../Doorpi/LaunchCommand.cs" Link="LaunchCommand.cs" />
+    <Compile Include="../Doorpi/EpicInstallations.cs" Link="EpicInstallations.cs" />
     <Compile Include="../Doorpi/StorageUninstallEvidence.cs" Link="StorageUninstallEvidence.cs" />
   </ItemGroup>
 </Project>

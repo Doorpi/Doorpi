@@ -584,7 +584,7 @@ const CardInteraction = (() => {
 
         heroTimer = setTimeout(() => {
             if (currentActiveCard === card && typeof switchHeroBackground === 'function') {
-                switchHeroBackground(bgSrc, null, heroSrc); // null = não setar logo aqui
+                switchHeroBackground(bgSrc, null, heroSrc, { card }); // null = não setar logo aqui
                 window.updateHomeFeatureStage?.(card);
             }
         }, heroDelay);
@@ -634,7 +634,7 @@ const CardInteraction = (() => {
                 || card.dataset.staticHorizontal || card.dataset.horizontal
                 || bgSrc;
             if (typeof switchHeroBackground === 'function') {
-                switchHeroBackground(bgSrc, null, heroSrc);
+                switchHeroBackground(bgSrc, null, heroSrc, { card });
             }
         }
     }
@@ -686,7 +686,7 @@ const CardInteraction = (() => {
             || card.dataset.horizontal || card.dataset.staticHorizontal
             || liveBgSrc;
         if (typeof switchHeroBackground === 'function') {
-            switchHeroBackground(liveBgSrc, null, liveHeroSrc);
+            switchHeroBackground(liveBgSrc, null, liveHeroSrc, { card });
         }
 
         // updateHomeFeatureStage owns the logo, including animated/static fallback.

@@ -98,6 +98,7 @@ AGENTS.md
 /Doorpi/wwwroot/native-assets/README.md
 /ThemeSDK/README.md
 /ThemeSDK/ORBIT.md
+/ThemeSDK/examples/
 
 # Local SQLite state, journals and migration snapshots
 *.db

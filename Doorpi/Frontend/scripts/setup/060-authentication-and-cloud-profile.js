@@ -139,7 +139,7 @@ function _setupShowRegistration(preferredSectionId = '') {
     if (finish) finish.textContent = _isAddingUserMode
         ? (typeof t === 'function' ? t('addUsuario', 'Adicionar usuário') : 'Adicionar usuário')
         : (typeof t === 'function' ? t('setupStep4Finish', 'Concluir') : 'Concluir');
-    const firstSection = document.getElementById(preferredSectionId || (_currUser?.importCloud ? 'setupSectionFolders' : 'setupSectionApiKey'));
+    const firstSection = document.getElementById(preferredSectionId || (_currUser?.importCloud ? 'setupSectionFolders' : 'setupSectionIdentity'));
     if (firstSection) _expandSection(firstSection);
     requestAnimationFrame(() => firstSection?.querySelector('.setup-section-header')?.focus());
 }

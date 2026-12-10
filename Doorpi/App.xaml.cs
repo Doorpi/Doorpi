@@ -54,6 +54,7 @@ namespace Doorpi
             BootStartupTrace.Initialize(DoorpiPaths.LogsFolder, selection.Source is "argument" or "experiment" ||
                 args.Any(arg => arg.Equals("--doorpi-boot-trace", StringComparison.OrdinalIgnoreCase)));
             DoorpiBootDiagnostics.Log("startup-route", $"shellEntry={shellEntry} path={selection.Path} source={selection.Source} issue={selection.Issue}");
+            if (shellEntry) DoorpiBootDiagnostics.LogWelcomeScreenSettings();
             if (!await BootProcessHandoff.WaitAsync(args))
             {
                 DoorpiBootDiagnostics.Log("startup-parent-handoff-failed");
@@ -68,9 +69,7 @@ namespace Doorpi
             if (!acquired) { _instance.Dispose(); _instance = null; Shutdown(); return; }
             if (shellEntry && selection.Path == BootStartupPath.Monitored)
             {
-                // Only the host opens/migrates application state. The monitor
-                // launches it immediately and creates native UI only for recovery.
-                DoorpiBootDiagnostics.Log("boot-monitor-start", "preparation=child storage=child");
+                DoorpiBootDiagnostics.Log("boot-monitor-start", "prelude=monitor storage=child");
                 _ = RunShellBootstrapAsync(prepareInChild: true);
                 return;
             }
@@ -81,13 +80,13 @@ namespace Doorpi
                 await RunCoordinatedShellStartupAsync(args);
                 return;
             }
-            if (!await PrepareApplicationStateAsync()) return;
             if (bootstrap)
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 _ = RunShellBootstrapAsync();
                 return;
             }
+            if (!await PrepareApplicationStateAsync()) return;
             try
             {
                 CreateMainWindow();
@@ -116,13 +115,18 @@ namespace Doorpi
             return window;
         }
 
-        private async Task<bool> PrepareApplicationStateAsync()
+        private async Task<bool> PrepareApplicationStateAsync(bool prepareShell = false)
         {
             if (await HandoffInterruptedUpdateAsync()) return false;
             // Import and integrity checks complete before any UI reports startup health.
             // The coordinated host can show its native prelude while this work runs.
-            using (BootStartupTrace.Measure("application-storage"))
-                await Task.Run(() => Doorpi.Storage.StateStorage.Initialize(DoorpiPaths.AppDataFolder));
+            var storage = Task.Run(() =>
+            {
+                using (BootStartupTrace.Measure("application-storage"))
+                    Doorpi.Storage.StateStorage.Initialize(DoorpiPaths.AppDataFolder);
+            });
+            if (prepareShell) await Task.WhenAll(storage, PrepareCompatibilityShellAsync());
+            else await storage;
             return true;
         }
 

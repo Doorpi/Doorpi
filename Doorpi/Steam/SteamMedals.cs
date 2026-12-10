@@ -10,7 +10,7 @@ public static class SteamMedals
         return valid && double.IsFinite(percent) && percent >= 0 && percent <= 100 ? percent : null;
     }
     public static string? Classify(double? percent) => percent is null || !double.IsFinite(percent.Value) || percent < 0 || percent > 100
-        ? null : percent <= 5 ? "gold" : percent <= 15 ? "silver" : percent <= 30 ? "bronze" : "iron";
+        ? null : percent <= 7 ? "gold" : percent <= 20 ? "silver" : percent <= 50 ? "bronze" : "iron";
 
     public static IOrderedEnumerable<SteamAchievementData> InDisplayOrder(IEnumerable<SteamAchievementData> achievements)
         => achievements.OrderByDescending(item => item.Unlocked)

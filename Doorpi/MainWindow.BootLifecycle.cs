@@ -104,7 +104,8 @@ public partial class MainWindow
                                 focused: document.hasFocus(),
                                 visibility: document.visibilityState,
                                 paint: performance.getEntriesByType('paint').map(p => ({name: p.name, startTime: p.startTime})),
-                                prepared: document.readyState === 'complete' && window.DoorpiIntro?.isPrepared?.() === true,
+                                prepared: window.DoorpiIntro?.isPrepared?.() === true &&
+                                    (window.DoorpiIntro.isFilmPrepared?.() === true || document.readyState === 'complete'),
                                 mediaTime: window.DoorpiIntro?.customPlaybackTime?.() ?? -1,
                                 interactive: window.DoorpiIntro?.isComplete?.() === true && typeof postToHost === 'function' && typeof moveFocus === 'function' &&
                                     (visible('doorpiUserPicker') || visible('setupContainer') ||
@@ -137,7 +138,7 @@ public partial class MainWindow
                         if (_nativeBootIntroWindow != null)
                         {
                             Interlocked.Exchange(ref _nativeBootIntroHandoffComplete, 1);
-                            try { await _nativeBootIntroWindow.FadeOutAndCloseAsync(); }
+                            try { await _nativeBootIntroWindow.ClosePresentationAsync(); }
                             catch (InvalidOperationException) { } // Already closed by the user.
                             finally { _nativeBootIntroWindow = null; }
                         }

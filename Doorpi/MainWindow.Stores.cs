@@ -39,6 +39,7 @@ namespace Doorpi
         private bool _storeTransitionOverlayActive;
         private long _epicTrayGraceUntilUtcTicks;
         private long _epicTrayRestoreUntilUtcTicks;
+        private IntPtr _epicLastMainWindow;
         private long _storeMinimizeAllowedAfterUtcTicks;
         private long _storePendingChildClosedGraceUntilUtcTicks;
         private HashSet<string> _libraryKeysBeforeStore = new(StringComparer.OrdinalIgnoreCase);
@@ -84,25 +85,6 @@ namespace Doorpi
             StoreBlockedUnknown,
             StoreReturningToValid
         }
-
-        private static readonly List<(string Id, string Name, string SgdbQuery)> StoreLauncherCatalog = new()
-        {
-            ("Steam", "Steam", "Steam (Platform)"),
-            ("Epic", "Epic Games", "Epic Games (Platform)"),
-            ("GOG", "GOG", "GOG Galaxy (Platform)"),
-            ("Riot", "Riot Games", "Riot Client"),
-            ("Xbox", "Xbox", "Xbox (Platform)"),
-        };
-
-        private const int RiotStorePreferredGridId = 236742;
-
-        private static string StoreArtworkVersionKey(string storeId, string sgdbQuery)
-            => storeId.Equals("Riot", StringComparison.OrdinalIgnoreCase)
-                ? $"{sgdbQuery}|grid={RiotStorePreferredGridId}|store-art-v2"
-                : storeId.Equals("Steam", StringComparison.OrdinalIgnoreCase) ||
-                  storeId.Equals("Xbox", StringComparison.OrdinalIgnoreCase)
-                    ? $"{sgdbQuery}|preferred-index=1|store-art-v3"
-                    : $"{sgdbQuery}|store-art-v2";
 
         private static readonly Dictionary<string, bool> DefaultStoreAutoAdd = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -466,12 +448,23 @@ namespace Doorpi
             HashSet<string> storeSnapshot,
             CancellationToken cancellationToken)
         {
+            string owner = currentUserId;
+            long generation = Interlocked.Read(ref _themeProfileGeneration);
             await _cacheLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 var apps = GetInstalledAppsForStore(storeId, includeIcons: false);
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!IsCurrentSession(owner, generation)) throw new OperationCanceledException();
 
+                if (IsEpicStoreId(storeId))
+                {
+                    // A game removed and reinstalled during this session is a new install again.
+                    var installed = apps.SelectMany(AutoAddKeysForApp).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    storeSnapshot.IntersectWith(installed);
+                    lock (_storeLibraryMonitorLock)
+                        _storeKeysProcessedDuringSession.IntersectWith(installed);
+                }
                 var cache = LoadAppCache() ?? new AppCacheModel();
                 var previousApps = GetCachedAppsForStore(cache, storeId).ToList();
                 bool cacheChanged = ReplaceCachedStoreApps(cache, storeId, apps);
@@ -521,11 +514,14 @@ namespace Doorpi
 
         private async Task ProcessNewStoreAppsAsync(string storeId, HashSet<string> storeSnapshot, CancellationToken cancellationToken)
         {
+            string owner = currentUserId;
+            long generation = Interlocked.Read(ref _themeProfileGeneration);
             var result = await RefreshStoreAppsAndFindChangesAsync(
                 storeId,
                 storeSnapshot,
                 cancellationToken).ConfigureAwait(false);
 
+            if (!IsCurrentSession(owner, generation) || cancellationToken.IsCancellationRequested) return;
             var newApps = result.NewApps;
             newApps = newApps
                 .Where(IsAutoAddEligiblePlatformGame)
@@ -625,7 +621,15 @@ namespace Doorpi
                     while (!cts.IsCancellationRequested)
                     {
                         await Task.Delay(TimeSpan.FromSeconds(12), cts.Token).ConfigureAwait(false);
-                        await ProcessNewStoreAppsAsync(storeId, snapshot, cts.Token).ConfigureAwait(false);
+                        try
+                        {
+                            await ProcessNewStoreAppsAsync(storeId, snapshot, cts.Token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (IsEpicStoreId(storeId) &&
+                            ex is IOException or InvalidDataException or JsonException)
+                        {
+                            Debug.WriteLine("[Epic] Nova tentativa de leitura do inventário no próximo ciclo: " + ex.Message);
+                        }
                     }
                 }
                 catch (OperationCanceledException) { }
@@ -2667,6 +2671,7 @@ namespace Doorpi
 
         private void BeginStoreLauncherSession(string storeId)
         {
+            _epicLastMainWindow = IntPtr.Zero;
             _isStoreLauncherSession = true;
             _storePausedByDoorpi = false;
             _storeMouseModeRequested = false;
@@ -2931,6 +2936,7 @@ namespace Doorpi
 
         private static bool IsStoreMainWindowLookupAwaited(string storeId, string exePath)
             => IsSteamStoreWindowLookup(storeId, exePath) ||
+               IsEpicStoreId(storeId) ||
                string.Equals(storeId, "Xbox", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(Path.GetFileNameWithoutExtension(exePath), "xboxpcapp", StringComparison.OrdinalIgnoreCase) ||
                IsRiotStoreId(storeId) ||
@@ -3047,7 +3053,7 @@ namespace Doorpi
             return true;
         }
 
-        private bool TryFindEpicWindow(string exePath, out Process process, out IntPtr hwnd)
+        private bool TryFindEpicWindow(string exePath, out Process process, out IntPtr hwnd, bool includeMinimized = false)
         {
             process = null!;
             hwnd = IntPtr.Zero;
@@ -3058,10 +3064,9 @@ namespace Doorpi
 
             foreach (var candidateHwnd in EnumerateTopLevelWindows())
             {
-                if (!IsWindowVisible(candidateHwnd) || IsIconic(candidateHwnd))
-                    continue;
-
-                if (!IsEpicRealStoreWindowSize(candidateHwnd))
+                bool minimized = IsIconic(candidateHwnd);
+                if (!IsWindowVisible(candidateHwnd) || (minimized && !includeMinimized) ||
+                    (!minimized && IsWindowCloaked(candidateHwnd)))
                     continue;
 
                 GetWindowProcessId(candidateHwnd, out uint pidRaw);
@@ -3073,13 +3078,25 @@ namespace Doorpi
 
                 string name = SafeProcessName(candidateProcess);
                 string path = SafeProcessPath(candidateProcess);
-                if (!IsEpicLauncherProcess(name, path))
+                if (!IsEpicLauncherProcess(name, path) || (!string.IsNullOrEmpty(exePath) &&
+                    !PathsEqual(path, exePath)))
                 {
                     candidateProcess.Dispose();
                     continue;
                 }
 
-                int score = 50;
+                string windowClass = GetWindowClassNameSafe(candidateHwnd);
+                bool tauri = windowClass.Equals("Tauri Window", StringComparison.OrdinalIgnoreCase);
+                bool legacy = !File.Exists(Path.Combine(Path.GetDirectoryName(exePath) ?? "", "EpicGamesLauncherUpdate.exe"));
+                bool legacyWindow = legacy && (minimized ? candidateHwnd == _epicLastMainWindow :
+                    IsEpicRealStoreWindowSize(candidateHwnd));
+                if ((!tauri && !legacyWindow) ||
+                    (tauri && GetWindow(candidateHwnd, GW_OWNER) != IntPtr.Zero))
+                {
+                    candidateProcess.Dispose();
+                    continue;
+                }
+                int score = tauri ? 150 : 50;
                 if (!string.IsNullOrWhiteSpace(path) && PathsEqual(path, exePath)) score += 80;
                 if (GetWindowRect(candidateHwnd, out RECT rect)) score += Math.Min(40, (rect.Width * rect.Height) / 50000);
 
@@ -3101,6 +3118,7 @@ namespace Doorpi
 
             process = bestProcess;
             hwnd = bestHwnd;
+            _epicLastMainWindow = hwnd;
             return true;
         }
 
@@ -4058,6 +4076,7 @@ namespace Doorpi
                 try
                 {
                     int missingWindowCount = 0;
+                    DateTime? epicHandoffSince = null;
 
                     while (!token.IsCancellationRequested &&
                            _isStoreLauncherSession &&
@@ -4111,9 +4130,20 @@ namespace Doorpi
                         bool processAlive = IsActiveStoreLauncherProcessAlive();
                         if (!processAlive)
                         {
+                            if (IsEpicStoreId(_activeStoreId) && !string.IsNullOrEmpty(_storeLauncherExe))
+                            {
+                                epicHandoffSince ??= DateTime.UtcNow;
+                                if (HasEpicMaintenanceProcess(_storeLauncherExe)) epicHandoffSince = DateTime.UtcNow;
+                                if (DateTime.UtcNow - epicHandoffSince.Value < TimeSpan.FromSeconds(3))
+                                {
+                                    await Task.Delay(300, token).ConfigureAwait(false);
+                                    continue;
+                                }
+                            }
                             Dispatcher.Invoke(CloseStoreSessionCompletely);
                             return;
                         }
+                        epicHandoffSince = null;
 
                         bool hasVisibleWindow = false;
                         try
@@ -4349,6 +4379,12 @@ namespace Doorpi
                 return;
             }
 
+            if (IsEpicStoreId(_activeStoreId) && !string.IsNullOrWhiteSpace(_storeLauncherExe))
+            {
+                _ = ResumeEpicStoreWindowAsync(_storeLauncherExe, _storeSessionId);
+                return;
+            }
+
             Process? proc = _storeLauncherProcess;
             if (proc == null || SafeHasExited(proc))
             {
@@ -4372,33 +4408,6 @@ namespace Doorpi
                     {
                         hwnd = FindVisibleWindowForProcess(p.Id);
                         if (hwnd != IntPtr.Zero) { proc = p; break; }
-                    }
-                }
-
-                if (hwnd == IntPtr.Zero &&
-                    IsEpicStoreId(_activeStoreId) &&
-                    !string.IsNullOrWhiteSpace(_storeLauncherExe))
-                {
-                    Interlocked.Exchange(ref _epicTrayRestoreUntilUtcTicks,
-                        DateTime.UtcNow.AddSeconds(12).Ticks);
-                    RequestEpicMainWindow(_storeLauncherExe);
-                    for (int i = 0; i < 24; i++)
-                    {
-                        if (TryFindStoreWindow(_activeStoreId ?? "", _storeLauncherExe, out var epicProc, out var epicHwnd))
-                        {
-                            proc = epicProc;
-                            hwnd = epicHwnd;
-                            break;
-                        }
-
-                        if (_storeChildGameActive &&
-                            _gameSessionActive &&
-                            string.Equals(_gameSessionParentKind, "store", StringComparison.OrdinalIgnoreCase))
-                        {
-                            return;
-                        }
-
-                        Thread.Sleep(120);
                     }
                 }
 
@@ -4634,6 +4643,29 @@ namespace Doorpi
 
         private static bool IsEpicStoreId(string? storeId)
             => string.Equals(storeId, "Epic", StringComparison.OrdinalIgnoreCase);
+
+        private static readonly string[] EpicMaintenanceNames =
+            { "EpicGamesLauncherUpdate", "EpicGamesLauncherSetup", "EpicGamesLauncherMigrate" };
+
+        private static bool IsEpicMaintenanceProcess(string name)
+            => EpicMaintenanceNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+
+        private static bool HasEpicMaintenanceProcess(string launcherExe)
+        {
+            string? directory = Path.GetDirectoryName(launcherExe);
+            if (string.IsNullOrEmpty(directory)) return false;
+            foreach (string name in EpicMaintenanceNames)
+            {
+                bool matched = false;
+                foreach (var process in Process.GetProcessesByName(name))
+                {
+                    using (process)
+                        matched |= PathsEqual(SafeProcessPath(process), Path.Combine(directory, name + ".exe"));
+                }
+                if (matched) return true;
+            }
+            return false;
+        }
 
         private static bool IsEpicLauncherProcess(string name, string path)
         {
@@ -4975,6 +5007,28 @@ namespace Doorpi
             catch { }
         }
 
+        private async Task ResumeEpicStoreWindowAsync(string exePath, int sessionId)
+        {
+            Interlocked.Exchange(ref _epicTrayRestoreUntilUtcTicks, DateTime.UtcNow.AddSeconds(12).Ticks);
+            for (int attempt = 0; attempt < 60; attempt++)
+            {
+                if (!_isStoreLauncherSession || _storeSessionId != sessionId || _storePausedByDoorpi ||
+                    IsStoreChildGameBlockingStoreControls()) return;
+                if (TryFindEpicWindow(exePath, out var process, out var hwnd, includeMinimized: true))
+                {
+                    RestoreStoreWindow(process, hwnd);
+                    return;
+                }
+                if (attempt == 0) RequestEpicMainWindow(exePath);
+                await Task.Delay(150);
+            }
+            if (_storeSessionId == sessionId && _isStoreLauncherSession)
+            {
+                SendGameLaunchStatus("gameLaunchDone");
+                ShowExecutionLockForStore();
+            }
+        }
+
         private static void RequestEpicMainWindow(string? exePath)
         {
             if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
@@ -5038,15 +5092,21 @@ namespace Doorpi
             string? exe = _storeLauncherExe;
             bool wasWeb = _storeSessionKind == "web";
             bool hadStoreChildGame = _storeChildGameActive;
+            bool closingEpic = !wasWeb && IsEpicStoreId(storeId) && !string.IsNullOrWhiteSpace(exe);
+            if (closingEpic && !StopEpicLauncher(exe!))
+            {
+                ShowExecutionLockForStore();
+                return;
+            }
             bool shouldKillRiotClient =
                 IsRiotStoreId(storeId) &&
                 !hadStoreChildGame &&
                 !IsLockedGameProcessAlive() &&
                 !IsPendingLaunchProcessAlive();
-            var capturedAttachedWindows = !wasWeb
+            var capturedAttachedWindows = !wasWeb && !closingEpic
                 ? GetStoreAttachedWindowsForClose()
                 : new HashSet<IntPtr>();
-            var capturedStoreProcessIds = !wasWeb
+            var capturedStoreProcessIds = !wasWeb && !closingEpic
                 ? GetStoreLauncherProcessIdsForClose()
                 : new HashSet<int>();
             bool closingXboxStore = string.Equals(storeId, "Xbox", StringComparison.OrdinalIgnoreCase);
@@ -5116,7 +5176,7 @@ namespace Doorpi
                 Dispatcher.Invoke(() => CloseYouTubeInline(skipStoreCompletion: true));
             else
             {
-                if (!string.IsNullOrEmpty(exe) || shouldKillRiotClient || closingXboxStore)
+                if ((!closingEpic && !string.IsNullOrEmpty(exe)) || shouldKillRiotClient || closingXboxStore)
                 {
                     _ = Task.Run(() =>
                     {
@@ -5241,6 +5301,39 @@ namespace Doorpi
                 try { await HandleStoreSessionClosedAsync(snapshot, storeId, storeSnapshot).ConfigureAwait(false); }
                 catch (Exception ex) { Debug.WriteLine("[Store] Revalidação: " + ex.Message); }
             });
+        }
+
+        private bool StopEpicLauncher(string exe)
+        {
+            var owned = new List<Process>();
+            try
+            {
+                using var host = Process.GetCurrentProcess();
+                foreach (var candidate in Process.GetProcessesByName("EpicGamesLauncher"))
+                {
+                    if (candidate.SessionId == host.SessionId && PathsEqual(SafeProcessPath(candidate), exe))
+                        owned.Add(candidate);
+                    else candidate.Dispose();
+                }
+                var roots = owned.Select(p => p.Id).ToHashSet();
+                var parents = SnapshotParentProcessIds();
+                foreach (string helper in new[] { "msedgewebview2", "EpicWebHelper" })
+                {
+                    foreach (var candidate in Process.GetProcessesByName(helper))
+                    {
+                        if (HasAncestorInGroup(candidate.Id, parents, roots)) owned.Add(candidate);
+                        else candidate.Dispose();
+                    }
+                }
+                foreach (var process in owned)
+                {
+                    try { if (!process.HasExited) process.Kill(); }
+                    catch (InvalidOperationException) when (SafeHasExited(process)) { }
+                }
+                return owned.All(process => process.WaitForExit(1500));
+            }
+            catch (Exception ex) { Debug.WriteLine("[Epic] Encerramento: " + ex.Message); return false; }
+            finally { foreach (var process in owned) process.Dispose(); }
         }
 
         private static void KillLauncherProcessTree(string? launcherExe, IEnumerable<int>? capturedProcessIds = null)
@@ -5496,8 +5589,9 @@ namespace Doorpi
             var stores = new List<MediaAppModel>();
             bool changed = false;
 
-            foreach (var (id, name, sgdbQuery) in StoreLauncherCatalog)
+            foreach (var store in StoreCatalog)
             {
+                var (id, name) = (store.Id, store.Name);
                 if (!IsCurrentSession(owner, generation)) return;
                 byId.TryGetValue(id, out var entry);
                 entry ??= new MediaAppModel { Id = id, Name = name, Type = "store", Url = id, OwnerUserId = owner, DateAdded = DateTime.Now };
@@ -5529,53 +5623,11 @@ namespace Doorpi
                     changed = true;
                 }
 
-                string desiredAssetQuery = StoreArtworkVersionKey(id, sgdbQuery);
-                bool refreshStoreArt =
-                    !string.Equals(entry.AssetQuery, desiredAssetQuery, StringComparison.OrdinalIgnoreCase);
-
-                if (string.IsNullOrEmpty(entry.GridImage) ||
-                    string.IsNullOrEmpty(entry.GridHorizontalImage) ||
-                    string.IsNullOrEmpty(entry.HeroImage) ||
-                    string.IsNullOrEmpty(entry.LogoImage) ||
-                    refreshStoreArt)
-                {
-                    try
-                    {
-                        int preferredArtworkIndex =
-                            string.Equals(id, "Steam", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(id, "Xbox", StringComparison.OrdinalIgnoreCase)
-                                ? 1
-                                : 0;
-                        var (gridUrl, horizontalUrl, heroUrl, logoUrl) =
-                            await FetchMediaAppAssetsAsync(
-                                name,
-                                sgdbQuery,
-                                preferredArtworkIndex).ConfigureAwait(false);
-                        if (string.Equals(id, "Riot", StringComparison.OrdinalIgnoreCase))
-                        {
-                            gridUrl = await TryGetSteamGridImageUrlByIdAsync(RiotStorePreferredGridId).ConfigureAwait(false)
-                                      ?? gridUrl;
-                        }
-                        string safeName = "store_" + StableAssetName(id);
-                        var tGrid = gridUrl != null ? DownloadImageAsync(gridUrl, gridFolder, safeName) : Task.FromResult<string?>(null);
-                        var tHorizontal = horizontalUrl != null ? DownloadImageAsync(horizontalUrl, gridHorizontalFolder, safeName + "_h") : Task.FromResult<string?>(null);
-                        var tHero = heroUrl != null ? DownloadImageAsync(heroUrl, heroFolder, safeName) : Task.FromResult<string?>(null);
-                        var tLogo = logoUrl != null ? DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo") : Task.FromResult<string?>(null);
-                        await Task.WhenAll(tGrid, tHorizontal, tHero, tLogo).ConfigureAwait(false);
-
-                        bool downloadedAnyAsset = false;
-                        if (tGrid.Result != null) { entry.GridImage = $"https://data.local/images/grid/{Path.GetFileName(tGrid.Result)}"; entry.GridStaticImage = ""; changed = true; downloadedAnyAsset = true; }
-                        if (tHorizontal.Result != null) { entry.GridHorizontalImage = $"https://data.local/images/grid-horizontal/{Path.GetFileName(tHorizontal.Result)}"; entry.GridHorizontalStaticImage = ""; changed = true; downloadedAnyAsset = true; }
-                        if (tHero.Result != null) { entry.HeroImage = $"https://data.local/images/hero/{Path.GetFileName(tHero.Result)}"; entry.HeroStaticImage = ""; changed = true; downloadedAnyAsset = true; }
-                        if (tLogo.Result != null) { entry.LogoImage = $"https://data.local/images/logo/{Path.GetFileName(tLogo.Result)}"; entry.LogoStaticImage = ""; changed = true; downloadedAnyAsset = true; }
-                        if (downloadedAnyAsset)
-                        {
-                            entry.AssetQuery = desiredAssetQuery;
-                            changed = true;
-                        }
-                    }
-                    catch (Exception ex) { Debug.WriteLine($"[Store] Arte {id}: {ex.Message}"); }
-                }
+                string folder = "stores/" + id.ToLowerInvariant();
+                if (string.IsNullOrEmpty(entry.GridImage)) { entry.GridImage = FindNativeAssetUrl(folder, "grid"); changed = true; }
+                if (string.IsNullOrEmpty(entry.GridHorizontalImage)) { entry.GridHorizontalImage = FindNativeAssetUrl(folder, "grid-horizontal"); changed = true; }
+                if (string.IsNullOrEmpty(entry.HeroImage)) { entry.HeroImage = FindNativeAssetUrl(folder, "hero"); changed = true; }
+                if (string.IsNullOrEmpty(entry.LogoImage)) { entry.LogoImage = FindNativeAssetUrl(folder, "logo"); changed = true; }
 
                 entry.Name = name;
                 entry.Type = "store";
@@ -5711,6 +5763,19 @@ namespace Doorpi
 
         private static string? ResolveEpicExe()
         {
+            try
+            {
+                using var key = Registry.ClassesRoot.OpenSubKey(@"com.epicgames.launcher\shell\open\command");
+                if (LaunchCommand.TryParse(key?.GetValue(null) as string, out var handler) && handler != null &&
+                    Path.IsPathFullyQualified(handler.FileName) &&
+                    string.Equals(Path.GetFileName(handler.FileName), "EpicGamesLauncher.exe", StringComparison.OrdinalIgnoreCase) &&
+                    File.Exists(handler.FileName)) return handler.FileName;
+            }
+            catch (Exception ex) { Debug.WriteLine("Epic protocol: " + ex.Message); }
+            string perUser = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Epic Games", "Launcher", "EpicGamesLauncher.exe");
+            if (File.Exists(perUser)) return perUser;
+
             var candidates = new List<string>();
 
             void AddCandidate(string? path)

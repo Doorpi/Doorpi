@@ -42,6 +42,7 @@ if (args.Contains("--doorpi-main"))
 
 void Assert(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("PASS " + name); }
 var fixture = Path.GetFullPath(Path.Combine("artifacts", "boot-startup-tests", Guid.NewGuid().ToString("N")));
+WelcomeScreenChecks.Run(fixture);
 Directory.CreateDirectory(fixture);
 string experiment = Path.Combine(fixture, BootStartupSelection.FileName);
 Assert(BootStartupSelection.Read(Array.Empty<string>(), experiment).Path == BootStartupPath.Monitored, "default uses the recovery monitor");

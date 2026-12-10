@@ -1954,10 +1954,11 @@ namespace Doorpi
                         using var candidateProcess = Process.GetProcessById(pid);
                         string name = SafeProcessName(candidateProcess);
                         string path = SafeProcessPath(candidateProcess);
-                        if (!IsEpicLauncherProcess(name, path))
+                        bool isHelper = IsEpicMaintenanceProcess(name);
+                        if (!isHelper && !IsEpicLauncherProcess(name, path))
                             return true;
 
-                        if (IsEpicRealStoreWindowSize(candidateHwnd))
+                        if (!isHelper && IsEpicRealStoreWindowSize(candidateHwnd))
                             return true;
 
                         bool processBelongsToInstall;

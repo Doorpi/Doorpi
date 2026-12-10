@@ -138,6 +138,50 @@ const CardRenderer = (() => {
         queue(item.logo, 'staticLogo', 'LogoStatic');
     }
 
+    const webIconColors = new Map();
+
+    async function sampleWebIconColor(src) {
+        const image = new Image();
+        image.crossOrigin = 'anonymous';
+        image.src = src;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 24;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, 0, 0, 24, 24);
+        const pixels = ctx.getImageData(0, 0, 24, 24).data;
+        const buckets = new Map();
+        let opaque = 0;
+        for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i + 3] < 160) continue;
+            opaque++;
+            const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+            if (Math.max(r, g, b) - Math.min(r, g, b) < 48) continue;
+            const key = ((r >> 6) << 4) | ((g >> 6) << 2) | (b >> 6);
+            const bin = buckets.get(key) || { count: 0, r: 0, g: 0, b: 0 };
+            bin.count++; bin.r += r; bin.g += g; bin.b += b;
+            buckets.set(key, bin);
+        }
+        const best = [...buckets.values()].sort((a, b) => b.count - a.count)[0];
+        if (!best || best.count < opaque * .06) return 'transparent';
+        const rgb = [best.r, best.g, best.b].map(sum => Math.round(sum / best.count));
+        return 'rgba(' + rgb.join(',') + ',.24)';
+    }
+
+    function syncWebIconBackground(card) {
+        const src = card.dataset.vertical;
+        const automatic = card.dataset.channel === 'media' && card.dataset.appType === 'browser' &&
+            /^https:\/\/data\.local\/images\/grid\/web_[a-f0-9]{10}_[a-f0-9]{16}\.(png|jpg|webp)$/i.test(src);
+        card.classList.toggle('web-manifest-icon', automatic);
+        card.style.removeProperty('--web-icon-halo');
+        if (!automatic) return;
+        if (!webIconColors.has(src)) webIconColors.set(src, sampleWebIconColor(src).catch(() => 'transparent'));
+        webIconColors.get(src).then(color => {
+            if (card.dataset.vertical === src && card.classList.contains('web-manifest-icon'))
+                card.style.setProperty('--web-icon-halo', color);
+        });
+    }
+
     function _syncCardData(card, item, isFeatured) {
         card.dataset.id = item.id || '';
         card.dataset.channel = item.channel || '';
@@ -154,8 +198,10 @@ const CardRenderer = (() => {
         }
         card.dataset.name = item.name || '';
         card.dataset.vertical = item.vertical || '';
+        syncWebIconBackground(card);
         card.dataset.horizontal = item.horizontal || '';
         card.dataset.hero = item.hero || '';
+        card.dataset.igdbHero = String(item.heroSourceUrl?.startsWith('https://images.igdb.com/') === true);
         card.dataset.logo = item.logo || '';
         card.dataset.staticVertical = item.staticVertical || '';
         card.dataset.staticHorizontal = item.staticHorizontal || '';
@@ -243,8 +289,10 @@ const CardRenderer = (() => {
         card.classList.toggle('admin-locked', !!item.isAdminLocked);
 
         card.dataset.vertical = item.vertical || '';
+        syncWebIconBackground(card);
         card.dataset.horizontal = item.horizontal || '';
         card.dataset.hero = item.hero || '';
+        card.dataset.igdbHero = String(item.heroSourceUrl?.startsWith('https://images.igdb.com/') === true);
         card.dataset.logo = item.logo || '';
         card.dataset.staticVertical = item.staticVertical || '';
         card.dataset.staticHorizontal = item.staticHorizontal || '';
@@ -491,9 +539,16 @@ const CardRenderer = (() => {
         if (hasOwn('staticHorizontal')) card.dataset.staticHorizontal = patch.staticHorizontal || '';
         if (hasOwn('staticHero')) card.dataset.staticHero = patch.staticHero || '';
         if (hasOwn('staticLogo')) card.dataset.staticLogo = patch.staticLogo || '';
-        if (hasOwn('vertical')) card.dataset.vertical = patch.vertical || '';
+        if (hasOwn('vertical')) {
+            card.dataset.vertical = patch.vertical || '';
+            syncWebIconBackground(card);
+        }
         if (hasOwn('horizontal')) card.dataset.horizontal = patch.horizontal || '';
-        if (hasOwn('hero')) card.dataset.hero = patch.hero || '';
+        if (hasOwn('hero')) {
+            if (card.dataset.hero !== patch.hero) card.dataset.igdbHero = 'false';
+            card.dataset.hero = patch.hero || '';
+        }
+        if (hasOwn('heroSourceUrl')) card.dataset.igdbHero = String(patch.heroSourceUrl.startsWith('https://images.igdb.com/'));
         if (hasOwn('logo')) card.dataset.logo = patch.logo || '';
         if (hasOwn('iconBase64')) card.dataset.iconBase64 = patch.iconBase64 || '';
         if (hasOwn('trailerSource')) card.dataset.trailerSource = patch.trailerSource || '';
@@ -549,7 +604,7 @@ const CardRenderer = (() => {
                 || card.dataset.staticHorizontal || card.dataset.horizontal
                 || bgSrc);
             if (typeof switchHeroBackground === 'function') {
-                switchHeroBackground(bgSrc, null, heroSrc);
+                switchHeroBackground(bgSrc, null, heroSrc, { card });
             }
         }
         if ((hasOwn('totalPlaytimeMinutes') || hasOwn('lastSessionMinutes')) &&

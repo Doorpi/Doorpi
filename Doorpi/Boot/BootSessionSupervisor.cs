@@ -56,7 +56,6 @@ internal sealed class BootSessionSupervisor
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Doorpi process did not start.");
                 try
                 {
-                    if (_prepareInChild) _experience.TransferForegroundTo(child.Id);
                     DoorpiBootDiagnostics.Log("boot-child-started", $"pid={child.Id} attempt={failures + 1}");
                     var elapsed = Stopwatch.StartNew();
                     bool ready = false, released = false;

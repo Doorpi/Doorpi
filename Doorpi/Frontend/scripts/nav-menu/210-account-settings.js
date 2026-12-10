@@ -186,6 +186,8 @@
                     </div>
 
                     <div class="nav-profile-field" style="margin-top: 10px;">
+                        <label class="nav-profile-field-label" for="navArtworkProvider">${_t('artProvider')}</label>
+                        <button type="button" class="nav-icon-btn" id="navArtworkProvider" ${apiConfigured ? '' : 'disabled'}>${user.ArtworkProvider === 'steamgrid' ? 'SteamGridDB' : 'IGDB'}</button>
                         <span class="nav-profile-field-label">${_t('navProfileApiLabel', 'Chave API SteamGridDB')}</span>
                         <div class="nav-api-row">
                             <input class="nav-profile-field-input" id="navProfApi" readonly value="${maskApi()}" tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="navApiStatus" style="flex:1;" />
@@ -229,6 +231,14 @@
         const photoBtn = body.querySelector('#navProfilePhoto');
         const nameInput = body.querySelector('#navProfName');
         const pinInput = body.querySelector('#navProfPin');
+        const providerButton = body.querySelector('#navArtworkProvider');
+        providerButton.addEventListener('click', () => {
+            const provider = user.ArtworkProvider === 'steamgrid' ? 'igdb' : 'steamgrid';
+            postToHost({action:'setArtworkProvider', profileId:user.Id, provider});
+            user.ArtworkProvider = provider;
+            if (window._doorpiProfile) window._doorpiProfile.ArtworkProvider = provider;
+            providerButton.textContent = provider === 'igdb' ? 'IGDB' : 'SteamGridDB';
+        });
         const apiInput = body.querySelector('#navProfApi');
         const pasteBtn = body.querySelector('#navApiPaste');
         const linkBtn = body.querySelector('#navApiLink');
@@ -682,6 +692,7 @@
             linkBtn.disabled = pasteBtn.disabled = false;
             if (data.reason) { setApiFeedback(data.reason, true); return; }
             apiConfigured = true;
+            providerButton.disabled = false;
             _menuData.user.HasSteamGridApiKey = true;
             if (window._doorpiProfile) window._doorpiProfile.HasSteamGridApiKey = true;
             apiHasDraft = false;

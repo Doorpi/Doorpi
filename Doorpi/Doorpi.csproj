@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <Version>0.4.31</Version>
+    <DoorpiArtworkServiceUrl Condition="'$(DoorpiArtworkServiceUrl)' == '' and '$(Configuration)' == 'Debug'">https://doorpi-artwork-staging.dev-vicentini.workers.dev</DoorpiArtworkServiceUrl>
+    <DoorpiArtworkServiceUrl Condition="'$(DoorpiArtworkServiceUrl)' == ''">https://doorpi-artwork.dev-vicentini.workers.dev</DoorpiArtworkServiceUrl>
     <Platforms>AnyCPU;x64</Platforms>
     <ApplicationIcon>Assets\doorpi.ico</ApplicationIcon>
     <UseWindowsDesktopSdk>true</UseWindowsDesktopSdk>
@@ -20,6 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="ArtworkServiceUrl" Value="$(DoorpiArtworkServiceUrl)" />
     <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
     <ProjectReference Include="..\Doorpi.Storage\Doorpi.Storage.csproj" />
     <ProjectReference Include="..\DoorpiInputBridge\DoorpiInputBridge.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />

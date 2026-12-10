@@ -125,7 +125,7 @@ Check(handler.Calls == 5, "Never-played game caused achievement requests");
 Check(imported.Games[0].Achievements.Single().GlobalUnlockPercent == 0.5, "Global percentages did not match API identity");
 using (var percent = JsonDocument.Parse("\"0.5\"")) Check(SteamMedals.ParsePercent(percent.RootElement) == 0.5, "Steam string percentages were not classified");
 using (var percent = JsonDocument.Parse("\"invalid\"")) Check(SteamMedals.ParsePercent(percent.RootElement) == null, "Invalid rarity became a iron trophy");
-Check(SteamMedals.Classify(0) == "gold" && SteamMedals.Classify(5) == "gold" && SteamMedals.Classify(5.01) == "silver" && SteamMedals.Classify(15) == "silver" && SteamMedals.Classify(15.01) == "bronze" && SteamMedals.Classify(30) == "bronze" && SteamMedals.Classify(30.01) == "iron" && SteamMedals.Classify(100) == "iron" && SteamMedals.Classify(null) == null && SteamMedals.Classify(double.NaN) == null, "Medal thresholds incorrect");
+Check(SteamMedals.Classify(0) == "gold" && SteamMedals.Classify(7) == "gold" && SteamMedals.Classify(7.01) == "silver" && SteamMedals.Classify(20) == "silver" && SteamMedals.Classify(20.01) == "bronze" && SteamMedals.Classify(50) == "bronze" && SteamMedals.Classify(50.01) == "iron" && SteamMedals.Classify(100) == "iron" && SteamMedals.Classify(null) == null && SteamMedals.Classify(double.NaN) == null, "Medal thresholds incorrect");
 handler.Calls = 0;
 await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None);
 Check(handler.Calls == 2, "Unchanged fresh achievements were downloaded again");

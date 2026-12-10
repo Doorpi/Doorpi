@@ -1328,12 +1328,14 @@ public partial class MainWindow
             (!string.IsNullOrWhiteSpace(entry.ShowcaseVerticalImageUrl) &&
              !string.IsNullOrWhiteSpace(entry.HistoryHorizontalImageUrl) &&
              !string.IsNullOrWhiteSpace(entry.ProfileBannerImageUrl))) return;
-        if (string.IsNullOrWhiteSpace(FindProfileForSync(profileId)?.SteamGridApiKey)) return;
+        var profile = FindProfileForSync(profileId);
+        if (profile == null) return;
 
-        (string? Vertical, string? Horizontal, string? Banner, string? Logo) assets = entry.SteamGridGameId > 0
+        (string? Vertical, string? Horizontal, string? Banner, string? Logo) assets = profile.PreferredArtworkProvider == "steamgrid" && entry.SteamGridGameId > 0
             ? await FetchAssetsByGameId(entry.SteamGridGameId).ConfigureAwait(false)
-            : await FetchSteamGridAssetsAsync(entry.Name).ConfigureAwait(false);
+            : await FetchGameArtworkAsync(entry.Name).ConfigureAwait(false);
 
+        if (!IsCurrentSession(profileId, generation)) return;
         bool changed = false;
         if (string.IsNullOrWhiteSpace(entry.ShowcaseVerticalImageUrl) && !string.IsNullOrWhiteSpace(assets.Vertical))
         {

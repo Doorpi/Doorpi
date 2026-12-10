@@ -1318,7 +1318,7 @@ namespace Doorpi
 
         private async Task PopulateEmulatorArtworkUrlsAsync(EmulatorRomPreview game)
         {
-            var assets = await FetchSteamGridAssetsAsync(game.Name).ConfigureAwait(false);
+            var assets = await FetchGameArtworkAsync(game.Name).ConfigureAwait(false);
             game.GridUrl = assets.Item1 ?? "";
             game.HorizontalUrl = assets.Item2 ?? "";
             game.HeroUrl = assets.Item3 ?? "";
@@ -1681,7 +1681,7 @@ namespace Doorpi
                             if (string.IsNullOrWhiteSpace(gridUrl) || string.IsNullOrWhiteSpace(horizontalUrl) ||
                                 string.IsNullOrWhiteSpace(heroUrl) || string.IsNullOrWhiteSpace(logoUrl))
                             {
-                                var assets = await FetchSteamGridAssetsAsync(game.Name).ConfigureAwait(false);
+                                var assets = await FetchGameArtworkAsync(game.Name).ConfigureAwait(false);
                                 gridUrl = string.IsNullOrWhiteSpace(gridUrl) ? assets.Item1 ?? "" : gridUrl;
                                 horizontalUrl = string.IsNullOrWhiteSpace(horizontalUrl) ? assets.Item2 ?? "" : horizontalUrl;
                                 heroUrl = string.IsNullOrWhiteSpace(heroUrl) ? assets.Item3 ?? "" : heroUrl;

@@ -37,6 +37,7 @@ window.AppStore = (() => {
                 staticHero: raw.staticHero || raw.HeroStaticImage || '', staticLogo: raw.staticLogo || raw.LogoStaticImage || '',
                 vertical: raw.imageData || raw.GridImage || raw.vertical || '',
                 horizontal: raw.horizontalImage || raw.GridHorizontalImage || raw.horizontal || '',
+                heroSourceUrl: raw.heroSourceUrl || raw.HeroSourceUrl || '',
                 hero: raw.hero || raw.HeroImage || '', logo: raw.logo || raw.LogoImage || '',
                 trailerSource: raw.trailerSource || raw.TrailerSource || '',
                 trailerType: raw.trailerType || raw.TrailerType || '',
@@ -297,6 +298,9 @@ window.AppStore = (() => {
             if (hasOwn('vertical') || hasOwn('imageData') || hasOwn('GridImage')) normalizedPatch.vertical = firstPresent('vertical', 'imageData', 'GridImage');
             if (hasOwn('horizontal') || hasOwn('horizontalImage') || hasOwn('GridHorizontalImage')) normalizedPatch.horizontal = firstPresent('horizontal', 'horizontalImage', 'GridHorizontalImage');
             if (hasOwn('hero') || hasOwn('HeroImage')) normalizedPatch.hero = firstPresent('hero', 'HeroImage');
+            const heroSource = firstPresent('heroSourceUrl', 'HeroSourceUrl');
+            if (heroSource !== undefined) normalizedPatch.heroSourceUrl = heroSource;
+            else if ('hero' in normalizedPatch && normalizedPatch.hero !== (item || pending).hero) normalizedPatch.heroSourceUrl = '';
             if (hasOwn('logo') || hasOwn('LogoImage')) normalizedPatch.logo = firstPresent('logo', 'LogoImage');
             if (hasOwn('iconBase64') || hasOwn('IconBase64')) normalizedPatch.iconBase64 = firstPresent('iconBase64', 'IconBase64');
             if (patch.assetQuery || patch.AssetQuery) normalizedPatch.assetQuery = patch.assetQuery || patch.AssetQuery;

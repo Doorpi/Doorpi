@@ -101,7 +101,8 @@ namespace Doorpi
                             SendInstalledAppsToUI();
 
  
-                            if (!cachedOnly && (DateTime.Now - _lastCacheBuilt).TotalSeconds > 60)
+                            if (!cachedOnly && ((DateTime.Now - _lastCacheBuilt).TotalSeconds > 60 ||
+                                !GetEpicFingerprint().SetEquals(LoadAppCache()?.EpicFingerprint ?? new())))
                             {
                                 await UpdateAppCacheAsync(verifyFolderContents: true).ConfigureAwait(false);
                                 if (!IsCurrentSession(owner, generation)) return;
@@ -137,19 +138,14 @@ namespace Doorpi
                         Environment.Exit(0);
                     });
                 }
-                else if (action == "shutdownSystem")
+                else if (action is "shutdownSystem" or "restartSystem")
                 {
                     ReleaseAllStuckKeys();
-
-                    Process.Start(new ProcessStartInfo("shutdown.exe", "/s /t 0") { UseShellExecute = false, CreateNoWindow = true });
-                    Dispatcher.Invoke(() => Application.Current.Shutdown());
-                }
-                else if (action == "restartSystem")
-                {
-                    ReleaseAllStuckKeys();
-
-                    Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true });
-                    Dispatcher.Invoke(() => Application.Current.Shutdown());
+                    // Windows closes the session. Keep the current Doorpi screen visible until then.
+                    string arguments = action == "restartSystem" ? "/r /t 0" : "/s /t 0";
+                    using var request = Process.Start(new ProcessStartInfo(
+                        Path.Combine(Environment.SystemDirectory, "shutdown.exe"), arguments)
+                        { UseShellExecute = false, CreateNoWindow = true });
                 }
                 else if (action == "suspendSystem")
                 {
@@ -202,7 +198,7 @@ namespace Doorpi
                 }
                 else if (action == "requestBootMode")
                 {
-                    SendBootModeToUI();
+                    SendBootModeToUI(includeOptions: true);
                 }
                 else if (action == "requestDisplaySettings")
                 {
@@ -404,8 +400,9 @@ namespace Doorpi
                 }
                 else if (action == "setBootMode" && root.TryGetProperty("mode", out var modeEl))
                 {
-                    SetBootMode(modeEl.GetInt32());
-                    SendBootModeToUI();
+                    await ApplyBootModeSelectionAsync(modeEl.GetInt32(),
+                        root.TryGetProperty("automatic", out var automatic) ? automatic.GetBoolean() : null,
+                        !root.TryGetProperty("hideWelcome", out var hideWelcome) || hideWelcome.GetBoolean());
                 }
                 else if (action == "openWindowsUpdateSettings")
                 {
@@ -546,6 +543,10 @@ namespace Doorpi
                         });
                     }
                     catch (Exception ex) { Debug.WriteLine($"Erro ao abrir Xbox Game Bar settings: {ex.Message}"); }
+                }
+                else if (action == "openAccountSettings")
+                {
+                    Process.Start(new ProcessStartInfo("ms-settings:yourinfo") { UseShellExecute = true });
                 }
                 else if (action == "openSignInOptions")
                 {
@@ -1143,15 +1144,32 @@ namespace Doorpi
                         }
                     }
                 }
+                else if (action == "setArtworkProvider")
+                {
+                    var provider = GetStr(root, "provider");
+                    var profile = LoadUserProfile();
+                    if (profile.Id == GetStr(root, "profileId") && profile.Id == currentUserId &&
+                        (provider == "igdb" || (provider == "steamgrid" && !string.IsNullOrWhiteSpace(profile.SteamGridApiKey))))
+                    {
+                        profile.ArtworkProvider = provider;
+                        SaveUserProfile(profile);
+                    }
+                }
                 else if (action == "searchSteamGridArtwork")
                 {
                     string requestId = GetStr(root, "requestId");
                     string query = GetStr(root, "query");
                     string category = GetStr(root, "category");
+                    var artworkProfile = LoadUserProfile();
 
                     _ = Task.Run(async () =>
                     {
-                        var images = await FetchSteamGridImageListAsync(query, category).ConfigureAwait(false);
+                        var igdb = IgdbArtworkListAsync(query, category);
+                        var steamGrid = string.IsNullOrWhiteSpace(artworkProfile.SteamGridApiKey)
+                            ? Task.FromResult(new List<SteamGridArtworkResult>()) : FetchSteamGridImageListAsync(query, category);
+                        await Task.WhenAll(igdb, steamGrid);
+                        var images = (artworkProfile.PreferredArtworkProvider == "steamgrid"
+                            ? steamGrid.Result.Concat(igdb.Result) : igdb.Result.Concat(steamGrid.Result)).DistinctBy(a => a.Url).ToList();
                         Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(
                             JsonSerializer.Serialize(new
                             {
@@ -1167,6 +1185,7 @@ namespace Doorpi
                 {
                     string requestId = GetStr(root, "requestId");
                     string query = GetStr(root, "query");
+                    bool useIgdb = GetStr(root, "provider") == "igdb";
                     string apiKey = GetStr(root, "apiKey");
                     if (string.IsNullOrWhiteSpace(apiKey)) apiKey = GetSteamGridApiKey();
 
@@ -1174,7 +1193,7 @@ namespace Doorpi
                     {
                         try
                         {
-                            var games = await SearchProfilePhotoGameSuggestionsAsync(
+                            var games = useIgdb ? (await IgdbGamesAsync(query)).Select(g => new ProfilePhotoGameSuggestion { Id = g.Id, Name = g.Name }).ToList() : await SearchProfilePhotoGameSuggestionsAsync(
                                 query,
                                 apiKey,
                                 CancellationToken.None).ConfigureAwait(false);
@@ -1205,6 +1224,7 @@ namespace Doorpi
                 {
                     string requestId = GetStr(root, "requestId");
                     string query = GetStr(root, "query");
+                    bool useIgdb = GetStr(root, "provider") == "igdb";
                     string apiKey = GetStr(root, "apiKey");
                     bool cover = GetStr(root, "artworkType") == "hero";
                     var favorites = cover && root.TryGetProperty("favoriteTitles", out var names) && names.ValueKind == JsonValueKind.Array
@@ -1218,7 +1238,7 @@ namespace Doorpi
                     {
                         try
                         {
-                            var result = await SearchProfilePhotoArtworkAsync(
+                            var result = useIgdb ? await IgdbProfileImagesAsync(query, suggestions, cover, favorites) : await SearchProfilePhotoArtworkAsync(
                                 query,
                                 apiKey,
                                 suggestions,
@@ -1806,8 +1826,10 @@ namespace Doorpi
                     {
                         var candidate = incoming[i];
                         if (candidate.TryGetProperty("importCloud", out var cloud) && cloud.GetBoolean()) continue;
-                        string reason = await ValidateSteamGridKeyAsync(GetStr(candidate, "apiKey").Trim());
-                        if (reason.Length > 0) { ReplySetup("steamGridKeyInvalid", i); return; }
+                        string key = GetStr(candidate, "apiKey").Trim();
+                        if (key.Length == 0) continue;
+                        string reason = await ValidateSteamGridKeyAsync(key);
+                        if (reason.Length > 0) { ReplySetup(reason, i); return; }
                     }
 
                     bool wasEmpty = existingUsers.Count == 0 || existingUsers.All(u => string.IsNullOrWhiteSpace(u.Name));
@@ -1826,6 +1848,7 @@ namespace Doorpi
                             (!Uri.TryCreate(setupCoverUrl, UriKind.Absolute, out var setupCoverUri) || setupCoverUri.Scheme != "https"))) { ReplySetup("steamGridKeySaveFailed"); return; }
                         var profile = new UserProfile
                         {
+                            ArtworkProvider = "igdb",
                             Id = string.IsNullOrWhiteSpace(requestedProfileId)
                                 ? MakeUserId(GetStr(userEl, "name"))
                                 : requestedProfileId,

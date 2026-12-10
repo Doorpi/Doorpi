@@ -986,6 +986,14 @@ body {
 }
 
 
+
+/* Site icons keep their intrinsic resolution inside the portrait tile. */
+.card.web-manifest-icon img[src^="https://data.local/images/grid/web_"] {
+    object-fit: scale-down;
+    padding: 14%;
+    box-sizing: border-box;
+    background: radial-gradient(ellipse at center, var(--web-icon-halo, transparent), transparent 72%), #17191d;
+}
 #addGameContainer {
     display: none;
     position: fixed;
@@ -6123,6 +6131,24 @@ body:not(.nav-menu-active) #appBlobBg {
         var(--doorpi-home-glow);
 }
 
+/* Keep the photo behind the library. Only the blur layer fades in. */
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"])) {
+    --doorpi-home-hero-mask: none;
+    --doorpi-home-hero-height: 100%;
+}
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"]))::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 99;
+    pointer-events: none;
+    backdrop-filter: blur(clamp(3px, .3vw, 7px));
+    mask-image: linear-gradient(to bottom, transparent 48%, black 84%);
+}
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"]))::after {
+    background: linear-gradient(90deg, #06091286, transparent 72%),
+        linear-gradient(to bottom, transparent 54%, rgba(6, 9, 18, .18) 100%);
+}
 .main-content-wrapper {
     --card-w: clamp(140px, min(10.7vw, 19vh), 296px);
     --card-h: calc(var(--card-w) * var(--doorpi-home-card-ratio));

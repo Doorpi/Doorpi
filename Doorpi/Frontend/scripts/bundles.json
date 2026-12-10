@@ -566,7 +566,7 @@
           "path": "scripts/nav-menu/100-startup-settings.js",
           "originalStartLine": 2530,
           "originalEndLine": 2637,
-          "styles": []
+          "styles": ["injected-styles/nav-menu/startup-settings.css"]
         },
         {
           "path": "scripts/nav-menu/110-update-settings.js",

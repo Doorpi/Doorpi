@@ -98,6 +98,17 @@ namespace Doorpi
                 $"extra={Quote(extra)}{Environment.NewLine}";
         }
 
+        private const string PresentationKey = @"SOFTWARE\Microsoft\Windows Embedded\EmbeddedLogon";
+
+        internal static void LogWelcomeScreenSettings()
+        {
+            bool autoLogon = ReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64, WinlogonKey, "AutoAdminLogon") == "1";
+            bool hideRequested = ReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64, PresentationKey, "HideAutoLogonUI") == "1";
+            string animation = ReadRegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64,
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\LogonUI", "AnimationDisabled");
+            Log("boot-welcome-settings", $"autoLogon={autoLogon} hideRequested={hideRequested} animationDisabled={animation == "1"}");
+        }
+
         private static int GetCurrentSessionId()
         {
             try { using var process = Process.GetCurrentProcess(); return process.SessionId; }

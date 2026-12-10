@@ -18,10 +18,17 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (args.Length != 1 || string.IsNullOrWhiteSpace(args[0])) return 2;
-
         try
         {
+            if (args.Length == 4 && args[0] == "--configure-boot" && args[2] is ("on" or "off") &&
+                args[3] is ("hide" or "restore" or "keep"))
+                return AutomaticSignIn.Configure(new System.Security.Principal.SecurityIdentifier(args[1]).Value,
+                    args[2] == "on", args[3]);
+            if (args.Length == 2 && args[0] is ("--hide-autologon-welcome" or "--show-autologon-welcome"))
+                return WelcomeScreen.Apply(args[0] == "--hide-autologon-welcome",
+                    new System.Security.Principal.SecurityIdentifier(args[1]).Value);
+            if (args.Length != 1 || string.IsNullOrWhiteSpace(args[0])) return 2;
+
             using var pipe = new NamedPipeClientStream(".", args[0], PipeDirection.InOut);
             pipe.Connect(60000);
             using var reader = new StreamReader(

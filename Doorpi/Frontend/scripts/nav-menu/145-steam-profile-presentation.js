@@ -156,7 +156,7 @@
 
     function _steamTier(percent) {
         if (percent == null || !Number.isFinite(Number(percent)) || percent < 0 || percent > 100) return 'unknown';
-        return percent<=5?'gold':percent<=15?'silver':percent<=30?'bronze':'iron';
+        return percent<=7?'gold':percent<=20?'silver':percent<=50?'bronze':'iron';
     }
     function _steamMedal(percent) {
         const key = _steamTier(percent);

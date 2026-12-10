@@ -190,11 +190,11 @@ function _updateStatus() {
         statusId.className = 'setup-section-status ' + (nameDone ? 'done' : 'required-empty');
     }
 
-    const apiDone = !!_currUser.importCloud;
+    const apiDone = !!_currUser.apiKey?.trim();
     const statusApi = document.getElementById('statusApiKey');
     if (statusApi) {
         statusApi.textContent = apiDone ? '✓' : '';
-        statusApi.className = 'setup-section-status ' + (apiDone ? 'done' : 'required-empty');
+        statusApi.className = 'setup-section-status ' + (apiDone ? 'done' : '');
     }
 
     const folderCount = _currUser.folders.length;

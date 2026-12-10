@@ -210,7 +210,7 @@
                     <div class="edit-modal-field">
                         <label class="edit-modal-label">${t('artworkWizardTitle')}</label>
                         <div class="edit-artwork-actions">
-                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">SteamGrid</button>
+                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkInternet')}</button>
                             <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkChooseComputer')}</button>
                         </div>
                     </div>
@@ -249,10 +249,12 @@
         gridButton.dataset.navUp = '#' + lastField.id;
         gridButton.dataset.navRight = '#editArtworkLocalBtn';
         localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
+        gridButton.dataset.navDown = '#editArtworkLocalBtn';
+        localButton.dataset.navUp = '#editArtworkSteamGridBtn';
         const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
         if (trailerButton) {
-            gridButton.dataset.navDown = localButton.dataset.navDown = '#editTrailerSearchBtn';
-            trailerButton.dataset.navUp = '#editArtworkSteamGridBtn';
+            localButton.dataset.navDown = '#editTrailerSearchBtn';
+            trailerButton.dataset.navUp = '#editArtworkLocalBtn';
         }
         if (isStoreCard) {
             input.disabled = true;
