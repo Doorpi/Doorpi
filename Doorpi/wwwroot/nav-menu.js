@@ -1527,7 +1527,7 @@ window.isNavMenuOpen = false;
         });
     }
 
-    function _returnFromSystemDetail() {
+    function _returnFromSystemDetail(returnId = '') {
         _systemSubView = null;
         if (_settingsReturnToRoot) {
             _settingsReturnToRoot = false;
@@ -1535,6 +1535,7 @@ window.isNavMenuOpen = false;
         }
         _contentIdx = 0;
         _renderContent('settings');
+        if (returnId) _contentIdx = Math.max(0, _contentItems.findIndex(item => item.id === returnId));
         _updateContentFocus();
     }
 
@@ -2643,114 +2644,391 @@ window.isNavMenuOpen = false;
         sync(pct);
     }
 
+    let _refreshStartupSettings;
+
     function _renderSettingsSystemStartupV2(body) {
-        if (typeof postToHost === 'function') postToHost({ action: 'requestBootMode' });
+        if (!document.getElementById('doorpiStartupSettingsStyles')) {
+            const style = document.createElement('style');
+            style.id = 'doorpiStartupSettingsStyles';
+            style.textContent = `.startup-settings {
+    width: min(100%, 980px);
+    margin-inline: auto;
+    padding: 4px 4px clamp(24px, 4vh, 58px);
+    color: var(--doorpi-shell-ink);
+    display: grid;
+    gap: clamp(16px, 2.2vh, 30px);
+    font-size: max(16px, calc(18 * var(--doorpi-shell-unit)));
+}
+
+.startup-settings [hidden] { display: none !important; }
+.startup-settings :is(h2,h3,p) { margin: 0; }
+.startup-settings .nav-settings-subheader { margin-bottom: .25em; }
+.startup-section { display: grid; gap: .6em; }
+.startup-section h3 { font-size: 1em; font-weight: 600; }
+.startup-section-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35em 1em; }
+.startup-section-heading p, .startup-note { color: var(--doorpi-shell-muted); font-size: .87em; line-height: 1.45; overflow-wrap: anywhere; }
+.startup-note { padding-inline-start: .75em; border-inline-start: 2px solid var(--doorpi-shell-edge); }
+.startup-rows {
+    display: grid;
+    border: 1px solid var(--doorpi-shell-edge);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--doorpi-shell-surface) 82%, transparent);
+}
+
+.startup-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    width: 100%;
+    min-height: max(48px, calc(58 * var(--doorpi-shell-unit)));
+    gap: .75em;
+    padding: .62em .9em;
+    text-align: start;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    font: inherit;
+    cursor: pointer;
+}
+
+.startup-row + .startup-row { border-block-start: 1px solid var(--doorpi-shell-edge); }
+.startup-row-copy { display: grid; gap: .2em; min-width: 0; }
+.startup-row-copy strong { font-weight: 580; }
+.startup-row-copy small, .startup-shortcuts small { color: var(--doorpi-shell-muted); font-size: .84em; line-height: 1.35; }
+.startup-mode-state { display: flex; align-items: center; gap: .6em; }
+.startup-current { color: var(--doorpi-shell-muted); font-size: .75em; text-align: end; }
+.startup-radio {
+    width: 1em;
+    aspect-ratio: 1;
+    border: 1px solid var(--doorpi-shell-muted);
+    border-radius: 50%;
+}
+.startup-row[aria-pressed="true"] .startup-radio {
+    border-color: var(--doorpi-shell-accent);
+    background: radial-gradient(circle, var(--doorpi-shell-accent) 0 37%, transparent 42%);
+}
+.startup-switch {
+    width: 2.05em;
+    height: 1.16em;
+    position: relative;
+    border: 1px solid var(--doorpi-shell-muted);
+    border-radius: 1em;
+}
+.startup-switch::before {
+    content: '';
+    position: absolute;
+    inset: .15em auto .15em .15em;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--doorpi-shell-muted);
+}
+.startup-row[aria-checked="true"] .startup-switch { background: var(--doorpi-shell-accent); border-color: var(--doorpi-shell-accent); }
+.startup-row[aria-checked="true"] .startup-switch::before { inset-inline: auto .15em; background: var(--doorpi-shell-surface); }
+.startup-link-arrow { color: var(--doorpi-shell-muted); font-size: 1.35em; line-height: 1; }
+
+.startup-apply {
+    display: grid;
+    gap: .7em;
+    padding-block: .15em;
+}
+.startup-apply [role="status"] { min-height: 1.4em; color: var(--doorpi-shell-muted); font-size: .9em; line-height: 1.4; }
+.startup-apply small { display: block; margin-top: .25em; color: var(--doorpi-shell-muted); overflow-wrap: anywhere; }
+.startup-apply [data-state="saved"] { color: #b9ddce; }
+.startup-apply :is([data-state="failed"],[data-state="partial"]) { color: #f2c6aa; }
+.startup-apply button {
+    width: 100%;
+    min-height: 2.55em;
+    padding: .45em .85em;
+    border: 1px solid var(--doorpi-shell-accent);
+    border-radius: 5px;
+    background: var(--doorpi-shell-focus-fill);
+    color: var(--doorpi-shell-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.startup-settings [aria-disabled="true"] { opacity: .64; cursor: default; }
+#navMenuOverlay .startup-settings button:is(:focus, .nav-focused-el) {
+    color: var(--doorpi-shell-ink);
+    background: var(--doorpi-shell-focus-fill);
+    outline: 2px solid var(--doorpi-shell-focus);
+    outline-offset: -2px;
+    transform: none;
+    opacity: 1;
+}
+
+.startup-tips { border-block-start: 1px solid var(--doorpi-shell-edge); padding-block-start: .4em; }
+.startup-tips #startupTipsToggle,
+.startup-tip-link {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+    text-align: start;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 5px;
+    padding: .7em .9em;
+    font: inherit;
+    cursor: pointer;
+}
+.startup-disclosure {
+    flex: none;
+    width: .48em;
+    height: .48em;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+}
+[aria-expanded="true"] > .startup-disclosure { transform: rotate(225deg); }
+.startup-tip-links { display: grid; }
+.startup-tip-link-copy { display: grid; gap: .18em; }
+.startup-tip-link-copy strong { font-size: .94em; font-weight: 500; }
+.startup-tip-link-copy small,
+.startup-shortcuts small { color: var(--doorpi-shell-muted); font-size: .84em; line-height: 1.4; }
+.startup-shortcuts { display: grid; justify-items: start; gap: .4em; margin: .6em .9em 0; }
+.startup-shortcuts .nav-shortcut-row { flex-wrap: wrap; }
+`;
+            document.head.append(style);
+        }
+
+        const label = key => _esc(_t(key));
+        const modes = [
+            ['bootModeNone', 'sysBootModeManual', 'sysBootModeManualDesc'],
+            ['bootModeRun', 'sysBootModeWindows', 'sysBootModeWindowsDesc'],
+            ['bootModeShell', 'sysBootModeConsole', 'sysBootModeConsoleDesc']
+        ];
+        const row = (id, title, detail, indicator, attrs = '') => `
+            <button id="${id}" class="startup-row" type="button" data-startup-nav tabindex="-1" ${attrs}>
+                <span class="startup-row-copy"><strong>${label(title)}</strong>${detail ? `<small>${label(detail)}</small>` : ''}</span>
+                ${indicator}
+            </button>`;
+        const arrow = '<span class="startup-link-arrow" aria-hidden="true">↗</span>';
+        const toggle = '<span class="startup-switch" aria-hidden="true"></span>';
+        const tipRow = (id, title, detail) => `
+            <button id="${id}" class="startup-tip-link" type="button" data-startup-nav tabindex="-1">
+                <span class="startup-tip-link-copy"><strong>${label(title)}</strong>${detail ? `<small>${label(detail)}</small>` : ''}</span>
+                ${arrow}
+            </button>`;
 
         body.innerHTML = `
-        <div class="nav-settings-subheader">
-            <button class="nav-back-btn" id="setBackSystemStartup" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
-            <h2>Inicialização</h2>
-        </div>
+            <section class="startup-settings" id="startupSettings" aria-labelledby="startupTitle">
+                <header class="nav-settings-subheader">
+                    <button type="button" class="nav-back-btn" id="setBackSystemStartup" data-startup-nav tabindex="-1">‹ ${label(_settingsReturnToRoot ? 'navSettings' : 'navSetSystem')}</button>
+                    <h2 id="startupTitle">${label('sysStartupTitle')}</h2>
+                </header>
 
-        <div class="nav-system-startup-panel nav-system-startup-panel-compact">
-            <h3 style="font-size:1.1rem;font-weight:500;color:#fff;margin-bottom:12px;">${_t('sysBootBehavior', 'Comportamento de Inicialização')}</h3>
-
-            <div class="nav-radio-group">
-                <button class="nav-radio-btn" id="bootModeNone" data-mode="0" tabindex="-1">
-                    <div class="nav-radio-circle"></div>
-                    <div class="nav-radio-text">
-                        <strong>${_t('sysBootNoneTitle', 'Não Iniciar Automaticamente')}</strong>
-                        <span>${_t('sysBootNoneDesc', 'O aplicativo deve ser aberto manualmente pelo usuário.')}</span>
+                <div class="startup-section" aria-labelledby="startupModesTitle">
+                    <h3 id="startupModesTitle">${label('sysBootModeLabel')}</h3>
+                    <div class="startup-rows">
+                        ${modes.map(([id, title, detail], mode) => row(id, title, detail,
+                            '<span class="startup-mode-state"><span class="startup-current" hidden></span><span class="startup-radio" aria-hidden="true"></span></span>',
+                            `data-mode="${mode}" aria-pressed="false"`)).join('')}
                     </div>
-                </button>
-                <button class="nav-radio-btn" id="bootModeRun" data-mode="1" tabindex="-1">
-                    <div class="nav-radio-circle"></div>
-                    <div class="nav-radio-text">
-                        <strong>${_t('sysBootRunTitle', 'Iniciar com Windows (Padrão)')}</strong>
-                        <span>${_t('sysBootRunDesc', 'Inicia junto com o sistema operacional, mantendo a Área de Trabalho acessível ao fundo.')}</span>
-                    </div>
-                </button>
-                <button class="nav-radio-btn" id="bootModeShell" data-mode="2" tabindex="-1">
-                    <div class="nav-radio-circle"></div>
-                    <div class="nav-radio-text">
-                        <strong>${_t('sysBootShellTitle', 'Modo Console (Imersivo)')}</strong>
-                        <span>${_t('sysBootShellDesc', 'Substitui a Área de Trabalho e silencia o boot do Windows, criando uma experiência contínua e dedicada para a sua sala.')}</span>
-                    </div>
-                </button>
-            </div>
+                </div>
 
-            <div class="nav-suggestions-grid nav-startup-suggestions" id="navSuggestionsGrid">
-                <button class="nav-suggestion-card" id="navCardSignIn" tabindex="-1">
-                    <div class="nav-suggestion-card-btn">${_t('sysBootNoticeBtn', 'Opções de Entrada')}</div>
-                    <span class="nav-suggestion-card-text">${_t('sysBootNoticeText', 'Desative a senha de login para iniciar direto no Doorpi sem teclado.')}</span>
-                </button>
-                <button class="nav-suggestion-card" id="navCardTaskbar" tabindex="-1">
-                    <div class="nav-suggestion-card-btn">${_t('sysTaskbarNoticeBtn', 'Barra de Tarefas')}</div>
-                    <span class="nav-suggestion-card-text">${_t('sysTaskbarNoticeText', 'Configure a Barra de Tarefas para ocultar automaticamente — sem distrações visuais no Modo Console.')}</span>
-                </button>
-                <button class="nav-suggestion-card" id="navCardGameBar" tabindex="-1">
-                    <div class="nav-suggestion-card-btn">${_t('sysGameBarNoticeBtn', 'Xbox Game Bar')}</div>
-                    <span class="nav-shortcut-row">
-                        <span>${_t('sysDoorpiReturnShortcut', 'Retornar ao sistema')}</span>
-                        ${_doorpiReturnShortcutHtml()}
-                    </span>
-                    <span class="nav-shortcut-row">
-                        <span>${_t('sysWindowSwitcherShortcut', 'Alternar entre janelas')}</span>
-                        ${_doorpiTaskSwitcherShortcutHtml()}
-                    </span>
-                    <span class="nav-suggestion-card-text">${_t('sysWindowSwitcherHint', 'Use o direcional para escolher, A para abrir e B para cancelar.')}</span>
-                    <span class="nav-suggestion-card-text">${_t('sysGameBarNoticeText', 'Desative o atalho do botão Xbox para não abrir a overlay durante o uso do Doorpi.')}</span>
-                </button>
-            </div>
+                <div class="startup-section" id="bootOptions" aria-labelledby="startupOptionsTitle" hidden>
+                    <div class="startup-section-heading">
+                        <h3 id="startupOptionsTitle">${label('sysBootConsoleOptions')}</h3>
+                        <p id="bootAccount" hidden></p>
+                    </div>
+                    <div class="startup-rows">
+                        ${row('bootAuto', 'sysBootAutoSignIn', 'sysBootAutoSignInDetail', toggle, 'role="switch" aria-checked="false"')}
+                        ${row('bootHide', 'sysBootHideWelcome', 'sysBootHideWelcomeDetail', toggle, 'role="switch" aria-checked="false"')}
+                    </div>
+                    <p class="startup-note" id="bootExternalAccount" hidden></p>
+                    <p class="startup-note" id="bootAutoNotice" hidden>${label('sysBootAutoSignInNotice')}</p>
+                </div>
 
-        </div>`;
+                <div class="startup-apply">
+                    <button type="button" id="bootApply" data-startup-nav tabindex="-1" aria-disabled="true" aria-describedby="bootStatus">${label('sysBootApply')}</button>
+                    <div id="bootResult" role="status" aria-live="polite" aria-atomic="true">
+                        <span id="bootStatus"></span>
+                        <small id="bootFailureDetail" hidden></small>
+                    </div>
+                </div>
+
+                <aside class="startup-section startup-tips" id="startupWindows" aria-labelledby="startupWindowsTitle" hidden>
+                    <h3 id="startupWindowsTitle">
+                        <button type="button" id="startupTipsToggle" data-startup-nav tabindex="-1"
+                                aria-expanded="false" aria-controls="startupTipsContent">
+                            ${label('sysBootWindowsSettings')}
+                            <span class="startup-disclosure" aria-hidden="true"></span>
+                        </button>
+                    </h3>
+                    <div id="startupTipsContent" hidden>
+                        <div class="startup-tip-links">
+                            ${tipRow('navCardSignIn', 'sysBootNoticeBtn', null)}
+                            ${tipRow('bootAccountSettings', 'sysBootManageAccount', null)}
+                            ${tipRow('navCardTaskbar', 'sysTaskbarNoticeBtn', 'sysTaskbarNoticeText')}
+                            ${tipRow('navCardGameBar', 'sysGameBarNoticeBtn', 'sysGameBarNoticeText')}
+                        </div>
+                        <div class="startup-shortcuts">
+                            <span class="nav-shortcut-row"><span>${label('sysDoorpiReturnShortcut')}</span>${_doorpiReturnShortcutHtml()}</span>
+                            <span class="nav-shortcut-row"><span>${label('sysWindowSwitcherShortcut')}</span>${_doorpiTaskSwitcherShortcutHtml()}</span>
+                            <small>${label('sysWindowSwitcherHint')}</small>
+                        </div>
+                    </div>
+                </aside>
+            </section>`;
 
         _decorateDoorpiReturnShortcut(body);
+        const root = body.querySelector('#startupSettings');
+        const find = id => root.querySelector('#' + id);
+        const apply = find('bootApply');
+        const result = find('bootResult');
+        const automatic = find('bootAuto');
+        const welcome = find('bootHide');
+        const setText = (element, text) => { if (text !== element.textContent) element.textContent = text; };
+        let draft = null;
+        let submitted = false;
+        let awaitingSettings = true;
+        let readFailure = '';
+        let feedback = null;
+        const current = () => ({
+            mode: window._doorpiBootMode ?? 0,
+            automatic: !!(window._doorpiBootOptions?.owned || window._doorpiBootOptions?.external),
+            hide: !!window._doorpiBootOptions?.hide
+        });
+        const dirty = (saved, next) => saved.mode !== next.mode ||
+            (next.mode === 2 && (saved.automatic !== next.automatic || saved.hide !== next.hide));
 
-        window._updateBootModeUI = () => {
-            const currentMode = window._doorpiBootMode || 0;
-            body.querySelectorAll('.nav-radio-btn').forEach(r =>
-                r.classList.toggle('active', parseInt(r.dataset.mode) === currentMode));
-            body.querySelector('#navCardSignIn')?.classList.toggle('visible', currentMode === 2);
-            body.querySelector('#navCardTaskbar')?.classList.toggle('visible', currentMode === 1 || currentMode === 2);
-            body.querySelector('#navCardGameBar')?.classList.toggle('visible', currentMode === 1 || currentMode === 2);
-            _wireSystemItems(body, [
-                '#setBackSystemStartup',
-                '#bootModeNone',
-                '#bootModeRun',
-                '#bootModeShell',
-                '#navCardSignIn',
-                '#navCardTaskbar',
-                '#navCardGameBar'
-            ]);
+        const refresh = reply => {
+            if (!root.isConnected) return;
+            if (reply?.optionsIncluded) {
+                awaitingSettings = false;
+                readFailure = reply.options ? '' : reply.message || '';
+                if (!reply.bootBusy && (submitted || !draft) && reply.bootResult) {
+                    submitted = false;
+                    if (reply.bootResult !== 'failed') draft = null;
+                    feedback = { state: reply.bootResult, message: reply.message };
+                }
+            }
+            const settings = window._doorpiBootOptions;
+            const saved = current();
+            const next = draft && settings?.external ? { ...draft, automatic: true } : draft ?? saved;
+            const busy = submitted || window._doorpiBootBusy === true;
+            const changed = !awaitingSettings && !!settings && dirty(saved, next);
+            const restore = saved.mode === 2 && next.mode !== 2;
+            const canRetry = !awaitingSettings && !settings;
+            root.dataset.applying = String(busy);
+
+            root.querySelectorAll('[data-mode]').forEach(button => {
+                const mode = Number(button.dataset.mode);
+                button.setAttribute('aria-pressed', String(mode === next.mode));
+                button.setAttribute('aria-disabled', String(busy));
+                const marker = button.querySelector('.startup-current');
+                const state = mode === saved.mode && !awaitingSettings ? 'sysBootCurrent' : changed && mode === next.mode ? 'sysBootPending' : '';
+                marker.hidden = !state;
+                setText(marker, state ? _t(state) : '');
+            });
+
+            find('bootOptions').hidden = next.mode !== 2;
+            find('startupWindows').hidden = next.mode === 0;
+            find('navCardSignIn').hidden = next.mode !== 2;
+            find('bootAccountSettings').hidden = next.mode !== 2;
+            root.querySelectorAll('.startup-tip-link').forEach(link => link.setAttribute('aria-disabled', String(busy)));
+            find('bootAccount').hidden = !settings?.account;
+            setText(find('bootAccount'), settings?.account ? _t('sysBootAccount', '', settings.account) : '');
+            find('bootExternalAccount').hidden = !settings?.external;
+            setText(find('bootExternalAccount'), settings?.external
+                ? _t('sysBootExternalAccount', '', settings.configuredAccount || _t('sysBootWindowsAccount')) : '');
+            find('bootAutoNotice').hidden = !next.automatic || !!settings?.external;
+            automatic.setAttribute('aria-checked', String(next.automatic));
+            automatic.setAttribute('aria-disabled', String(busy || awaitingSettings || !settings || !!settings.external));
+            welcome.setAttribute('aria-checked', String(next.hide));
+            welcome.setAttribute('aria-disabled', String(busy || awaitingSettings || !settings));
+            apply.setAttribute('aria-disabled', String(busy || !(changed || canRetry)));
+            setText(apply, _t(busy ? 'sysBootApplying' : canRetry ? 'sysBootRetryRead' : restore ? 'sysBootRestoreApply' : 'sysBootApply'));
+
+            const status = busy ? ['busy', 'sysBootAwaitWindows']
+                : awaitingSettings ? ['idle', 'sysBootReading']
+                : !settings ? ['failed', 'sysBootReadFailed']
+                : feedback?.state === 'failed' ? ['failed', 'sysBootApplyFailed']
+                : feedback?.state === 'partial' ? ['partial', 'sysBootWelcomeUnavailable']
+                : feedback?.state === 'restored' ? ['saved', 'sysBootRestored']
+                : feedback?.state === 'saved' ? ['saved', 'sysBootApplied']
+                : changed ? ['pending', restore ? 'sysBootRestorePending' : 'sysBootPendingDetails']
+                : ['idle', 'sysBootNoChanges'];
+            result.dataset.state = status[0];
+            setText(find('bootStatus'), _t(status[1]));
+            const failure = find('bootFailureDetail');
+            const failureMessage = settings ? feedback?.message : readFailure;
+            failure.hidden = status[0] !== 'failed' || !failureMessage;
+            setText(failure, failure.hidden ? '' : failureMessage);
+
+            const active = document.activeElement;
+            _wireSystemItems(root, ['[data-startup-nav]:is(:not([aria-disabled="true"]), :focus)']);
+            for (const item of root.querySelectorAll('[aria-disabled="true"]')) {
+                item.onmouseenter = null;
+                if (item !== active) item.classList.remove('nav-focused-el');
+            }
+            if (reply && active === document.body && !_topbarFocus && window.isNavMenuOpen)
+                _updateContentFocus();
         };
 
-        window._updateBootModeUI();
+        root.addEventListener('focusout', event => {
+            // Keep a disabled row stable while it has focus, then skip it on the way back.
+            if (event.target.matches('[data-startup-nav][aria-disabled="true"]')) queueMicrotask(() => refresh());
+        });
+        const tips = find('startupTipsToggle');
+        tips.onclick = () => {
+            const content = find('startupTipsContent');
+            content.hidden = !content.hidden;
+            tips.setAttribute('aria-expanded', String(!content.hidden));
+            refresh();
+        };
+        _refreshStartupSettings = refresh;
+        find('setBackSystemStartup').onclick = () => _returnFromSystemDetail(_settingsReturnToRoot ? 'setStartup' : 'setSystemStartup');
+        root.querySelectorAll('[data-mode]').forEach(button => {
+            button.onclick = () => {
+                if (button.getAttribute('aria-disabled') === 'true') return;
+                const saved = current();
+                draft = { ...(draft ?? saved), mode: Number(button.dataset.mode) };
+                if (draft.mode === 2 && saved.mode !== 2 && !draft.hideTouched) draft.hide = true;
+                feedback = null;
+                refresh();
+            };
+        });
+        for (const [button, key] of [[automatic, 'automatic'], [welcome, 'hide']]) {
+            button.onclick = () => {
+                if (button.getAttribute('aria-disabled') === 'true') return;
+                draft ??= current();
+                draft[key] = !draft[key];
+                if (key === 'hide') draft.hideTouched = true;
+                feedback = null;
+                refresh();
+            };
+        }
+        apply.onclick = () => {
+            if (apply.getAttribute('aria-disabled') === 'true') return;
+            if (!window._doorpiBootOptions) {
+                awaitingSettings = true;
+                refresh();
+                postToHost({ action: 'requestBootMode' });
+                return;
+            }
+            if (!draft) return;
+            submitted = true;
+            feedback = null;
+            refresh();
+            postToHost({ action: 'setBootMode', mode: draft.mode, automatic: draft.automatic, hideWelcome: draft.hide });
+        };
+        for (const [id, action] of [
+            ['bootAccountSettings', 'openAccountSettings'], ['navCardSignIn', 'openSignInOptions'],
+            ['navCardTaskbar', 'openTaskbarSettings'], ['navCardGameBar', 'openXboxGameBarSettings']
+        ]) find(id).onclick = () => {
+            if (find(id).getAttribute('aria-disabled') !== 'true')
+                _showDesktopWarning('settings', () => postToHost({ action }));
+        };
 
-        body.querySelector('#setBackSystemStartup')?.addEventListener('click', () => {
-            _returnFromSystemDetail();
-        });
-        body.querySelectorAll('.nav-radio-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const mode = parseInt(btn.dataset.mode);
-                if (typeof postToHost === 'function') postToHost({ action: 'setBootMode', mode });
-                window._doorpiBootMode = mode;
-                window._updateBootModeUI();
-                _contentIdx = Math.max(0, _contentItems.indexOf(btn));
-                _updateContentFocus();
-            });
-        });
-        body.querySelector('#navCardSignIn')?.addEventListener('click', () => {
-            _showDesktopWarning('settings', () => postToHost?.({ action: 'openSignInOptions' }));
-        });
-        body.querySelector('#navCardTaskbar')?.addEventListener('click', () => {
-            _showDesktopWarning('settings', () => postToHost?.({ action: 'openTaskbarSettings' }));
-        });
-        body.querySelector('#navCardGameBar')?.addEventListener('click', () => {
-            _showDesktopWarning('settings', () => postToHost?.({ action: 'openXboxGameBarSettings' }));
-        });
+        _contentIdx = (window._doorpiBootMode ?? 0) + 1;
+        refresh();
+        postToHost({ action: 'requestBootMode' });
     }
-
     function _renderSettingsSystemUpdatesV2(body) {
         const active = _systemUpdatesSubView || 'hub';
         if (active !== 'doorpi') _releaseNotesScrollActive = false;
@@ -4343,6 +4621,7 @@ window.isNavMenuOpen = false;
     gap: clamp(7px, .9vh, 11px);
     margin-bottom: clamp(2px, .6vh, 8px);
 }
+.nav-system-startup-panel-compact :disabled { opacity: .65; cursor: default; }
 .nav-system-startup-panel-compact .nav-radio-btn {
     min-height: 0;
     padding: clamp(9px, 1.15vh, 14px) clamp(12px, 1.2vw, 18px);
@@ -5398,7 +5677,7 @@ window.isNavMenuOpen = false;
 
     function _steamTier(percent) {
         if (percent == null || !Number.isFinite(Number(percent)) || percent < 0 || percent > 100) return 'unknown';
-        return percent<=5?'gold':percent<=15?'silver':percent<=30?'bronze':'iron';
+        return percent<=7?'gold':percent<=20?'silver':percent<=50?'bronze':'iron';
     }
     function _steamMedal(percent) {
         const key = _steamTier(percent);
@@ -6052,6 +6331,8 @@ window.isNavMenuOpen = false;
     function _renderContent(id) {
         const body = document.getElementById('navContentBody');
         if (!body) return;
+        const startup = id === 'settings' && _settingsSubView === 'system' && _systemSubView === 'startup';
+        if (startup && body.querySelector('#startupSettings')) return;
         if (id === 'settings' && _settingsSubView === 'personalization' &&
             body.querySelector('#personalizationPanel')) return;
         if (id !== 'profile' || _profileSubView) {
@@ -6060,7 +6341,7 @@ window.isNavMenuOpen = false;
         }
         _overlay?.classList.toggle('settings-ambient-active', id === 'settings');
         const header = document.getElementById('navHeaderWrap');
-        if (id === 'settings' && header) header.style.display = ['account', 'personalization', 'themes'].includes(_settingsSubView) ? 'none' : 'block';
+        if (id === 'settings' && header) header.style.display = startup || ['account', 'personalization', 'themes'].includes(_settingsSubView) ? 'none' : 'block';
         body.classList.toggle('profile-showcase-active', id === 'profile' && _profileSubView !== 'history');
         body.classList.toggle('settings-home-active', id === 'settings' && !_settingsSubView);
         body.classList.toggle('theme-settings-active', id === 'settings' && _settingsSubView === 'themes');
@@ -9626,6 +9907,8 @@ window.isNavMenuOpen = false;
                     </div>
 
                     <div class="nav-profile-field" style="margin-top: 10px;">
+                        <label class="nav-profile-field-label" for="navArtworkProvider">${_t('artProvider')}</label>
+                        <button type="button" class="nav-icon-btn" id="navArtworkProvider" ${apiConfigured ? '' : 'disabled'}>${user.ArtworkProvider === 'steamgrid' ? 'SteamGridDB' : 'IGDB'}</button>
                         <span class="nav-profile-field-label">${_t('navProfileApiLabel', 'Chave API SteamGridDB')}</span>
                         <div class="nav-api-row">
                             <input class="nav-profile-field-input" id="navProfApi" readonly value="${maskApi()}" tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="navApiStatus" style="flex:1;" />
@@ -9669,6 +9952,14 @@ window.isNavMenuOpen = false;
         const photoBtn = body.querySelector('#navProfilePhoto');
         const nameInput = body.querySelector('#navProfName');
         const pinInput = body.querySelector('#navProfPin');
+        const providerButton = body.querySelector('#navArtworkProvider');
+        providerButton.addEventListener('click', () => {
+            const provider = user.ArtworkProvider === 'steamgrid' ? 'igdb' : 'steamgrid';
+            postToHost({action:'setArtworkProvider', profileId:user.Id, provider});
+            user.ArtworkProvider = provider;
+            if (window._doorpiProfile) window._doorpiProfile.ArtworkProvider = provider;
+            providerButton.textContent = provider === 'igdb' ? 'IGDB' : 'SteamGridDB';
+        });
         const apiInput = body.querySelector('#navProfApi');
         const pasteBtn = body.querySelector('#navApiPaste');
         const linkBtn = body.querySelector('#navApiLink');
@@ -10122,6 +10413,7 @@ window.isNavMenuOpen = false;
             linkBtn.disabled = pasteBtn.disabled = false;
             if (data.reason) { setApiFeedback(data.reason, true); return; }
             apiConfigured = true;
+            providerButton.disabled = false;
             _menuData.user.HasSteamGridApiKey = true;
             if (window._doorpiProfile) window._doorpiProfile.HasSteamGridApiKey = true;
             apiHasDraft = false;
@@ -11614,6 +11906,8 @@ window.isNavMenuOpen = false;
                     _revealInsideScrollContainer(focused, focused.closest?.('.nav-settings-home-nav'));
                 } else if (isThemeSettings) {
                     _revealInsideScrollContainer(focused, focused.closest?.('.theme-settings-list'));
+                } else if (focused.closest?.('.startup-settings')) {
+                    _revealInsideScrollContainer(focused, document.getElementById('navContentBody'), 12, true);
                 } else if (_settingsSubView === 'personalization') {
                     const scroll = focused.closest?.('.personalization-nav, .personalization-pane');
                     _revealInsideScrollContainer(focused, scroll, 8, true);
@@ -12178,6 +12472,13 @@ window.isNavMenuOpen = false;
     function _navContent(key,repeat = false) {
         const cols = _gridCols();
         const total = _contentItems.length;
+        if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'system' && _systemSubView === 'startup') {
+            if (key === 'Escape' || key === 'Backspace') {
+                document.getElementById('setBackSystemStartup')?.click();
+                return true;
+            }
+            if (key === 'ArrowLeft' || key === 'ArrowRight') return true;
+        }
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'personalization') {
             if (key === 'Escape' || key === 'Backspace') { document.getElementById('personalizationBack')?.click(); return true; }
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key))
@@ -13016,15 +13317,20 @@ window.isNavMenuOpen = false;
 
                 if (data.type === 'bootModeState') {
                     window._doorpiBootMode = data.mode || 0;
-                    if (typeof window._updateBootModeUI === 'function') {
-                        window._updateBootModeUI();
+                    if (data.optionsIncluded) window._doorpiBootOptions = data.options;
+                    window._doorpiBootBusy = data.bootBusy === true;
+                    if (document.getElementById('startupSettings')) {
+                        _refreshStartupSettings?.(data);
+                    } else if (typeof window._updateBootModeUI === 'function') {
+                        window._updateBootModeUI(data);
                     }
                 }
 
                 if (data.type === 'systemUpdateStatus') {
                     _systemUpdateStatus = { ..._systemUpdateStatus, ...data };
                     _updateSystemUpdateUI();
-                    if (_settingsSubView === 'system' && typeof window._updateBootModeUI === 'function') {
+                    if (_settingsSubView === 'system' && _systemSubView !== 'startup' &&
+                        typeof window._updateBootModeUI === 'function') {
                         window._updateBootModeUI();
                     }
                 }

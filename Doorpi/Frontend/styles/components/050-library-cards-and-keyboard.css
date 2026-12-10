@@ -422,3 +422,11 @@
 }
 
 
+
+/* Site icons keep their intrinsic resolution inside the portrait tile. */
+.card.web-manifest-icon img[src^="https://data.local/images/grid/web_"] {
+    object-fit: scale-down;
+    padding: 14%;
+    box-sizing: border-box;
+    background: radial-gradient(ellipse at center, var(--web-icon-halo, transparent), transparent 72%), #17191d;
+}

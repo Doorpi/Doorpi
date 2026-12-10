@@ -413,6 +413,41 @@ function findArtworkWizardGridCandidate(items, current, direction) {
     }, null)?.el || null;
 }
 
+const artworkScrolls = new WeakMap();
+
+function scrollArtworkResults(grid, top, choice) {
+    const target = Math.max(0, Math.min(grid.scrollHeight - grid.clientHeight, top));
+    const pending = artworkScrolls.get(grid);
+    if (pending) {
+        pending.top = target;
+        pending.choice = choice;
+        pending.response = 65;
+        return;
+    }
+
+    const motion = { top: target, choice, response: 95 };
+    artworkScrolls.set(grid, motion);
+    let previous = performance.now();
+    function step(now) {
+        if (!grid.isConnected || !grid.contains(motion.choice) || document.activeElement !== motion.choice) {
+            artworkScrolls.delete(grid);
+            return;
+        }
+        const distance = motion.top - grid.scrollTop;
+        const elapsed = Math.max(1, Math.min(40, now - previous));
+        previous = now;
+        if (Math.abs(distance) <= 1) {
+            grid.scrollTop = motion.top;
+            artworkScrolls.delete(grid);
+            return;
+        }
+        const amount = Math.max(1, Math.abs(distance) * (1 - Math.exp(-elapsed / motion.response)));
+        grid.scrollTop += Math.sign(distance) * amount;
+        requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+}
+
 function revealArtworkWizardChoice(choice) {
     if (!choice?.classList?.contains('artwork-choice')) return;
     const grid = choice.closest('.artwork-results');
@@ -422,7 +457,7 @@ function revealArtworkWizardChoice(choice) {
     const centeredTop = grid.scrollTop
         + (choiceRect.top - gridRect.top)
         - ((grid.clientHeight - choiceRect.height) / 2);
-    grid.scrollTo({ top: Math.max(0, centeredTop), behavior: 'smooth' });
+    scrollArtworkResults(grid, centeredTop, choice);
 }
 
 function revealProfilePhotoChoice(choice) {
@@ -472,10 +507,8 @@ function handleArtworkWizardGridDirection(direction, current) {
         target.focus({ preventScroll: true });
         if (isProfileChoice) {
             revealProfilePhotoChoice(target);
-        } else if (direction === 'UP' || direction === 'DOWN') {
-            revealArtworkWizardChoice(target);
         } else {
-            target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            revealArtworkWizardChoice(target);
         }
         return true;
     }
@@ -491,15 +524,16 @@ function handleArtworkWizardGridDirection(direction, current) {
     }
 
     const scrollAmount = Math.max(140, Math.floor(grid.clientHeight * 0.72));
-    const canScrollDown = grid.scrollTop + grid.clientHeight < grid.scrollHeight - 2;
-    const canScrollUp = grid.scrollTop > 2;
+    const destination = artworkScrolls.get(grid)?.top ?? grid.scrollTop;
+    const canScrollDown = destination + grid.clientHeight < grid.scrollHeight - 2;
+    const canScrollUp = destination > 2;
 
     if (direction === 'DOWN' && canScrollDown) {
-        grid.scrollBy({ top: scrollAmount, behavior: 'smooth' });
+        scrollArtworkResults(grid, destination + scrollAmount, current);
         return true;
     }
     if (direction === 'UP' && canScrollUp) {
-        grid.scrollBy({ top: -scrollAmount, behavior: 'smooth' });
+        scrollArtworkResults(grid, destination - scrollAmount, current);
         return true;
     }
     return false;

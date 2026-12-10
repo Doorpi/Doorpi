@@ -268,7 +268,7 @@
         });
     }
 
-    function _returnFromSystemDetail() {
+    function _returnFromSystemDetail(returnId = '') {
         _systemSubView = null;
         if (_settingsReturnToRoot) {
             _settingsReturnToRoot = false;
@@ -276,6 +276,7 @@
         }
         _contentIdx = 0;
         _renderContent('settings');
+        if (returnId) _contentIdx = Math.max(0, _contentItems.findIndex(item => item.id === returnId));
         _updateContentFocus();
     }
 

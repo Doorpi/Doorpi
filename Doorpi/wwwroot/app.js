@@ -10992,9 +10992,14 @@ function renderFolderList(folders) {
         });
     }
 
-    async function crossfadeBanner(el, newSrc) {
+    async function crossfadeBanner(el, newSrc, reqId, gameBanner, igdb) {
         if (!el || !newSrc) return;
-        if (el.src === newSrc || el.src.endsWith(newSrc)) {
+        const setFrame = image => {
+            const wide = gameBanner && image.naturalHeight > 0 && Math.abs(image.naturalWidth / image.naturalHeight - 16 / 9) <= .025;
+            el.toggleAttribute('data-wide-banner', !!(wide || igdb));
+        };
+        if (el.src === newSrc) {
+            setFrame(el);
             el.style.opacity = '1';
             return;
         }
@@ -11003,6 +11008,7 @@ function renderFolderList(folders) {
         tempImg.src = newSrc;
         try { await tempImg.decode(); } catch (e) { }
 
+        if (reqId !== _heroReqId || !tempImg.naturalWidth) return;
         const comp = window.getComputedStyle(el);
         const cloneClass = `crossfade-clone-${el.id}`;
 
@@ -11025,6 +11031,7 @@ function renderFolderList(folders) {
 
         el.style.transition = 'none';
         el.style.opacity = '1';
+        setFrame(tempImg);
         el.src = newSrc;
 
         void el.offsetWidth;
@@ -11073,9 +11080,13 @@ function renderFolderList(folders) {
         };
         const requestedHeroSrc = heroSrc || bgSrc;
         const currentHeroSrc = heroImg?.getAttribute('src') || '';
+        const reqId = ++_heroReqId;
+        const data = options.card?.dataset;
+        const gameBanner = currentTab === 'games' && (data ? !!heroSrc && [data.hero, data.staticHero].includes(heroSrc) : !!heroSrc);
+        const igdb = gameBanner && data?.igdbHero === 'true';
         if (comparableSrc(_currentBgSrc) === comparableSrc(bgSrc)
-            && comparableSrc(currentHeroSrc) === comparableSrc(requestedHeroSrc)) {
-            if (heroImg) heroImg.style.opacity = '1';
+            && currentHeroSrc === requestedHeroSrc && heroImg?.complete) {
+            if (heroImg) crossfadeBanner(heroImg, requestedHeroSrc, reqId, gameBanner, igdb);
             if (gridBg) gridBg.style.opacity = '1';
             if (bgBlur) bgBlur.style.opacity = '1';
             if (logoImg && logoImg.src) logoImg.classList.add('visible');
@@ -11085,7 +11096,6 @@ function renderFolderList(folders) {
         _currentBgSrc = bgSrc;
 
         cancelHeroTransition();
-        const reqId = ++_heroReqId;
 
         // A null logo leaves the selection's logo under the presentation owner.
         if (logoImg && logoSrc) logoImg.classList.remove('visible');
@@ -11100,7 +11110,7 @@ function renderFolderList(folders) {
         Promise.all([loadPromise, minTimePromise]).then(() => {
             if (reqId !== _heroReqId) return;
 
-            if (heroImg) crossfadeBanner(heroImg, heroSrc || bgSrc);
+            if (heroImg) crossfadeBanner(heroImg, requestedHeroSrc, reqId, gameBanner, igdb);
 
             if (gridBg) {
                 gridBg.style.transition = 'none';
@@ -11631,7 +11641,7 @@ function renderFolderList(folders) {
         .artwork-step.done { color: rgba(130,210,255,.95); border-color: rgba(130,210,255,.28); }
         .artwork-wizard-body { flex: 1; min-height: 0; padding: 18px 24px; display: flex; flex-direction: column; gap: 14px; }
         .artwork-results { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 18px; align-content: start; align-items: start; justify-content: stretch; justify-items: stretch; grid-auto-flow: row; grid-auto-rows: max-content; padding: 12px 16px 18px 12px; }
-        .artwork-results.is-vertical { grid-template-columns: repeat(auto-fit, minmax(clamp(195px, 14vw, 235px), 1fr)); }
+        .artwork-results.is-vertical { grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); }
         .artwork-results.is-horizontal { grid-template-columns: repeat(auto-fit, minmax(clamp(310px, 23vw, 390px), 1fr)); }
         .artwork-results.is-banner { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
         .artwork-results.is-logo { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
@@ -11642,6 +11652,8 @@ function renderFolderList(folders) {
         .artwork-choice.vertical img, .artwork-choice.vertical video { aspect-ratio: 2 / 3; object-fit: cover; }
         .artwork-choice.horizontal img, .artwork-choice.horizontal video { aspect-ratio: 460 / 215; object-fit: cover; }
         .artwork-choice.banner img, .artwork-choice.banner video { aspect-ratio: 1920 / 620; object-fit: cover; }
+         .artwork-choice.igdb.vertical img { object-fit: contain; }
+        .artwork-choice.igdb.banner img, .artwork-choice.igdb.horizontal img { aspect-ratio: 16 / 9; object-fit: contain; }
         .artwork-choice.logo img, .artwork-choice.logo video { aspect-ratio: 4 / 1; object-fit: contain; min-height: 76px; }
         .artwork-choice:focus img, .artwork-choice:hover img, .artwork-choice.nav-focused-el img, .artwork-choice:focus video, .artwork-choice:hover video, .artwork-choice.nav-focused-el video { border-color: #fff; box-shadow: 0 0 0 3px #fff, 0 0 0 7px rgba(255,255,255,.20), 0 18px 42px rgba(0,0,0,.55); }
         .artwork-status { color: rgba(255,255,255,.46); font-size: 13px; }
@@ -12101,6 +12113,14 @@ function renderFolderList(folders) {
         .context-menu[role="menu"] .ctx-item { border-radius:3px; min-height:2.8em; padding-inline:14px; }
         .context-menu .ctx-item:not(.ctx-toggle-item) .ctx-icon { display:none; }
         .context-menu #ctxMoreActions::after { content:'›'; margin-inline-start:auto; }
+
+.artwork-format-heading { grid-column: 1 / -1; margin: .4em 0 0; }
+.artwork-choice { flex-direction: column; }
+.artwork-dimensions { color: #fff; font-size: .85em; margin-top: .25em; }
+
+.artwork-format-shortcuts { display:flex; flex-wrap:wrap; gap:10px; }
+.artwork-format-shortcuts:empty { display:none; }
+.artwork-provider-note { margin: 8px 0 0; color: #c3c8d4; font-size: .875em; }
 `;
         document.head.appendChild(s);
     })();
@@ -13028,9 +13048,11 @@ function renderFolderList(folders) {
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl
             || card.dataset.id || card.dataset.launchUrl || card.dataset.path || '';
         const requestedCategories = Array.isArray(options.categories) ? new Set(options.categories) : null;
-        const categories = requestedCategories
-            ? ARTWORK_CATEGORIES.filter(cat => requestedCategories.has(cat.key))
-            : ARTWORK_CATEGORIES;
+        const igdbOnly = mode === 'steamgrid' && !window._doorpiProfile?.HasSteamGridApiKey;
+        const categories = ARTWORK_CATEGORIES.filter(cat =>
+            (!requestedCategories || requestedCategories.has(cat.key)) &&
+            (!igdbOnly || cat.key === 'vertical' || cat.key === 'banner'));
+        if (!categories.length) return;
         const state = {
             requestId,
             mode,
@@ -13054,9 +13076,12 @@ function renderFolderList(folders) {
                 <div class="artwork-wizard-head">
                     <h3 class="artwork-wizard-title">${t('artworkWizardTitle')}</h3>
                     <div class="artwork-steps"></div>
+                    ${igdbOnly && !isMedia && !isStore && (!requestedCategories || requestedCategories.has('logo') || requestedCategories.has('horizontal'))
+                        ? '<p class="artwork-provider-note">' + t('artworkOptionalSteamGrid') + '</p>' : ''}
                 </div>
                 <div class="artwork-wizard-body">
                     <div class="artwork-status"></div>
+                    <div class="artwork-format-shortcuts"></div>
                     <div class="artwork-results"></div>
                     <div class="artwork-search-row">
                         <div class="artwork-search-box">
@@ -13104,6 +13129,7 @@ function renderFolderList(folders) {
 
         const showProgressPanel = () => {
             state.isApplying = true;
+            overlay.querySelector('.artwork-format-shortcuts').replaceChildren();
             renderSteps();
             const results = overlay.querySelector('.artwork-results');
             results.className = 'artwork-results is-progress';
@@ -13232,7 +13258,8 @@ function renderFolderList(folders) {
             results.scrollTop = 0;
             overlay.querySelector('.artwork-status').textContent = t('artworkSearching', state.query, artworkLabel(cat));
             state.focusResultsOnLoad = true;
-            postToHost({ action: 'searchSteamGridArtwork', requestId, query: state.query, category: cat.key });
+            state.searchId = crypto.randomUUID();
+            postToHost({ action: 'searchSteamGridArtwork', requestId: state.searchId, query: state.query, category: cat.key });
         };
 
         const renderUrl = (cat) => {
@@ -13272,6 +13299,7 @@ function renderFolderList(folders) {
         };
 
         const render = () => {
+            overlay.querySelector('.artwork-format-shortcuts').replaceChildren();
             const cat = categories[state.index];
             renderSteps();
             const results = overlay.querySelector('.artwork-results');
@@ -13326,6 +13354,8 @@ function renderFolderList(folders) {
                     : {
                         url: image?.Url || image?.url || '',
                         thumb: image?.Thumb || image?.thumb || image?.Url || image?.url || '',
+                        width: Number(image?.Width || 0),
+                        height: Number(image?.Height || 0),
                         animated: image?.IsAnimated === true || image?.isAnimated === true
                     })
                 .filter(image => image.url && image.thumb);
@@ -13334,13 +13364,56 @@ function renderFolderList(folders) {
                 : t('artworkNoneFound', state.query);
             const results = overlay.querySelector('.artwork-results');
             results.scrollTop = 0;
-            results.innerHTML = artworks.map(artwork => {
+            const choice = artwork => {
                 const media = artwork.animated
                     ? `<video src="${escapeHtml(artwork.thumb)}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
                     : `<img src="${escapeHtml(artwork.thumb)}" loading="lazy" decoding="async" />`;
-                return `<button class="artwork-choice ${cat.key}" type="button" data-url="${escapeHtml(artwork.url)}">${media}</button>`;
-            }
-            ).join('');
+                return `<button class="artwork-choice ${cat.key} ${artwork.url.startsWith('https://images.igdb.com/') ? 'igdb' : ''}" type="button" data-url="${escapeHtml(artwork.url)}">${media}</button>`;
+            };
+            if (cat.key === 'banner') {
+                const groups = new Map();
+                for (const art of artworks) {
+                    const ratio = art.height ? art.width / art.height : 0;
+                    const label = ratio > 2.2 ? t('bannerPanoramic') : t('bannerFull');
+                    if (!groups.has(label)) groups.set(label, []);
+                    groups.get(label).push(art);
+                }
+                const shortcuts = overlay.querySelector('.artwork-format-shortcuts');
+                shortcuts.replaceChildren();
+                results.innerHTML = Array.from(groups, ([label, items]) =>
+                    '<h4 class="artwork-format-heading">' + escapeHtml(label) + '</h4>' + items.map(choice).join('')
+                ).join('');
+                if (groups.size > 1) {
+                    for (const heading of results.querySelectorAll('.artwork-format-heading')) {
+                        const shortcut = document.createElement('button');
+                        shortcut.type = 'button';
+                        shortcut.className = 'modal-btn secondary';
+                        shortcut.textContent = heading.textContent;
+                        shortcut.onclick = () => {
+                            heading.nextElementSibling.focus({preventScroll:true});
+                            results.scrollBy({top:heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8, behavior:'instant'});
+                        };
+                        shortcuts.append(shortcut);
+                    }
+                }
+            } else results.innerHTML = artworks.map(choice).join('');
+            results.querySelectorAll('.artwork-choice').forEach((button) => {
+                const art = artworks.find(item => item.url === button.dataset.url);
+                const caption = document.createElement('span');
+                caption.className = 'artwork-dimensions';
+                button.append(caption);
+                if (art.width && art.height) caption.textContent = art.width + ' × ' + art.height;
+                else {
+                    const img = button.querySelector('img');
+                    const showRatio = () => {
+                        if (!img?.naturalHeight) return;
+                        const ratio = img.naturalWidth / img.naturalHeight;
+                        caption.textContent = Math.abs(ratio - 16 / 9) < .03 ? '16:9' : ratio.toFixed(2) + ':1';
+                    };
+                    img?.addEventListener('load', showRatio, {once:true});
+                    showRatio();
+                }
+            });
             overlay.querySelectorAll('.artwork-choice').forEach(btn => {
                 btn.addEventListener('click', () => {
                     state.selected[cat.key] = btn.dataset.url;
@@ -13350,7 +13423,7 @@ function renderFolderList(folders) {
             if (state.focusResultsOnLoad) {
                 state.focusResultsOnLoad = false;
                 requestAnimationFrame(() => {
-                    const firstChoice = overlay.querySelector('.artwork-choice');
+                    const firstChoice = overlay.querySelector('.artwork-format-shortcuts button, .artwork-choice');
                     if (!firstChoice) {
                         overlay.querySelector('#artworkSearchInput')?.focus({ preventScroll: true });
                         return;
@@ -13479,7 +13552,7 @@ function renderFolderList(folders) {
         });
     }
 
-    window._artworkWizardHandleResults = data => _artworkWizard?.renderResults?.(data.category, data.images || []);
+    window._artworkWizardHandleResults = data => { if (_artworkWizard?.searchId === data.requestId) _artworkWizard.renderResults(data.category, data.images || []); };
     window.openDoorpiArtworkWizard = openArtworkWizard;
     window._artworkWizardHandlePicked = data => _artworkWizard?.pickLocal?.(data.category, data.path, data.preview);
     window._artworkWizardHandleApplied = data => _artworkWizard?.applied?.(data);
@@ -13548,8 +13621,8 @@ function renderFolderList(folders) {
                 </div>
                 <div class="artwork-wizard-body">
                     <div class="history-artwork-source-grid">
-                        <button class="history-artwork-source-card" id="historyArtworkSteamGrid" type="button" ${window._doorpiProfile?.HasSteamGridApiKey ? '' : 'disabled'}>
-                            <strong>SteamGrid</strong>
+                        <button class="history-artwork-source-card" id="historyArtworkSteamGrid" type="button">
+                            <strong>${t('artworkInternet')}</strong>
                             <span>${t('historyArtworkSteamGridDesc')}</span>
                         </button>
                         <button class="history-artwork-source-card" id="historyArtworkUrl" type="button">
@@ -13557,7 +13630,7 @@ function renderFolderList(folders) {
                             <span>${t('historyArtworkUrlDesc')}</span>
                         </button>
                     </div>
-                    ${window._doorpiProfile?.HasSteamGridApiKey ? '' : `<p class="history-artwork-source-key-hint">${t('profilePhotoSteamGridNeedsKey')}</p>`}
+
                     <div class="history-artwork-source-actions"><button class="modal-btn cancel" id="artworkCancelBtn">${t('btnCancel')}</button></div>
                 </div>
             </div>`;
@@ -13799,7 +13872,7 @@ function renderFolderList(folders) {
                     <div class="edit-modal-field">
                         <label class="edit-modal-label">${t('artworkWizardTitle')}</label>
                         <div class="edit-artwork-actions">
-                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">SteamGrid</button>
+                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkInternet')}</button>
                             <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkChooseComputer')}</button>
                         </div>
                     </div>
@@ -13838,10 +13911,12 @@ function renderFolderList(folders) {
         gridButton.dataset.navUp = '#' + lastField.id;
         gridButton.dataset.navRight = '#editArtworkLocalBtn';
         localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
+        gridButton.dataset.navDown = '#editArtworkLocalBtn';
+        localButton.dataset.navUp = '#editArtworkSteamGridBtn';
         const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
         if (trailerButton) {
-            gridButton.dataset.navDown = localButton.dataset.navDown = '#editTrailerSearchBtn';
-            trailerButton.dataset.navUp = '#editArtworkSteamGridBtn';
+            localButton.dataset.navDown = '#editTrailerSearchBtn';
+            trailerButton.dataset.navUp = '#editArtworkLocalBtn';
         }
         if (isStoreCard) {
             input.disabled = true;

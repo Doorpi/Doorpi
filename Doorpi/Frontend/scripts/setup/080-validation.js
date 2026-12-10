@@ -147,13 +147,6 @@ function _validateAndFinish() {
     for (let i = 0; i < _setupUsers.length; i++) {
         const u = _setupUsers[i];
         if (u.importCloud) continue;
-        if (!u.apiKey.trim()) {
-            _currUser = u; _loadCurrentUserIntoForm(); _renderSetupUsers();
-            _expandSection(document.getElementById('setupSectionApiKey'));
-            _setSetupApiHint('steamGridKeyRequired', true);
-            setTimeout(() => { _shakeField(document.getElementById('setupApiInput')); document.getElementById('setupApiInput')?.focus(); }, 80);
-            return;
-        }
         if (!u.name) {
             _currUser = u; _loadCurrentUserIntoForm(); _renderSetupUsers();
             _expandSection(document.getElementById('setupSectionIdentity'));

@@ -364,6 +364,13 @@
     function _navContent(key,repeat = false) {
         const cols = _gridCols();
         const total = _contentItems.length;
+        if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'system' && _systemSubView === 'startup') {
+            if (key === 'Escape' || key === 'Backspace') {
+                document.getElementById('setBackSystemStartup')?.click();
+                return true;
+            }
+            if (key === 'ArrowLeft' || key === 'ArrowRight') return true;
+        }
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'personalization') {
             if (key === 'Escape' || key === 'Backspace') { document.getElementById('personalizationBack')?.click(); return true; }
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key))

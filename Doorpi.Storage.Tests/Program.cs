@@ -53,6 +53,28 @@ object? Scalar(string root, string sql)
 }
 JsonArray Array(string json) => JsonNode.Parse(json) as JsonArray ?? throw new Exception("Expected array");
 
+tests.Add(("Epic inventory replays appended installs after the snapshot", () =>
+{
+    string dir = Root("epic-journal"), inventory = Path.Combine(dir, "installations.jsonl");
+    string Record(string id, bool complete) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        installationId = id, complete, dir, platform = "Windows", artifactId = id, itemId = id,
+        @namespace = "catalog", launchExecutable = id + ".exe"
+    });
+    File.WriteAllLines(inventory, new[] { "{\"version\":1,\"entries\":1}", Record("old", true), Record("new", false) });
+    Assert(EpicInstallations.Read(inventory).Single().Artifact == "old", "Pending install appeared as complete");
+    File.AppendAllLines(inventory, new[] { Record("new", true), Record("new", true) });
+    Assert(EpicInstallations.Read(inventory).Select(g => g.Artifact).Order().SequenceEqual(new[] { "new", "old" }),
+        "Appended completion was lost or duplicated");
+    File.AppendAllLines(inventory, new[] { Record("new", false) });
+    Assert(EpicInstallations.Read(inventory).Count == 2, "Pending update removed a completed installation");
+    File.AppendAllLines(inventory, new[] { "{\"installationId\":\"new\",\"deleted\":true}", Record("next", false), Record("next", true) });
+    Assert(EpicInstallations.Read(inventory).Select(g => g.Artifact).Order().SequenceEqual(new[] { "next", "old" }),
+        "Deletion blocked discovery of the next installed game");
+    File.WriteAllText(inventory, "{\"version\":1,\"entries\":1}");
+    Throws<InvalidDataException>(() => EpicInstallations.Read(inventory), "Truncated snapshot was accepted");
+}));
+
 if (OperatingSystem.IsWindows()) tests.Add(("save launch route uses the effective command and treats unknown launchers conservatively", () =>
 {
     var exe = Environment.ProcessPath!;

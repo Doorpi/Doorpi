@@ -944,6 +944,7 @@
     gap: clamp(7px, .9vh, 11px);
     margin-bottom: clamp(2px, .6vh, 8px);
 }
+.nav-system-startup-panel-compact :disabled { opacity: .65; cursor: default; }
 .nav-system-startup-panel-compact .nav-radio-btn {
     min-height: 0;
     padding: clamp(9px, 1.15vh, 14px) clamp(12px, 1.2vw, 18px);

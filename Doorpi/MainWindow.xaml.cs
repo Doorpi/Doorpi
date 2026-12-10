@@ -86,6 +86,8 @@ namespace Doorpi
         // para o seletor: no caso de animações, o SteamGridDB entrega WebM menor.
         public string Url { get; set; } = "";
         public string Thumb { get; set; } = "";
+        public int Width { get; set; }
+        public int Height { get; set; }
         public bool IsAnimated { get; set; }
     }
 
@@ -108,6 +110,9 @@ namespace Doorpi
         public double PhotoCropX { get; set; }
         public double PhotoCropY { get; set; }
         public double PhotoZoom { get; set; } = 1;
+        public string? ArtworkProvider { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string PreferredArtworkProvider => ArtworkProvider == "igdb" || string.IsNullOrWhiteSpace(SteamGridApiKey) ? "igdb" : "steamgrid";
         public string SteamGridApiKey { get; set; } = "";
         public string PinCode { get; set; } = "";
         public bool IsAdmin { get; set; } = false;
@@ -819,7 +824,7 @@ namespace Doorpi
                     if (_nativeBootIntroWindow != null)
                     {
                         await _nativeBootIntroWindow.PlayReleaseAsync();
-                        await _nativeBootIntroWindow.FadeOutAndCloseAsync();
+                        await _nativeBootIntroWindow.ClosePresentationAsync();
                         _nativeBootIntroWindow = null;
                     }
                 }
@@ -1491,6 +1496,11 @@ namespace Doorpi
         private HashSet<string> GetEpicFingerprint()
         {
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var inventory = new FileInfo(EpicInstallations.Inventory);
+            if (inventory.Exists)
+            {
+                keys.Add($"eglv2-journal|{inventory.Length}|{inventory.LastWriteTimeUtc.Ticks}");
+            }
             try
             {
                 string manifestPath = Path.Combine(
@@ -2466,6 +2476,7 @@ namespace Doorpi
                     user.DateCreated,
                     user.LastUsed,
                     user.ApplicationHistoryEnabled,
+                    ArtworkProvider = user.PreferredArtworkProvider,
                     HasSteamGridApiKey = !string.IsNullOrWhiteSpace(user.SteamGridApiKey),
                     HasPin = !string.IsNullOrWhiteSpace(user.PinCode)
                 },
@@ -2495,6 +2506,7 @@ namespace Doorpi
                 _trophyServicesStarted = true;
                 StartLibraryTrophies();
                 StartSteamCacheMonitor();
+                StartEpicLibraryMonitor();
             }
             RecoverProfileGameSaves();
             RecoverInterruptedGameplaySession();
@@ -2744,12 +2756,13 @@ namespace Doorpi
             if (!_isStoreLauncherSession) return closeTasks;
 
             string? launcherExe = _storeLauncherExe;
+            bool closingEpic = IsEpicStoreId(_activeStoreId);
             HashSet<int> processIds = new();
             try { processIds = GetStoreLauncherProcessIdsForClose(); } catch { }
 
             try { CloseStoreSessionCompletely(); } catch { }
 
-            if (!string.IsNullOrWhiteSpace(launcherExe))
+            if (!closingEpic && !string.IsNullOrWhiteSpace(launcherExe))
             {
                 closeTasks.Add(Task.Run(() =>
                 {
@@ -3071,7 +3084,8 @@ namespace Doorpi
               Action? onMouseModeShortcut = null,
               Func<ushort, bool>? mouseModeShortcutPredicate = null,
               bool instantPrimaryClick = false,
-              Func<AggregatedGamepadState>? inputProvider = null)
+              Func<AggregatedGamepadState>? inputProvider = null,
+              Func<bool>? requiredForeground = null)
         {
             var sw = Stopwatch.StartNew();
             var buttonTracker = new XInputButtonTracker();
@@ -3099,6 +3113,17 @@ namespace Doorpi
 
             while (isActive())
             {
+                if (requiredForeground?.Invoke() == false)
+                {
+                    if (ownsDesktopVkb)
+                    {
+                        Dispatcher.Invoke(() => { _desktopVkb?.Close(); _desktopVkb = null; });
+                        ownsDesktopVkb = false;
+                    }
+                    buttonTracker.Update(XInputControllerHub.Read());
+                    Thread.Sleep(16);
+                    continue;
+                }
                 if (BrowserPermissionDialog.InputCaptured)
                 {
                     aDoubleClickPending = false;
@@ -3308,7 +3333,7 @@ namespace Doorpi
                                     if (aWasOnTextField && IsCursorOnTextField())
                                     {
                                         bool vkbAlreadyExisted = _desktopVkb != null;
-                                        OpenMediaExeVkb(autoPositioned: true);
+                                        OpenMediaExeVkb(autoPositioned: true, requiredForeground);
                                         if (!vkbAlreadyExisted && _desktopVkb != null)
                                             ownsDesktopVkb = true;
                                         aWasOnTextField = false;
@@ -3378,7 +3403,7 @@ namespace Doorpi
                                     // The A click on an I-beam opens the keyboard regardless
                                     // of whether a custom profile owns A's normal output.
                                     bool vkbAlreadyExisted = _desktopVkb != null;
-                                    OpenMediaExeVkb(autoPositioned: true);
+                                    OpenMediaExeVkb(autoPositioned: true, requiredForeground);
                                     if (!vkbAlreadyExisted && _desktopVkb != null)
                                         ownsDesktopVkb = true;
                                     aDoubleClickPending = true;
@@ -3408,7 +3433,7 @@ namespace Doorpi
                         if (anyYPressed)
                         {
                             bool vkbAlreadyExisted = _desktopVkb != null;
-                            OpenMediaExeVkb(autoPositioned: false);
+                            OpenMediaExeVkb(autoPositioned: false, requiredForeground);
                             if (!vkbAlreadyExisted && _desktopVkb != null)
                                 ownsDesktopVkb = true;
                         }
@@ -4241,7 +4266,7 @@ namespace Doorpi
 
         }
 
-        private void StartDialogControllerMode()
+        private void StartDialogControllerMode(Func<bool>? targetActive = null)
         {
             if (_dialogModeActive) return;
             int generation = Interlocked.Increment(ref _dialogControllerGeneration);
@@ -4256,8 +4281,9 @@ namespace Doorpi
                 SharedGamepadControllerLoop(
                     () => _dialogModeActive &&
                           Volatile.Read(ref _dialogControllerGeneration) == generation,
-                    () => SendVirtualKey(0x1B),
+                    () => { if (targetActive?.Invoke() != false) SendVirtualKey(0x1B); },
                     instantPrimaryClick: true,
+                    requiredForeground: targetActive,
                     inputProvider: GetNativeDialogControllerInput
                 );
             })
@@ -4442,7 +4468,7 @@ namespace Doorpi
         }
 
         // Helper para abrir o VKB sem duplicar cÃ³digo
-        private void OpenMediaExeVkb(bool autoPositioned)
+        private void OpenMediaExeVkb(bool autoPositioned, Func<bool>? targetActive = null)
         {
             Dispatcher.Invoke(() =>
             {
@@ -4453,6 +4479,7 @@ namespace Doorpi
                                             _vkbStrShift, _vkbStrSpace, _vkbStrSym, _vkbStrAbc);
                 _desktopVkb.OnKeyPressed += txt =>
                 {
+                    if (targetActive?.Invoke() == false) return;
                     if (txt == "BKSP") SendVirtualKey(0x08);
                     else if (txt == "ENTER") SendVirtualKey(0x0D);
                     else if (txt == "CURSOR_LEFT") SendVirtualKey(0x25);
@@ -5195,6 +5222,8 @@ namespace Doorpi
             bool isGogStoreLaunch =
                 _isStoreLauncherSession &&
                 IsGogStoreWindowLookup(_activeStoreId ?? "", mediaUrl);
+            bool isEpicStoreLaunch = _isStoreLauncherSession && IsEpicStoreId(_activeStoreId) &&
+                PathsEqual(_storeLauncherExe ?? "", mediaUrl);
             int maxAttempts = (isSteamStoreLaunch || isGogStoreLaunch) ? 1800 : 600;
             var focusedSteamInteractiveWindows = new HashSet<IntPtr>();
             bool gogInteractiveWindowFocused = false;
@@ -5221,7 +5250,13 @@ namespace Doorpi
                     }
 
                     IntPtr hwnd;
-                    if (_isStoreLauncherSession &&
+                    if (isEpicStoreLaunch)
+                    {
+                        if (_storePausedByDoorpi || token.IsCancellationRequested) return;
+                        if (!TryFindEpicWindow(mediaUrl, out var epicProc, out hwnd, includeMinimized: true)) continue;
+                        epicProc.Dispose();
+                    }
+                    else if (_isStoreLauncherSession &&
                         IsSteamStoreWindowLookup(_activeStoreId ?? "", mediaUrl))
                     {
                         if (!TryFindSteamWindow(out var steamProc, out var steamHwnd))
@@ -6408,6 +6443,82 @@ namespace Doorpi
             return 0; // Desativado
         }
 
+        private readonly System.Threading.SemaphoreSlim bootModeChange = new(1, 1);
+        private bool bootChangePending;
+        private string? lastBootChangeMessage;
+        private string? lastBootChangeResult;
+
+        private async Task ApplyBootModeSelectionAsync(int mode, bool? automatic = null, bool hideWelcome = true)
+        {
+            if (LocalTestMode.Enabled || mode is < 0 or > 2) return;
+            await bootModeChange.WaitAsync();
+            int previous = GetBootMode();
+            string? message = null;
+            string? outcome = null;
+            bool dialogInput = false;
+            bootChangePending = true;
+            lastBootChangeMessage = null;
+            lastBootChangeResult = null;
+            try
+            {
+                var options = BootWelcomeScreen.ReadOptions();
+                bool enableAuto = mode == 2 && (automatic ?? options.Owned) && !options.External;
+                bool hide = mode == 2 && hideWelcome;
+                bool available = hide && await Task.Run(BootWelcomeScreen.CanHideWelcome);
+                string welcome = available ? "hide" : !hide && options.Hide ? "restore" : "keep";
+                if (!IsLoaded) return;
+                SetBootMode(mode);
+                if (GetBootMode() != mode) throw new InvalidOperationException("Falha ao configurar o shell.");
+                if (welcome != "keep" || enableAuto != options.Owned)
+                {
+                    int result = await BootWelcomeScreen.ApplyAsync(enableAuto, welcome,
+                        enableAuto && !options.Owned ? pid =>
+                        {
+                            dialogInput = true;
+                            BeginNativeDialogInputShield("autoLogon");
+                            ReleaseDoorpiTopmost();
+                            StartDialogControllerMode(() =>
+                            {
+                                GetWindowProcessId(GetForegroundWindow(), out var foregroundPid);
+                                return foregroundPid == pid;
+                            });
+                        } : null);
+                    if (result != 0) throw new System.ComponentModel.Win32Exception(result);
+                }
+                outcome = previous == 2 && mode != 2 ? "restored" : hide && !available ? "partial" : "saved";
+                message = previous == 2 && mode != 2 ? "Configurações de boot restauradas." :
+                    hide && !available ? "Modo aplicado. Ocultação indisponível neste Windows." : "Configuração aplicada.";
+            }
+            catch (Exception ex)
+            {
+                if (GetBootMode() != previous) SetBootMode(previous);
+                outcome = "failed";
+                message = ex is System.ComponentModel.Win32Exception win && win.NativeErrorCode == 183
+                    ? "Outra configuração de entrada foi encontrada. Verifique a conta no Windows."
+                    : "Configuração não concluída. " + ex.Message;
+                DoorpiBootDiagnostics.Log("boot-welcome-config-unavailable", ex.GetType().Name);
+            }
+            finally
+            {
+                try
+                {
+                    if (dialogInput)
+                    {
+                        StopDialogControllerMode();
+                        EndNativeDialogInputShield("autoLogon");
+                    }
+                }
+                finally
+                {
+                    bootChangePending = false;
+                    lastBootChangeMessage = message;
+                    lastBootChangeResult = outcome;
+                    bootModeChange.Release();
+                    if (IsLoaded) SendBootModeToUI(includeOptions: true);
+                }
+            }
+        }
+
         private void SetBootMode(int mode)
         {
             if (LocalTestMode.Enabled) return;
@@ -6509,12 +6620,26 @@ namespace Doorpi
             }
             catch { }
         }
-        private void SendBootModeToUI()
+        private void SendBootModeToUI(bool includeOptions = false, string? message = null)
         {
             int mode = GetBootMode();
+            object? options = null;
+            if (includeOptions && !LocalTestMode.Enabled)
+            {
+                try
+                {
+                    var state = BootWelcomeScreen.ReadOptions();
+                    options = new { owned = state.Owned, external = state.External, hide = state.Hide,
+                        account = state.Account, configuredAccount = state.ConfiguredAccount };
+                }
+                catch (Exception ex) { message = "Falha ao consultar a configuração. " + ex.Message; }
+            }
             Dispatcher.Invoke(() =>
                 webView.CoreWebView2.PostWebMessageAsString(
-                    JsonSerializer.Serialize(new { type = "bootModeState", mode })));
+                    JsonSerializer.Serialize(new { type = "bootModeState", mode, options,
+                        optionsIncluded = includeOptions, bootBusy = bootChangePending,
+                        bootResult = includeOptions ? lastBootChangeResult : null,
+                        message = message ?? lastBootChangeMessage })));
         }
         private string GetSteamGridApiKey() => LoadUserProfile().SteamGridApiKey;
 
@@ -6530,11 +6655,11 @@ namespace Doorpi
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             var key = GetSteamGridApiKey();
-            if (!string.IsNullOrEmpty(key))
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("SteamGridDB is not configured.");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(timeoutMs));
-            var response = await httpClient.SendAsync(
+            using var response = await httpClient.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token).ConfigureAwait(false);
@@ -6545,7 +6670,7 @@ namespace Doorpi
         private bool NeedsSetup()
         {
             var users = LoadUserProfiles();
-            return users.Count == 0 || users.All(u => string.IsNullOrWhiteSpace(u.Name) || string.IsNullOrWhiteSpace(u.SteamGridApiKey));
+            return users.Count == 0 || users.All(u => string.IsNullOrWhiteSpace(u.Name));
         }
 
         // ========================= ICON CACHE =========================
@@ -6661,10 +6786,10 @@ namespace Doorpi
                 SharedWithUserNames = existingEntry.SharedWithUserNames,
                 DisableGamepadControl = existingEntry.DisableGamepadControl,
                 MediaHistoryCategory = NormalizeMediaHistoryCategory(existingEntry.MediaHistoryCategory),
-                GridImage = !string.IsNullOrEmpty(localGrid) ? localGrid : existingEntry.GridImage,
-                GridHorizontalImage = !string.IsNullOrEmpty(localHorizontal) ? localHorizontal : existingEntry.GridHorizontalImage,
-                HeroImage = !string.IsNullOrEmpty(localHero) ? localHero : existingEntry.HeroImage,
-                LogoImage = !string.IsNullOrEmpty(localLogo) ? localLogo : existingEntry.LogoImage,
+                GridImage = !string.IsNullOrEmpty(existingEntry.GridImage) ? existingEntry.GridImage : localGrid,
+                GridHorizontalImage = !string.IsNullOrEmpty(existingEntry.GridHorizontalImage) ? existingEntry.GridHorizontalImage : localHorizontal,
+                HeroImage = !string.IsNullOrEmpty(existingEntry.HeroImage) ? existingEntry.HeroImage : localHero,
+                LogoImage = !string.IsNullOrEmpty(existingEntry.LogoImage) ? existingEntry.LogoImage : localLogo,
                 GridStaticImage = existingEntry.GridStaticImage,
                 GridHorizontalStaticImage = existingEntry.GridHorizontalStaticImage,
                 HeroStaticImage = existingEntry.HeroStaticImage,
@@ -6694,34 +6819,6 @@ namespace Doorpi
 
         // ========================= MEDIA APPS =========================
 
-        private async Task<(string?, string?, string?, string?)> FetchMediaAppAssetsAsync(
-            string name,
-            string sgdbQuery,
-            int preferredArtworkIndex = 0)
-        {
-            var queries = new[]
-            {
-                sgdbQuery,
-                name,
-                name + " streaming",
-                name + " platform",
-            };
-
-            foreach (var query in queries)
-            {
-                var result = await TryFetchByName(query, preferredArtworkIndex);
-                if (result.Item1 != null)
-                {
-                    Debug.WriteLine($"[Media] Achou '{name}' com query: '{query}'");
-                    return result;
-                }
-                await Task.Delay(150);
-            }
-
-            Debug.WriteLine($"[Media] NÃ£o encontrou assets para '{name}' em nenhuma query");
-            return (null, null, null, null);
-        }
-
         // Adiciona todo o catálogo apenas na criação da conta. Nas sincronizações
         // seguintes, apps removidos pelo usuário permanecem removidos; somente o
         // YouTube é obrigatório porque não pode ser adicionado manualmente.
@@ -6748,30 +6845,6 @@ namespace Doorpi
 
                 if (addMissingApps && targetUserId == currentUserId) PostProgress(id, "active");
                 var existingEntry = alreadyExists ? prev! : new MediaAppModel();
-                if (id.Equals(DoorpiBrowserAppId, StringComparison.OrdinalIgnoreCase) &&
-                    string.IsNullOrWhiteSpace(existingEntry.GridImage) &&
-                    string.IsNullOrWhiteSpace(existingEntry.HeroImage) &&
-                    string.IsNullOrWhiteSpace(FindNativeAssetUrl(id, "grid")))
-                {
-                    try
-                    {
-                        var (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchMediaAppAssetsAsync(name, query).ConfigureAwait(false);
-                        string safeName = id;
-                        string? localGrid = gridUrl != null ? await DownloadImageAsync(gridUrl, gridFolder, safeName).ConfigureAwait(false) : null;
-                        string? localHorizontal = horizontalUrl != null ? await DownloadImageAsync(horizontalUrl, gridHorizontalFolder, safeName + "_h").ConfigureAwait(false) : null;
-                        string? localHero = heroUrl != null ? await DownloadImageAsync(heroUrl, heroFolder, safeName).ConfigureAwait(false) : null;
-                        string? localLogo = logoUrl != null ? await DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo").ConfigureAwait(false) : null;
-
-                        existingEntry.GridImage = localGrid != null ? $"https://data.local/images/grid/{Path.GetFileName(localGrid)}" : existingEntry.GridImage;
-                        existingEntry.GridHorizontalImage = localHorizontal != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(localHorizontal)}" : existingEntry.GridHorizontalImage;
-                        existingEntry.HeroImage = localHero != null ? $"https://data.local/images/hero/{Path.GetFileName(localHero)}" : existingEntry.HeroImage;
-                        existingEntry.LogoImage = localLogo != null ? $"https://data.local/images/logo/{Path.GetFileName(localLogo)}" : existingEntry.LogoImage;
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine("[Media] Arte do Browser nao encontrada: " + ex.Message);
-                    }
-                }
                 apps.Add(BuildNativeMediaApp(id, name, query, url, type, multiUser, targetUserId, existingEntry));
 
                 if (addMissingApps && targetUserId == currentUserId) PostProgress(id, "done");
@@ -8289,7 +8362,8 @@ namespace Doorpi
 
         private static readonly HashSet<string> _knownLauncherProcessNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "galaxyclient",
+            "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper",
+            "epicgameslauncherupdate", "epicgameslaunchermigrate", "epicgameslaunchersetup", "galaxyclient",
             "goggalaxy", "riot client", "riotclientservices", "riotclientux", "riotclientuxrender",
             "leagueclient", "leagueclientux", "leagueclientuxrender",
             "rockstarservice", "rockstarlauncher",
@@ -10877,7 +10951,7 @@ namespace Doorpi
                     "galaxyclient", "goggalaxy", "redprelauncher", "2klauncher", "t2gp"
                 };
 
-                if (knownStealers.Contains(name)) return true;
+                if (knownStealers.Contains(name) || IsEpicMaintenanceProcess(name)) return true;
 
                 // Qualquer outro processo (Discord, Chrome, etc.) assume-se Alt+Tab intencional do usuÃ¡rio
                 return false;
@@ -11738,50 +11812,62 @@ namespace Doorpi
         // ========================= EPIC =========================
 
         private List<InstalledApp> GetEpicGames(bool includeIcons = true)
+            => ReadEpicGames(EpicInstallations.Inventory, Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "Epic", "EpicGamesLauncher", "Data", "Manifests"), includeIcons);
+
+        private List<InstalledApp> ReadEpicGames(string inventory, string manifestPath, bool includeIcons)
         {
             var list = new List<InstalledApp>();
-            try
+            if (File.Exists(inventory))
             {
-                string manifestPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "Epic", "EpicGamesLauncher", "Data", "Manifests");
-
-                if (!Directory.Exists(manifestPath)) return list;
-
-                foreach (var file in Directory.GetFiles(manifestPath, "*.item"))
+                // Reconciliation may remove games, so only return a complete snapshot.
+                list.AddRange(EpicInstallations.Read(inventory).Select(game => new InstalledApp
                 {
-                    var json = File.ReadAllText(file);
-                    using var doc = JsonDocument.Parse(json);
-                    var root = doc.RootElement;
-
-                    string name = root.GetProperty("DisplayName").GetString() ?? "";
-                    string appName = root.GetProperty("AppName").GetString() ?? "";
-                    string namespaceStr = root.GetProperty("CatalogNamespace").GetString() ?? "";
-                    string catalogItemId = root.GetProperty("CatalogItemId").GetString() ?? "";
-                    string installLocation = root.GetProperty("InstallLocation").GetString() ?? "";
-                    string launchExe = root.TryGetProperty("LaunchExecutable", out var exeProp)
-                                                ? exeProp.GetString() ?? "" : "";
-                    string exePath = !string.IsNullOrEmpty(installLocation) && !string.IsNullOrEmpty(launchExe)
-                        ? Path.Combine(installLocation, launchExe)
-                        : "";
-
-                    string iconBase64 = "";
-                    if (includeIcons && !string.IsNullOrEmpty(installLocation) && !string.IsNullOrEmpty(launchExe))
-                    {
-                        if (File.Exists(exePath)) iconBase64 = GetCachedIcon(exePath);
-                    }
-
-                    list.Add(new InstalledApp
-                    {
-                        Name = name,
-                        LaunchUrl = $"com.epicgames.launcher://apps/{namespaceStr}%3A{catalogItemId}%3A{appName}?action=launch&silent=true",
-                        Path = File.Exists(exePath) ? exePath : appName,
-                        IconBase64 = iconBase64,
-                        Source = "Epic"
-                    });
-                }
+                    Name = game.Name,
+                    Path = game.Executable.Length > 0 ? game.Executable : game.Artifact,
+                    LaunchUrl = game.LaunchUrl,
+                    IconBase64 = includeIcons && game.Executable.Length > 0 ? GetCachedIcon(game.Executable) : "",
+                    Source = "Epic"
+                }));
             }
-            catch { }
+
+            if (!Directory.Exists(manifestPath)) return list;
+
+            foreach (var file in Directory.GetFiles(manifestPath, "*.item"))
+            {
+                var json = File.ReadAllText(file);
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+
+                string name = root.GetProperty("DisplayName").GetString() ?? "";
+                string appName = root.GetProperty("AppName").GetString() ?? "";
+                string namespaceStr = root.GetProperty("CatalogNamespace").GetString() ?? "";
+                string catalogItemId = root.GetProperty("CatalogItemId").GetString() ?? "";
+                string url = "com.epicgames.launcher://apps/" + Uri.EscapeDataString($"{namespaceStr}:{catalogItemId}:{appName}") + "?action=launch&silent=true";
+                if (list.Any(game => game.LaunchUrl.Equals(url, StringComparison.OrdinalIgnoreCase))) continue;
+                string installLocation = root.GetProperty("InstallLocation").GetString() ?? "";
+                string launchExe = root.TryGetProperty("LaunchExecutable", out var exeProp)
+                                            ? exeProp.GetString() ?? "" : "";
+                string exePath = !string.IsNullOrEmpty(installLocation) && !string.IsNullOrEmpty(launchExe)
+                    ? Path.Combine(installLocation, launchExe)
+                    : "";
+
+                string iconBase64 = "";
+                if (includeIcons && !string.IsNullOrEmpty(installLocation) && !string.IsNullOrEmpty(launchExe))
+                {
+                    if (File.Exists(exePath)) iconBase64 = GetCachedIcon(exePath);
+                }
+
+                list.Add(new InstalledApp
+                {
+                    Name = name,
+                    LaunchUrl = url,
+                    Path = File.Exists(exePath) ? exePath : appName,
+                    IconBase64 = iconBase64,
+                    Source = "Epic"
+                });
+            }
             return list;
         }
 
@@ -12519,6 +12605,10 @@ namespace Doorpi
 
                 if (anythingChanged)
                 {
+                    var knownEpic = cache.EpicApps.SelectMany(AutoAddKeysForApp).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var newlyInstalledEpic = epicChanged && !_isStoreLauncherSession
+                        ? epicApps.Where(app => !AutoAddKeysForApp(app).Any(knownEpic.Contains)).ToList()
+                        : new List<InstalledApp>();
                     if (steamChanged) { cache.SteamApps = steamApps; cache.SteamFingerprint = steamPrint; }
                     if (epicChanged) { cache.EpicApps = epicApps; cache.EpicFingerprint = epicPrint; }
                     if (gogChanged) { cache.GogApps = gogApps; cache.GogFingerprint = gogPrint; }
@@ -12534,6 +12624,20 @@ namespace Doorpi
 
                     RefreshAutoAddSuppressions(cache);
                     SaveAppCache(cache);
+                    if (newlyInstalledEpic.Count > 0)
+                    {
+                        await Dispatcher.InvokeAsync(() =>
+                        {
+                            if (!IsCurrentSession(targetOwner, generation) || IsStoreBlockedForCurrentUser("Epic") ||
+                                !IsStoreAutoAddEnabled(GetStoreAutoAddSettings(), "Epic")) return;
+                            var eligible = newlyInstalledEpic.Where(app => !IsAutoAddSuppressed(app, cache)).ToList();
+                            if (UpsertAutoAddedPlatformGames(eligible))
+                            {
+                                LoadGamesIntoUI();
+                                StartStoreArtworkRefresh();
+                            }
+                        });
+                    }
                 }
                 else if (RefreshAutoAddSuppressions(cache))
                 {
@@ -13614,7 +13718,13 @@ namespace Doorpi
         private bool UpsertAutoAddedPlatformGames(List<InstalledApp> platformGames)
         {
             var games = LoadGames();
-            string owner = currentUserId;
+            bool changed = AddInstalledPlatformGames(games, platformGames);
+            if (changed) SaveGames(games);
+            return changed;
+        }
+
+        private bool AddInstalledPlatformGames(List<GameModel> games, IEnumerable<InstalledApp> platformGames)
+        {
             bool changed = false;
 
             foreach (var app in platformGames)
@@ -13627,34 +13737,22 @@ namespace Doorpi
                 if (games.Any(g => InstalledAppMatchesGame(app, g)))
                     continue;
 
-                string? steamAppId = ExtractSteamAppId(app);
-                bool steamReady = !string.IsNullOrEmpty(steamAppId);
-                var steamAssets = steamReady ? BuildSteamCdnAssets(steamAppId!) : ("", "", "", "");
-
                 games.Add(new GameModel
                 {
                     Name = app.Name,
                     Path = app.Path,
                     LaunchUrl = app.LaunchUrl,
-                    GridImage = steamAssets.Item1,
-                    GridHorizontalImage = steamAssets.Item2,
-                    GridSourceUrl = steamAssets.Item1,
-                    GridHorizontalSourceUrl = steamAssets.Item2,
-                    HeroSourceUrl = steamAssets.Item3,
-                    HeroImage = steamAssets.Item3,
-                    LogoImage = steamAssets.Item4,
                     IconBase64 = app.IconBase64,
                     LastPlayed = DateTime.MinValue,
                     DateAdded = DateTime.Now,
-                    IsPendingArtwork = !steamReady,
+                    IsPendingArtwork = true,
                     AutoAddedByBootstrap = true,
-                    ArtworkSource = steamReady ? "steam-cdn" : "pending",
+                    ArtworkSource = "pending",
                     Source = NormalizeStorePolicyKey(app.Source)
                 });
                 changed = true;
             }
 
-            if (changed) SaveGames(games);
             return changed;
         }
 
@@ -13814,8 +13912,9 @@ namespace Doorpi
                     await WaitForGameSessionIdleAsync().ConfigureAwait(false);
                 if (!IsCurrentSession(owner, generation)) return;
 
-                    var (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchSteamGridAssetsAsync(game.Name).ConfigureAwait(false);
-                    if (string.IsNullOrEmpty(gridUrl) || string.IsNullOrEmpty(heroUrl))
+                    var (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchGameArtworkAsync(game.Name, ExtractSteamAppId(new InstalledApp { LaunchUrl = game.LaunchUrl, Source = game.Source, Path = game.Path })).ConfigureAwait(false);
+                    if (!IsCurrentSession(owner, generation)) return;
+                    if (gridUrl == null && horizontalUrl == null && heroUrl == null && logoUrl == null)
                     {
                         game.GridImage = "";
                         game.GridStaticImage = "";
@@ -13834,15 +13933,15 @@ namespace Doorpi
                     }
 
                     string safeName = "auto_" + StableAssetName(game.LaunchUrl + game.Path + game.Name);
-                    var gridTask = DownloadImageAsync(gridUrl, gridFolder, safeName);
+                    var gridTask = gridUrl != null ? DownloadImageAsync(gridUrl, gridFolder, safeName) : Task.FromResult<string?>(null);
                     var hTask = !string.IsNullOrEmpty(horizontalUrl) ? DownloadImageAsync(horizontalUrl, gridHorizontalFolder, safeName + "_h") : Task.FromResult<string?>(null);
-                    var heroTask = DownloadImageAsync(heroUrl, heroFolder, safeName);
+                    var heroTask = heroUrl != null ? DownloadImageAsync(heroUrl, heroFolder, safeName) : Task.FromResult<string?>(null);
                     var logoTask = !string.IsNullOrEmpty(logoUrl) ? DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo") : Task.FromResult<string?>(null);
 
                     await Task.WhenAll(gridTask, hTask, heroTask, logoTask).ConfigureAwait(false);
                     if (!IsCurrentSession(owner, generation)) return;
 
-                    if (gridTask.Result == null || heroTask.Result == null)
+                    if (gridTask.Result == null && hTask.Result == null && heroTask.Result == null && logoTask.Result == null)
                     {
                         game.GridImage = "";
                         game.GridStaticImage = "";
@@ -13860,19 +13959,19 @@ namespace Doorpi
                         continue;
                     }
 
-                    game.GridImage = $"https://data.local/images/grid/{Path.GetFileName(gridTask.Result)}";
+                    game.GridImage = gridTask.Result == null ? "" : $"https://data.local/images/grid/{Path.GetFileName(gridTask.Result)}";
                     game.GridStaticImage = "";
-                    game.GridHorizontalImage = hTask.Result != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(hTask.Result)}" : game.GridImage;
+                    game.GridHorizontalImage = hTask.Result != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(hTask.Result)}" : "";
                     game.GridHorizontalStaticImage = "";
-                    game.GridSourceUrl = gridUrl;
-                    game.GridHorizontalSourceUrl = !string.IsNullOrWhiteSpace(horizontalUrl) ? horizontalUrl : gridUrl;
-                    game.HeroSourceUrl = heroUrl;
-                    game.HeroImage = $"https://data.local/images/hero/{Path.GetFileName(heroTask.Result)}";
+                    game.GridSourceUrl = gridUrl ?? "";
+                    game.GridHorizontalSourceUrl = horizontalUrl ?? "";
+                    game.HeroSourceUrl = heroUrl ?? "";
+                    game.HeroImage = heroTask.Result == null ? "" : $"https://data.local/images/hero/{Path.GetFileName(heroTask.Result)}";
                     game.HeroStaticImage = "";
                     game.LogoImage = logoTask.Result != null ? $"https://data.local/images/logo/{Path.GetFileName(logoTask.Result)}" : "";
                     game.LogoStaticImage = "";
                     game.IsPendingArtwork = false;
-                    game.ArtworkSource = "steamgrid-local";
+                    game.ArtworkSource = gridUrl?.StartsWith("https://images.igdb.com/") == true ? "igdb-local" : "provider-local";
 
 
                     SaveGameArtwork(games, game);
@@ -13929,7 +14028,11 @@ namespace Doorpi
         {
             try
             {
-                var existing = LoadMediaAppsForUser(currentUserId);
+                string owner = currentUserId, mediaPath = mediaFile;
+                long generation = _themeProfileGeneration;
+                long revision = Doorpi.Storage.StateStorage.GetRevision(mediaPath);
+                var profile = LoadUserProfile();
+                var existing = LoadMediaAppsForUser(owner);
                 if (existing.Any(a => string.Equals(a.Url, url, StringComparison.OrdinalIgnoreCase)))
                 {
                     Dispatcher.Invoke(() =>
@@ -13941,7 +14044,8 @@ namespace Doorpi
                     System.Security.Cryptography.MD5.HashData(
                         System.Text.Encoding.UTF8.GetBytes(url)))[..10].ToLower();
 
-                var (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchSteamGridAssetsAsync(name);
+                (string? gridUrl, string? horizontalUrl, string? heroUrl, string? logoUrl) =
+                    profile.PreferredArtworkProvider == "steamgrid" ? await TryFetchByName(name) : default;
 
                 string safeName = id;
                 string? localGrid = gridUrl != null ? await DownloadImageAsync(gridUrl, gridFolder, safeName) : null;
@@ -13949,7 +14053,15 @@ namespace Doorpi
                 string? localHero = heroUrl != null ? await DownloadImageAsync(heroUrl, heroFolder, safeName) : null;
                 string? localLogo = logoUrl != null ? await DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo") : null;
 
-                NotifySteamGridArtworkFallback(name, gridUrl != null, localGrid != null);
+                string grid = localGrid != null ? $"https://data.local/images/grid/{Path.GetFileName(localGrid)}" : "";
+                string hero = localHero != null ? $"https://data.local/images/hero/{Path.GetFileName(localHero)}" : "";
+                if (grid.Length == 0 || hero.Length == 0)
+                {
+                    var site = await WebsiteArtworkAsync(url, id);
+                    if (hero.Length == 0 && site.Banner != null) hero = $"https://data.local/images/hero/{Path.GetFileName(site.Banner)}";
+                    if (grid.Length == 0) grid = site.Icon == null ? hero : $"https://data.local/images/grid/{Path.GetFileName(site.Icon)}";
+                }
+                if (!IsCurrentSession(owner, generation)) return;
 
                 var app = new MediaAppModel
                 {
@@ -13958,17 +14070,17 @@ namespace Doorpi
                     Url = url,
                     Type = "browser",
                     MultiUser = true,
-                    OwnerUserId = currentUserId,
+                    OwnerUserId = owner,
                     ShareMode = "private",
-                    GridImage = localGrid != null ? $"https://data.local/images/grid/{Path.GetFileName(localGrid)}" : "",
-                    GridHorizontalImage = localHorizontal != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(localHorizontal)}" : "",
-                    HeroImage = localHero != null ? $"https://data.local/images/hero/{Path.GetFileName(localHero)}" : "",
+                    GridImage = grid,
+                    GridHorizontalImage = localHorizontal != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(localHorizontal)}" : hero.Length > 0 ? hero : grid,
+                    HeroImage = hero,
                     LogoImage = localLogo != null ? $"https://data.local/images/logo/{Path.GetFileName(localLogo)}" : "",
                     DateAdded = DateTime.Now
                 };
 
                 existing.Add(app);
-                SaveMediaApps(existing);
+                SaveMediaAppsForSpecificUser(existing, owner, mediaPath, revision);
                 SendMediaAppsToUI(existing);
             }
             finally
@@ -13982,10 +14094,16 @@ namespace Doorpi
         {
             try
             {
-                var existing = LoadMediaAppsForUser(currentUserId);
+                string owner = currentUserId, mediaPath = mediaFile;
+                long generation = _themeProfileGeneration;
+                long revision = Doorpi.Storage.StateStorage.GetRevision(mediaPath);
+                bool useSteamGrid = !string.IsNullOrWhiteSpace(GetSteamGridApiKey());
+                var existing = LoadMediaAppsForUser(owner);
+                int initialCount = existing.Count;
 
                 foreach (var app in selectedApps)
                 {
+                    if (!IsCurrentSession(owner, generation)) return;
                     if (IsDoorpiInternalApp(app))
                         continue;
 
@@ -14008,7 +14126,7 @@ namespace Doorpi
 
                     try
                     {
-                        (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchSteamGridAssetsAsync(app.Name);
+                        (gridUrl, horizontalUrl, heroUrl, logoUrl) = useSteamGrid ? await TryFetchByName(app.Name) : default;
                     }
                     catch (Exception ex)
                     {
@@ -14025,7 +14143,8 @@ namespace Doorpi
 
                     await Task.WhenAll(tGrid, tHoriz, tHero, tLogo);
 
-                    NotifySteamGridArtworkFallback(app.Name, gridUrl != null, tGrid.Result != null);
+                    if (!IsCurrentSession(owner, generation)) return;
+                    if (useSteamGrid) NotifySteamGridArtworkFallback(app.Name, gridUrl != null, tGrid.Result != null);
 
                     string iconBase64 = !string.IsNullOrWhiteSpace(app.IconBase64)
                         ? app.IconBase64
@@ -14038,7 +14157,7 @@ namespace Doorpi
                         Url = key,
                         Type = "exe",
                         MultiUser = false,
-                        OwnerUserId = currentUserId,
+                        OwnerUserId = owner,
                         ShareMode = "private",
                         GridImage = tGrid.Result != null ? $"https://data.local/images/grid/{Path.GetFileName(tGrid.Result)}" : "",
                         GridHorizontalImage = tHoriz.Result != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(tHoriz.Result)}" : "",
@@ -14048,9 +14167,11 @@ namespace Doorpi
                         DateAdded = DateTime.Now
                     });
 
-                    SaveMediaApps(existing);
+
                 }
 
+                if (existing.Count == initialCount || !IsCurrentSession(owner, generation)) return;
+                SaveMediaAppsForSpecificUser(existing, owner, mediaPath, revision);
                 SendMediaAppsToUI(existing);
             }
             finally
@@ -14134,7 +14255,7 @@ namespace Doorpi
                 });
                 Progress("addingGameArtwork");
                 var trophies = Task.Run(()=>ReadAdditionTrophiesAsync(identity,dir));
-                var (gridUrl, gridHorizontalUrl, heroUrl, logoUrl) = await FetchSteamGridAssetsAsync(app.Name, steamAppId).ConfigureAwait(false);
+                var (gridUrl, gridHorizontalUrl, heroUrl, logoUrl) = await FetchGameArtworkAsync(app.Name, steamAppId).ConfigureAwait(false);
 
                 string safeName = StableAssetName(!string.IsNullOrWhiteSpace(app.LaunchUrl) ? app.LaunchUrl : app.Path);
 
@@ -14211,22 +14332,28 @@ namespace Doorpi
             return Regex.Replace(result, @"\s+", " ").Trim();
         }
 
-        private async Task<(string?, string?, string?, string?)> FetchSteamGridAssetsAsync(string gameName, string? steamAppId = null)
+        private async Task<(string?, string?, string?, string?)> FetchGameArtworkAsync(string gameName, string? steamAppId = null)
         {
 
 
-            string treatedName = PrepareSearchName(gameName);
-            Debug.WriteLine($"[SGDB] Nome original: {gameName} | Tratado: {treatedName}");
-
-            if (!string.IsNullOrEmpty(steamAppId))
+            string title = PrepareSearchName(gameName);
+            bool hasSteamGrid = !string.IsNullOrWhiteSpace(GetSteamGridApiKey());
+            var igdb = IgdbGamesAsync(title);
+            (string? Grid, string? Horizontal, string? Hero, string? Logo) community = default;
+            if (hasSteamGrid)
             {
-                var steam = await TryFetchFromSteamCDN(steamAppId);
-                if (steam.Item1 != null) return steam;
-
-                var byId = await TryFetchBySteamAppId(steamAppId);
-                if (byId.Item1 != null) return byId;
+                if (!string.IsNullOrEmpty(steamAppId))
+                    community = await TryFetchBySteamAppId(steamAppId);
+                if (community == default)
+                    community = await TryFetchByName(title);
             }
-            return await TryFetchByName(treatedName);
+            var game = (await igdb).FirstOrDefault(g => ProfilePhotoGameKey(g.Name) == ProfilePhotoGameKey(title));
+            var vertical = IgdbImage(game?.Cover, "original") ?? community.Grid;
+            var banner = IgdbImage(game?.Landscapes.FirstOrDefault(), "1080p") ?? community.Hero;
+            (string? Grid, string? Horizontal, string? Hero, string? Logo) steam = default;
+            if (!string.IsNullOrEmpty(steamAppId) && (vertical == null || banner == null || community.Horizontal == null || community.Logo == null))
+                steam = await TryFetchFromSteamCDN(steamAppId);
+            return (vertical ?? steam.Grid, community.Horizontal ?? steam.Horizontal, banner ?? steam.Hero, community.Logo ?? steam.Logo);
         }
 
         private async Task<List<int>> ResolveSteamGridGameIdsAsync(string gameName)
@@ -14335,6 +14462,8 @@ namespace Doorpi
                     {
                         Url = url,
                         Thumb = thumb,
+                        Width = item.TryGetProperty("width", out var w) && w.TryGetInt32(out int width) ? width : 0,
+                        Height = item.TryGetProperty("height", out var h) && h.TryGetInt32(out int height) ? height : 0,
                         IsAnimated = isAnimated
                     });
                 }
@@ -14447,15 +14576,7 @@ namespace Doorpi
 
             await Task.WhenAll(gridTask, horizontalTask, heroTask, logoTask).ConfigureAwait(false);
 
-            string? grid = gridTask.Result;
-
-            if (string.IsNullOrEmpty(grid)) return (null, null, null, null);
-
-            string? horizontal = horizontalTask.Result ?? heroTask.Result;
-            string? hero = heroTask.Result;
-            string? logo = logoTask.Result;
-
-            return (grid, horizontal, hero, logo);
+            return (gridTask.Result, horizontalTask.Result, heroTask.Result, logoTask.Result);
         }
 
         private async Task<string?> GetFirstImageUrl(string endpoint, int preferredArtworkIndex = 0)
@@ -15208,7 +15329,7 @@ namespace Doorpi
                 }
 
                 Directory.CreateDirectory(folder);
-                string fileName = name + ext;
+                string fileName = name + (uri?.Host == "images.igdb.com" ? "_igdb" : "") + ext;
                 string fullPath = Path.Combine(folder, fileName);
                 temporaryPath = fullPath + ".download";
 
@@ -15883,19 +16004,7 @@ namespace Doorpi
                 else if (launchUrl.StartsWith("com.epicgames.launcher://", StringComparison.OrdinalIgnoreCase))
                 {
                     processName = "EpicGamesLauncher";
-                    using (var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\EpicGames\Unreal Engine"))
-                    {
-                        string? installRoot = key?.GetValue("INSTALLS") as string;
-                        if (!string.IsNullOrEmpty(installRoot))
-                            exePath = Path.Combine(installRoot, "Launcher", "Portal", "Binaries", "Win64", "EpicGamesLauncher.exe");
-                    }
-
-                    if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
-                    {
-                        using var keyUn = Registry.LocalMachine.OpenSubKey(
-                            @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\EpicGamesLauncher");
-                        exePath = keyUn?.GetValue("DisplayIcon") as string ?? "";
-                    }
+                    exePath = ResolveEpicExe() ?? "";
                 }
                 else if (launchUrl.StartsWith("goggalaxy://", StringComparison.OrdinalIgnoreCase))
                 {
@@ -16487,6 +16596,7 @@ namespace Doorpi
                 horizontalImage = game.GridHorizontalImage,
                 staticHorizontalImage = game.GridHorizontalStaticImage,
                 hero = game.HeroImage,
+                heroSourceUrl = game.HeroSourceUrl,
                 staticHero = game.HeroStaticImage,
                 logo = game.LogoImage,
                 staticLogo = game.LogoStaticImage,
@@ -16690,6 +16800,7 @@ namespace Doorpi
                 horizontalImage = game.GridHorizontalImage,
                 staticHorizontalImage = game.GridHorizontalStaticImage,
                 hero = game.HeroImage,
+                heroSourceUrl = game.HeroSourceUrl,
                 staticHero = game.HeroStaticImage,
                 logo = game.LogoImage,
                 staticLogo = game.LogoStaticImage,

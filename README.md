@@ -65,9 +65,9 @@ _Os recursos e as artes disponíveis dependem das suas instalações, configura�
 
 ## Comece por aqui
 
-1. **Prepare o SteamGridDB.** A chave do serviço é usada para buscar as artes da biblioteca. [Veja como entrar e obter sua chave antes da instalação](showcase/steamgriddb.md).
+1. **Artes da biblioteca.** O Doorpi consulta o IGDB automaticamente. Você também pode [conectar o SteamGridDB](showcase/steamgriddb.md) e escolher seu provedor principal nas configurações do perfil.
 2. **Baixe e instale.** Acesse a [última versão](https://github.com/Doorpi/Doorpi/releases/latest) e baixe o DoorpiSetup para Windows 10 ou 11.
-3. **Configure seu perfil.** Informe seu nome, escolha uma imagem se quiser e forneça a chave SteamGridDB. A sincronização com Google e a inclusão de pastas extras são opcionais.
+3. **Configure seu perfil.** Informe seu nome e escolha uma imagem se quiser. A sincronização com Google e a inclusão de pastas extras são opcionais.
 4. **Explore sua biblioteca.** O Doorpi procura instalações e aplicativos compatíveis; você pode adicionar pastas de jogos locais e configurar emuladores. As próximas atualizações podem ser verificadas e baixadas pelo próprio Doorpi.
 
 ## Ainda é um beta

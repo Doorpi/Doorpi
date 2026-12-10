@@ -1,6 +1,6 @@
 # Prepare sua conta SteamGridDB
 
-O Doorpi usa o [SteamGridDB](https://www.steamgriddb.com/) para buscar capas, logos e outras artes para sua biblioteca. Preparar a chave antes de instalar facilita a configuração inicial.
+O IGDB fornece as artes de jogos por padrão, inclusive sugestões para o perfil. Conecte o [SteamGridDB](https://www.steamgriddb.com/) se quiser usar também as artes da comunidade e logos. Perfis antigos com chave mantêm sua preferência pelo SteamGridDB.
 
 1. Acesse a [página da chave de API do SteamGridDB](https://www.steamgriddb.com/profile/preferences/api).
 2. Entre com sua conta Steam quando solicitado e conclua o cadastro no SteamGridDB, se ainda não tiver uma conta.

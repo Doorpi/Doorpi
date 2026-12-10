@@ -11,14 +11,14 @@ public partial class App
     {
         while (true)
         {
-            var experience = new NativeBootExperience(showPreparation: !prepareInChild);
+            var experience = new NativeBootExperience();
             bool retry = false;
             try
             {
                 if (!prepareInChild)
                 {
                     await experience.ShowPreparingAsync(false);
-                    await PrepareCompatibilityShellAsync();
+                    if (!await PrepareApplicationStateAsync(prepareShell: true)) return;
                 }
                 string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Executable path unavailable.");
                 await new BootSessionSupervisor(executable, experience,
@@ -57,7 +57,7 @@ public partial class App
         DoorpiBootDiagnostics.Log("boot-explorer-available", "graphicsReadiness=not-inferred");
     }
 
-    private sealed class NativeBootExperience(bool showPreparation = true) : IBootExperience
+    private sealed class NativeBootExperience : IBootExperience
     {
         private BootIntroWindow? _window;
         public bool IsSessionAvailable => !DoorpiBootDiagnostics.IsWorkstationLocked();
@@ -69,11 +69,6 @@ public partial class App
         [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint processId);
         public async Task ShowPreparingAsync(bool recovering)
         {
-            if (!showPreparation)
-            {
-                await ReleasePresentationAsync(); // Close a previous recovery before retry.
-                return;
-            }
             _window ??= BootIntroWindow.CreateOnDedicatedThread();
             await _window.ShowPreparingAsync(recovering);
         }
@@ -82,7 +77,7 @@ public partial class App
             if (_window == null) return;
             var window = _window;
             _window = null;
-            await window.FadeOutAndCloseAsync();
+            await window.ClosePresentationAsync();
         }
         public async Task<BootRecoveryChoice> RecoverAsync()
         {

@@ -76,6 +76,7 @@
         picker.mode = 'source';
         picker.body.innerHTML = `
             <div class="profile-photo-sources">
+                <button class="profile-photo-source" data-source="igdb"><strong>IGDB</strong><span>${tx('historyArtworkSteamGridDesc')}</span></button>
                 <button class="profile-photo-source" data-source="steamgrid" ${picker.hasApiKey ? '' : 'disabled'}>
                     <strong>SteamGrid</strong>
                     <span>${picker.cover ? tx('profileCoverSteamGridDesc', 'Banners panorâmicos de jogos.') : tx('profilePhotoSteamGridDesc', 'Artes quadradas ou verticais.')}</span>
@@ -91,7 +92,13 @@
                 ${picker.hasApiKey ? '' : `<p class="profile-photo-key-hint">${tx('profilePhotoSteamGridNeedsKey', 'Cadastre sua chave SteamGrid para usar esta opção.')}</p>`}
             </div>`;
 
-        picker.body.querySelector('[data-source="steamgrid"]')?.addEventListener('click', () => steamGridScreen(true));
+        for (const provider of ['igdb','steamgrid']) {
+            picker.body.querySelector('[data-source="' + provider + '"]')?.addEventListener('click', () => {
+                picker.provider = provider;
+                picker.recommendations = null;
+                steamGridScreen(true);
+            });
+        }
         picker.body.querySelector('[data-source="local"]')?.addEventListener('click', () => {
             picker.requestId = `photo_${Date.now()}_${Math.random().toString(16).slice(2)}`;
             setStatus(tx('profilePhotoOpeningFile', 'Abrindo seletor de imagem...'));
@@ -140,7 +147,7 @@
     }
 
     function steamGridScreen(suggestions) {
-        if (!picker || !picker.hasApiKey) return;
+        if (!picker || (picker.provider === "steamgrid" && !picker.hasApiKey)) return;
         picker.mode = 'steamgrid';
         picker.body.scrollTop = 0;
         picker.body.innerHTML = `
@@ -198,7 +205,7 @@
         if (!picker || picker.mode !== 'steamgrid' || !query) return;
         picker.gameSuggestionRequestId = `profile_games_${Date.now()}_${Math.random().toString(16).slice(2)}`;
         post({
-            action: 'searchProfilePhotoGames',
+            action: 'searchProfilePhotoGames', provider: picker.provider,
             requestId: picker.gameSuggestionRequestId,
             query,
             apiKey: picker.apiKey
@@ -248,7 +255,7 @@
             ? tx('profilePhotoLoadingSuggestions', 'Carregando sugestões...')
             : tx('profilePhotoSearching', 'Pesquisando artes...'));
         post({
-            action: 'searchProfilePhotoArtwork',
+            action: 'searchProfilePhotoArtwork', provider: picker.provider,
             artworkType: picker.cover ? 'hero' : 'avatar',
             favoriteTitles: suggestions && picker.cover ? picker.favoriteTitles : [],
             requestId: picker.requestId,
@@ -295,7 +302,7 @@
         results.querySelectorAll('.profile-photo-choice').forEach(button => {
             button.addEventListener('click', () => loadRemoteSource(
                 button.dataset.url,
-                'steamgrid',
+                picker.provider,
                 Number(button.dataset.assetId || 0),
                 button.dataset.preview || ''));
         });

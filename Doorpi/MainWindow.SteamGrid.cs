@@ -69,6 +69,7 @@ public partial class MainWindow
                 var users = LoadUserProfiles();
                 var profile = users.FirstOrDefault(user => user.Id == owner);
                 if (profile == null) return;
+                profile.ArtworkProvider ??= profile.PreferredArtworkProvider;
                 profile.SteamGridApiKey = key;
                 SaveUserProfiles(users);
                 saved = true;

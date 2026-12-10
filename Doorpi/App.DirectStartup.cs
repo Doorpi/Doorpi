@@ -8,23 +8,26 @@ public partial class App
 {
     private async Task RunCoordinatedShellStartupAsync(string[] args)
     {
-        var experience = new NativeBootExperience(showPreparation: false);
         bool monitored = BootSessionClient.IsManaged;
+        var experience = new NativeBootExperience();
         string path = monitored ? "monitored-child" : "direct";
         var session = new InProcessBootSession(BootSessionClient.SkipIntro);
         BootSessionClient.InProcess = session;
         try
         {
-            if (!await PrepareApplicationStateAsync()) return;
+            if (!monitored)
+            {
+                await experience.ShowPreparingAsync(session.SkipIntro);
+            }
+            if (!await PrepareApplicationStateAsync(prepareShell: true)) return;
             var window = CreateMainWindow(deferRuntime: true);
-            window.ProtectImmersiveShellStartup();
-            await PrepareCompatibilityShellAsync();
             window.MarkImmersiveWindowFullscreen();
             var budget = new BootStartupBudget(TimeSpan.FromSeconds(90));
             window.StartDoorpiRuntimeWhenSessionUnlocked();
             await budget.WaitAsync(session.Prepared, () => experience.IsSessionAvailable);
             await budget.WaitAsync(BootSessionClient.WaitForSupervisorPresentationAsync(), () => experience.IsSessionAvailable);
             await experience.ReleasePresentationAsync();
+            window.ProtectImmersiveShellStartup();
             session.Release();
             DoorpiBootDiagnostics.Log("boot-presentation-released", "path=" + path);
             await budget.WaitAsync(session.Ready, () => experience.IsSessionAvailable, () => session.MediaProgress);

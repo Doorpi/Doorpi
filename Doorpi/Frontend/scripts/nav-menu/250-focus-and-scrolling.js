@@ -323,6 +323,8 @@
                     _revealInsideScrollContainer(focused, focused.closest?.('.nav-settings-home-nav'));
                 } else if (isThemeSettings) {
                     _revealInsideScrollContainer(focused, focused.closest?.('.theme-settings-list'));
+                } else if (focused.closest?.('.startup-settings')) {
+                    _revealInsideScrollContainer(focused, document.getElementById('navContentBody'), 12, true);
                 } else if (_settingsSubView === 'personalization') {
                     const scroll = focused.closest?.('.personalization-nav, .personalization-pane');
                     _revealInsideScrollContainer(focused, scroll, 8, true);

@@ -1,0 +1,38 @@
+name = "doorpi-artwork-staging"
+main = "worker.mjs"
+compatibility_date = "2025-04-01"
+
+[vars]
+INTERVAL_MS = "1050"
+
+[[ratelimits]]
+name = "CLIENT_LIMIT"
+namespace_id = "10101"
+simple = { limit = 90, period = 60 }
+
+[[durable_objects.bindings]]
+name = "CATALOG"
+class_name = "ArtworkCatalog"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["ArtworkCatalog"]
+
+[env.production]
+name = "doorpi-artwork"
+
+[env.production.vars]
+INTERVAL_MS = "350"
+
+[[env.production.ratelimits]]
+name = "CLIENT_LIMIT"
+namespace_id = "10102"
+simple = { limit = 90, period = 60 }
+
+[[env.production.durable_objects.bindings]]
+name = "CATALOG"
+class_name = "ArtworkCatalog"
+
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["ArtworkCatalog"]

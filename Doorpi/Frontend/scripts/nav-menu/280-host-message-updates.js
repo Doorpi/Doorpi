@@ -50,15 +50,20 @@
 
                 if (data.type === 'bootModeState') {
                     window._doorpiBootMode = data.mode || 0;
-                    if (typeof window._updateBootModeUI === 'function') {
-                        window._updateBootModeUI();
+                    if (data.optionsIncluded) window._doorpiBootOptions = data.options;
+                    window._doorpiBootBusy = data.bootBusy === true;
+                    if (document.getElementById('startupSettings')) {
+                        _refreshStartupSettings?.(data);
+                    } else if (typeof window._updateBootModeUI === 'function') {
+                        window._updateBootModeUI(data);
                     }
                 }
 
                 if (data.type === 'systemUpdateStatus') {
                     _systemUpdateStatus = { ..._systemUpdateStatus, ...data };
                     _updateSystemUpdateUI();
-                    if (_settingsSubView === 'system' && typeof window._updateBootModeUI === 'function') {
+                    if (_settingsSubView === 'system' && _systemSubView !== 'startup' &&
+                        typeof window._updateBootModeUI === 'function') {
                         window._updateBootModeUI();
                     }
                 }

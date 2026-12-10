@@ -17,6 +17,7 @@ namespace Doorpi
             InitializeComponent();
             ApplyLocalizedText();
             Loaded += (_, _) => StartAmbientMotion();
+            ContentRendered += (_, _) => DoorpiBootDiagnostics.Log("boot-native-window-rendered");
             PreviewKeyDown += OnRecoveryKey;
             Closed += (_, _) => { StopPreparingFocusProtection("closed"); _controllerTimer?.Stop(); _recovery?.TrySetResult(BootRecoveryChoice.Desktop); };
         }
@@ -67,7 +68,6 @@ namespace Doorpi
 
         private void ApplyLocalizedText()
         {
-            TitleText.Text = Portuguese ? "Iniciando" : "Starting";
             RecoveryTitle.Text = Portuguese ? "Não conseguimos continuar." : "We couldn't continue.";
             RecoveryCopy.Text = Portuguese ? "Tente novamente ou abra a área de trabalho." : "Try again or open the desktop.";
             RetryButton.Content = Portuguese ? "Tentar novamente" : "Try again";
@@ -78,10 +78,9 @@ namespace Doorpi
         private void StartAmbientMotion()
         {
             if (!SystemParameters.ClientAreaAnimation) return;
-            var pulse = new DoubleAnimation(.24, .65, TimeSpan.FromSeconds(2.8))
+            var pulse = new DoubleAnimation(1, .58, TimeSpan.FromSeconds(.85))
             { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-            AmbientLight.BeginAnimation(OpacityProperty, pulse);
-            BreathingLine.BeginAnimation(OpacityProperty, pulse);
+            BootMark.BeginAnimation(OpacityProperty, pulse);
         }
 
         public Task RunIntroAsync() => ShowPreparingAsync(false);
@@ -90,8 +89,6 @@ namespace Doorpi
         {
             RecoveryPanel.Visibility = Visibility.Collapsed;
             StatusPanel.Visibility = Visibility.Visible;
-            TitleText.Text = Portuguese ? (recovering ? "Retomando seu espaço" : "Iniciando") : (recovering ? "Returning to your space" : "Starting");
-            SubtitleText.Text = "";
             Show();
             Activate();
             BeginPreparingFocusProtection();
@@ -165,18 +162,12 @@ namespace Doorpi
             });
         }
 
-        public async Task FadeOutAndCloseAsync()
+        public Task ClosePresentationAsync() => InvokeOnBootstrapDispatcherAsync(() =>
         {
-            await InvokeOnBootstrapDispatcherAsync(() =>
-            {
-                StopPreparingFocusProtection("handoff");
-                DoorpiBootDiagnostics.Log("native-bootstrap-close");
-                if (SystemParameters.ClientAreaAnimation) Fade(Root, 0, 220, new SineEase { EasingMode = EasingMode.EaseInOut });
-            });
-            if (SystemParameters.ClientAreaAnimation) await Task.Delay(240);
-            await InvokeOnBootstrapDispatcherAsync(Close);
-        }
-
+            StopPreparingFocusProtection("handoff");
+            DoorpiBootDiagnostics.Log("native-bootstrap-close");
+            Close();
+        });
         private Task InvokeOnBootstrapDispatcherAsync(Action action)
         {
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
@@ -189,20 +180,5 @@ namespace Doorpi
             return Dispatcher.InvokeAsync(action, DispatcherPriority.Send).Task;
         }
 
-        private static void Fade(UIElement element, double to, int ms, IEasingFunction? easing = null)
-        {
-            element.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
-            {
-                EasingFunction = easing ?? new CubicEase { EasingMode = EasingMode.EaseOut }
-            });
-        }
-
-        private static void Rotate(RotateTransform transform, double to, int ms, bool repeat)
-        {
-            transform.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(ms))
-            {
-                RepeatBehavior = repeat ? RepeatBehavior.Forever : new RepeatBehavior(1)
-            });
-        }
     }
 }

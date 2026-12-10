@@ -118,9 +118,14 @@
         });
     }
 
-    async function crossfadeBanner(el, newSrc) {
+    async function crossfadeBanner(el, newSrc, reqId, gameBanner, igdb) {
         if (!el || !newSrc) return;
-        if (el.src === newSrc || el.src.endsWith(newSrc)) {
+        const setFrame = image => {
+            const wide = gameBanner && image.naturalHeight > 0 && Math.abs(image.naturalWidth / image.naturalHeight - 16 / 9) <= .025;
+            el.toggleAttribute('data-wide-banner', !!(wide || igdb));
+        };
+        if (el.src === newSrc) {
+            setFrame(el);
             el.style.opacity = '1';
             return;
         }
@@ -129,6 +134,7 @@
         tempImg.src = newSrc;
         try { await tempImg.decode(); } catch (e) { }
 
+        if (reqId !== _heroReqId || !tempImg.naturalWidth) return;
         const comp = window.getComputedStyle(el);
         const cloneClass = `crossfade-clone-${el.id}`;
 
@@ -151,6 +157,7 @@
 
         el.style.transition = 'none';
         el.style.opacity = '1';
+        setFrame(tempImg);
         el.src = newSrc;
 
         void el.offsetWidth;
@@ -199,9 +206,13 @@
         };
         const requestedHeroSrc = heroSrc || bgSrc;
         const currentHeroSrc = heroImg?.getAttribute('src') || '';
+        const reqId = ++_heroReqId;
+        const data = options.card?.dataset;
+        const gameBanner = currentTab === 'games' && (data ? !!heroSrc && [data.hero, data.staticHero].includes(heroSrc) : !!heroSrc);
+        const igdb = gameBanner && data?.igdbHero === 'true';
         if (comparableSrc(_currentBgSrc) === comparableSrc(bgSrc)
-            && comparableSrc(currentHeroSrc) === comparableSrc(requestedHeroSrc)) {
-            if (heroImg) heroImg.style.opacity = '1';
+            && currentHeroSrc === requestedHeroSrc && heroImg?.complete) {
+            if (heroImg) crossfadeBanner(heroImg, requestedHeroSrc, reqId, gameBanner, igdb);
             if (gridBg) gridBg.style.opacity = '1';
             if (bgBlur) bgBlur.style.opacity = '1';
             if (logoImg && logoImg.src) logoImg.classList.add('visible');
@@ -211,7 +222,6 @@
         _currentBgSrc = bgSrc;
 
         cancelHeroTransition();
-        const reqId = ++_heroReqId;
 
         // A null logo leaves the selection's logo under the presentation owner.
         if (logoImg && logoSrc) logoImg.classList.remove('visible');
@@ -226,7 +236,7 @@
         Promise.all([loadPromise, minTimePromise]).then(() => {
             if (reqId !== _heroReqId) return;
 
-            if (heroImg) crossfadeBanner(heroImg, heroSrc || bgSrc);
+            if (heroImg) crossfadeBanner(heroImg, requestedHeroSrc, reqId, gameBanner, igdb);
 
             if (gridBg) {
                 gridBg.style.transition = 'none';

@@ -54,6 +54,8 @@
     function _renderContent(id) {
         const body = document.getElementById('navContentBody');
         if (!body) return;
+        const startup = id === 'settings' && _settingsSubView === 'system' && _systemSubView === 'startup';
+        if (startup && body.querySelector('#startupSettings')) return;
         if (id === 'settings' && _settingsSubView === 'personalization' &&
             body.querySelector('#personalizationPanel')) return;
         if (id !== 'profile' || _profileSubView) {
@@ -62,7 +64,7 @@
         }
         _overlay?.classList.toggle('settings-ambient-active', id === 'settings');
         const header = document.getElementById('navHeaderWrap');
-        if (id === 'settings' && header) header.style.display = ['account', 'personalization', 'themes'].includes(_settingsSubView) ? 'none' : 'block';
+        if (id === 'settings' && header) header.style.display = startup || ['account', 'personalization', 'themes'].includes(_settingsSubView) ? 'none' : 'block';
         body.classList.toggle('profile-showcase-active', id === 'profile' && _profileSubView !== 'history');
         body.classList.toggle('settings-home-active', id === 'settings' && !_settingsSubView);
         body.classList.toggle('theme-settings-active', id === 'settings' && _settingsSubView === 'themes');

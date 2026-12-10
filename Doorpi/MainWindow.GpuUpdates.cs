@@ -231,7 +231,7 @@ namespace Doorpi
                     if (string.IsNullOrWhiteSpace(updater.Id) || !string.IsNullOrWhiteSpace(updater.ImageUrl))
                         continue;
 
-                    if (string.Equals(updater.Vendor, "intel", StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(updater.Vendor, "intel", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(GetSteamGridApiKey()))
                     {
                         if (!string.IsNullOrWhiteSpace(updater.IconDataUrl) &&
                             GpuUpdates.SetUpdaterImage(updater.Id, updater.IconDataUrl))
@@ -246,7 +246,7 @@ namespace Doorpi
 
                     try
                     {
-                        var (gridUrl, horizontalUrl, heroUrl, _) = await FetchSteamGridAssetsAsync(query).ConfigureAwait(false);
+                        var (gridUrl, horizontalUrl, heroUrl, _) = await TryFetchByName(query).ConfigureAwait(false);
                         string? sourceUrl = horizontalUrl ?? heroUrl ?? gridUrl;
                         if (string.IsNullOrWhiteSpace(sourceUrl)) continue;
 

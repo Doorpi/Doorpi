@@ -111,7 +111,7 @@
             <button class="setup-section-header setup-focusable" data-section="apikey">
                 <span class="setup-section-step">03</span>
                 <span class="setup-section-label" data-i18n="setupSectionApiKey"></span>
-                <span class="setup-section-status required-empty" id="statusApiKey"></span>
+                <span class="setup-section-status " id="statusApiKey"></span>
                 ${chevron}
             </button>
             <div class="setup-section-body">
@@ -187,11 +187,11 @@
     const layoutSection = container.querySelector('#setupSectionLayout');
     const syncSection = container.querySelector('#setupSectionGoogleSync');
     if (apiSection && identitySection && layoutSection && syncSection) {
-        layoutSection.after(apiSection);
-        apiSection.after(identitySection);
-        identitySection.after(syncSection);
-        apiSection.querySelector('.setup-section-step').textContent = '02';
-        identitySection.querySelector('.setup-section-step').textContent = '03';
+        layoutSection.after(identitySection);
+        identitySection.after(apiSection);
+        apiSection.after(syncSection);
+        apiSection.querySelector('.setup-section-step').textContent = '03';
+        identitySection.querySelector('.setup-section-step').textContent = '02';
     }
 
     if (typeof applyI18n === 'function') applyI18n();

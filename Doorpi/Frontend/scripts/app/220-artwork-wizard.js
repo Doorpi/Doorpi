@@ -44,9 +44,11 @@
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl
             || card.dataset.id || card.dataset.launchUrl || card.dataset.path || '';
         const requestedCategories = Array.isArray(options.categories) ? new Set(options.categories) : null;
-        const categories = requestedCategories
-            ? ARTWORK_CATEGORIES.filter(cat => requestedCategories.has(cat.key))
-            : ARTWORK_CATEGORIES;
+        const igdbOnly = mode === 'steamgrid' && !window._doorpiProfile?.HasSteamGridApiKey;
+        const categories = ARTWORK_CATEGORIES.filter(cat =>
+            (!requestedCategories || requestedCategories.has(cat.key)) &&
+            (!igdbOnly || cat.key === 'vertical' || cat.key === 'banner'));
+        if (!categories.length) return;
         const state = {
             requestId,
             mode,
@@ -70,9 +72,12 @@
                 <div class="artwork-wizard-head">
                     <h3 class="artwork-wizard-title">${t('artworkWizardTitle')}</h3>
                     <div class="artwork-steps"></div>
+                    ${igdbOnly && !isMedia && !isStore && (!requestedCategories || requestedCategories.has('logo') || requestedCategories.has('horizontal'))
+                        ? '<p class="artwork-provider-note">' + t('artworkOptionalSteamGrid') + '</p>' : ''}
                 </div>
                 <div class="artwork-wizard-body">
                     <div class="artwork-status"></div>
+                    <div class="artwork-format-shortcuts"></div>
                     <div class="artwork-results"></div>
                     <div class="artwork-search-row">
                         <div class="artwork-search-box">
@@ -120,6 +125,7 @@
 
         const showProgressPanel = () => {
             state.isApplying = true;
+            overlay.querySelector('.artwork-format-shortcuts').replaceChildren();
             renderSteps();
             const results = overlay.querySelector('.artwork-results');
             results.className = 'artwork-results is-progress';
@@ -248,7 +254,8 @@
             results.scrollTop = 0;
             overlay.querySelector('.artwork-status').textContent = t('artworkSearching', state.query, artworkLabel(cat));
             state.focusResultsOnLoad = true;
-            postToHost({ action: 'searchSteamGridArtwork', requestId, query: state.query, category: cat.key });
+            state.searchId = crypto.randomUUID();
+            postToHost({ action: 'searchSteamGridArtwork', requestId: state.searchId, query: state.query, category: cat.key });
         };
 
         const renderUrl = (cat) => {
@@ -288,6 +295,7 @@
         };
 
         const render = () => {
+            overlay.querySelector('.artwork-format-shortcuts').replaceChildren();
             const cat = categories[state.index];
             renderSteps();
             const results = overlay.querySelector('.artwork-results');
@@ -342,6 +350,8 @@
                     : {
                         url: image?.Url || image?.url || '',
                         thumb: image?.Thumb || image?.thumb || image?.Url || image?.url || '',
+                        width: Number(image?.Width || 0),
+                        height: Number(image?.Height || 0),
                         animated: image?.IsAnimated === true || image?.isAnimated === true
                     })
                 .filter(image => image.url && image.thumb);
@@ -350,13 +360,56 @@
                 : t('artworkNoneFound', state.query);
             const results = overlay.querySelector('.artwork-results');
             results.scrollTop = 0;
-            results.innerHTML = artworks.map(artwork => {
+            const choice = artwork => {
                 const media = artwork.animated
                     ? `<video src="${escapeHtml(artwork.thumb)}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`
                     : `<img src="${escapeHtml(artwork.thumb)}" loading="lazy" decoding="async" />`;
-                return `<button class="artwork-choice ${cat.key}" type="button" data-url="${escapeHtml(artwork.url)}">${media}</button>`;
-            }
-            ).join('');
+                return `<button class="artwork-choice ${cat.key} ${artwork.url.startsWith('https://images.igdb.com/') ? 'igdb' : ''}" type="button" data-url="${escapeHtml(artwork.url)}">${media}</button>`;
+            };
+            if (cat.key === 'banner') {
+                const groups = new Map();
+                for (const art of artworks) {
+                    const ratio = art.height ? art.width / art.height : 0;
+                    const label = ratio > 2.2 ? t('bannerPanoramic') : t('bannerFull');
+                    if (!groups.has(label)) groups.set(label, []);
+                    groups.get(label).push(art);
+                }
+                const shortcuts = overlay.querySelector('.artwork-format-shortcuts');
+                shortcuts.replaceChildren();
+                results.innerHTML = Array.from(groups, ([label, items]) =>
+                    '<h4 class="artwork-format-heading">' + escapeHtml(label) + '</h4>' + items.map(choice).join('')
+                ).join('');
+                if (groups.size > 1) {
+                    for (const heading of results.querySelectorAll('.artwork-format-heading')) {
+                        const shortcut = document.createElement('button');
+                        shortcut.type = 'button';
+                        shortcut.className = 'modal-btn secondary';
+                        shortcut.textContent = heading.textContent;
+                        shortcut.onclick = () => {
+                            heading.nextElementSibling.focus({preventScroll:true});
+                            results.scrollBy({top:heading.getBoundingClientRect().top - results.getBoundingClientRect().top - 8, behavior:'instant'});
+                        };
+                        shortcuts.append(shortcut);
+                    }
+                }
+            } else results.innerHTML = artworks.map(choice).join('');
+            results.querySelectorAll('.artwork-choice').forEach((button) => {
+                const art = artworks.find(item => item.url === button.dataset.url);
+                const caption = document.createElement('span');
+                caption.className = 'artwork-dimensions';
+                button.append(caption);
+                if (art.width && art.height) caption.textContent = art.width + ' × ' + art.height;
+                else {
+                    const img = button.querySelector('img');
+                    const showRatio = () => {
+                        if (!img?.naturalHeight) return;
+                        const ratio = img.naturalWidth / img.naturalHeight;
+                        caption.textContent = Math.abs(ratio - 16 / 9) < .03 ? '16:9' : ratio.toFixed(2) + ':1';
+                    };
+                    img?.addEventListener('load', showRatio, {once:true});
+                    showRatio();
+                }
+            });
             overlay.querySelectorAll('.artwork-choice').forEach(btn => {
                 btn.addEventListener('click', () => {
                     state.selected[cat.key] = btn.dataset.url;
@@ -366,7 +419,7 @@
             if (state.focusResultsOnLoad) {
                 state.focusResultsOnLoad = false;
                 requestAnimationFrame(() => {
-                    const firstChoice = overlay.querySelector('.artwork-choice');
+                    const firstChoice = overlay.querySelector('.artwork-format-shortcuts button, .artwork-choice');
                     if (!firstChoice) {
                         overlay.querySelector('#artworkSearchInput')?.focus({ preventScroll: true });
                         return;
@@ -495,7 +548,7 @@
         });
     }
 
-    window._artworkWizardHandleResults = data => _artworkWizard?.renderResults?.(data.category, data.images || []);
+    window._artworkWizardHandleResults = data => { if (_artworkWizard?.searchId === data.requestId) _artworkWizard.renderResults(data.category, data.images || []); };
     window.openDoorpiArtworkWizard = openArtworkWizard;
     window._artworkWizardHandlePicked = data => _artworkWizard?.pickLocal?.(data.category, data.path, data.preview);
     window._artworkWizardHandleApplied = data => _artworkWizard?.applied?.(data);
@@ -564,8 +617,8 @@
                 </div>
                 <div class="artwork-wizard-body">
                     <div class="history-artwork-source-grid">
-                        <button class="history-artwork-source-card" id="historyArtworkSteamGrid" type="button" ${window._doorpiProfile?.HasSteamGridApiKey ? '' : 'disabled'}>
-                            <strong>SteamGrid</strong>
+                        <button class="history-artwork-source-card" id="historyArtworkSteamGrid" type="button">
+                            <strong>${t('artworkInternet')}</strong>
                             <span>${t('historyArtworkSteamGridDesc')}</span>
                         </button>
                         <button class="history-artwork-source-card" id="historyArtworkUrl" type="button">
@@ -573,7 +626,7 @@
                             <span>${t('historyArtworkUrlDesc')}</span>
                         </button>
                     </div>
-                    ${window._doorpiProfile?.HasSteamGridApiKey ? '' : `<p class="history-artwork-source-key-hint">${t('profilePhotoSteamGridNeedsKey')}</p>`}
+
                     <div class="history-artwork-source-actions"><button class="modal-btn cancel" id="artworkCancelBtn">${t('btnCancel')}</button></div>
                 </div>
             </div>`;
