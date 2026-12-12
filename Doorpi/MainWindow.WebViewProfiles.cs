@@ -112,12 +112,17 @@ namespace Doorpi
                         Directory.CreateDirectory(root);
                         Directory.CreateDirectory(GenericWebViewUserDataFolder);
                         Directory.CreateDirectory(YouTubeWebViewUserDataFolder);
-                        try { DeleteDirectoryCompletely(StoreInstallerWebViewRoot); }
+                        Directory.CreateDirectory(StoreInstallerWebViewRoot);
+                        // Snapshot only previous installers. A new one may start before cleanup runs.
+                        try
+                        {
+                            foreach (string path in Directory.GetDirectories(StoreInstallerWebViewRoot))
+                                ScheduleStoreInstallerWebViewProfileCleanup(path);
+                        }
                         catch (Exception ex)
                         {
                             Debug.WriteLine("[StoreInstall] Pasta temporária ainda em uso; nova limpeza será tentada depois: " + ex.Message);
                         }
-                        Directory.CreateDirectory(StoreInstallerWebViewRoot);
                     }
 
                     _webViewProfileStorageReady = true;
@@ -456,12 +461,22 @@ namespace Doorpi
                     $"session-cookie-restore profile={profileName} provider=spotify count={retained.Count} vault=true");
         }
 
-        private static async Task DisposeMediaWebViewAfterSessionCaptureAsync(
+        private async Task DisposeMediaWebViewAfterSessionCaptureAsync(
             WebView2 view,
-            Task sessionCapture)
+            Task sessionCapture,
+            bool closingBrowser)
         {
             try { await sessionCapture; } catch { }
-            try { view.Dispose(); } catch { }
+            // Generic browser capture usually completes inline. Let queued focus and render run
+            // first, but keep disposal on the owning WPF thread.
+            if (closingBrowser && !view.Dispatcher.HasShutdownStarted)
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+            using (BootStartupTrace.Measure("webapp-dispose"))
+            {
+                try { view.Dispose(); } catch { }
+            }
+            if (!Dispatcher.HasShutdownStarted && _cleanupAndExitStarted == 0 && _ytWebView == null)
+                await RetryPendingWebViewProfileDeletionsAsync(CancellationToken.None);
         }
 
         private async Task EnsureWebViewWithProfileAsync(
@@ -555,6 +570,8 @@ namespace Doorpi
                 }
                 else
                 {
+                    if (!existing.PendingDeletion && existing.OwnerUserId == identity.OwnerUserId &&
+                        existing.AppKey == identity.AppKey) return;
                     existing.OwnerUserId = identity.OwnerUserId;
                     existing.AppKey = identity.AppKey;
                     existing.PendingDeletion = false;

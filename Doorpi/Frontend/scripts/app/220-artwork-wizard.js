@@ -68,7 +68,7 @@
         const overlay = document.createElement('div');
         overlay.className = 'artwork-wizard-overlay';
         overlay.innerHTML = `
-            <div class="artwork-wizard" role="dialog" aria-modal="true">
+            <div class="artwork-wizard" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('artworkWizardTitle'))}">
                 <div class="artwork-wizard-head">
                     <h3 class="artwork-wizard-title">${t('artworkWizardTitle')}</h3>
                     <div class="artwork-steps"></div>
@@ -76,13 +76,13 @@
                         ? '<p class="artwork-provider-note">' + t('artworkOptionalSteamGrid') + '</p>' : ''}
                 </div>
                 <div class="artwork-wizard-body">
-                    <div class="artwork-status"></div>
+                    <div class="artwork-status" role="status"></div>
                     <div class="artwork-format-shortcuts"></div>
                     <div class="artwork-results"></div>
                     <div class="artwork-search-row">
                         <div class="artwork-search-box">
                             <span class="gp-face-btn gp-y artwork-search-badge">Y</span>
-                            <input class="edit-modal-input" id="artworkSearchInput" type="text" autocomplete="off" spellcheck="false" data-nav-right="#artworkSearchBtn" />
+                            <input class="edit-modal-input" id="artworkSearchInput" type="text" aria-label="${escapeHtml(t('artworkSearch'))}" autocomplete="off" spellcheck="false" data-nav-right="#artworkSearchBtn" />
                         </div>
                         <button class="modal-btn secondary" id="artworkSearchBtn" data-nav-left="#artworkSearchInput">${t('artworkSearch')}</button>
                     </div>
@@ -99,6 +99,10 @@
         _artworkWizard = state;
 
         const searchInput = overlay.querySelector('#artworkSearchInput');
+        overlay.addEventListener('focusin', event => {
+            if (event.target !== searchInput) state.focusResultsOnLoad = false;
+        });
+        searchInput.addEventListener('input', () => { state.focusResultsOnLoad = false; });
         if (searchInput) {
             searchInput._doorpiVkbReturnFocus = searchInput;
             searchInput._doorpiVkbCallbacks = {
@@ -253,6 +257,7 @@
             results.innerHTML = '';
             results.scrollTop = 0;
             overlay.querySelector('.artwork-status').textContent = t('artworkSearching', state.query, artworkLabel(cat));
+            searchInput.focus({ preventScroll: true });
             state.focusResultsOnLoad = true;
             state.searchId = crypto.randomUUID();
             postToHost({ action: 'searchSteamGridArtwork', requestId: state.searchId, query: state.query, category: cat.key });
@@ -311,6 +316,7 @@
             else renderSteamGrid(cat);
             if (mode === 'local') {
                 const clearBtn = overlay.querySelector('#artworkClearLocalBtn');
+                overlay.querySelector('#artworkPickLocalBtn')?.focus();
                 overlay.querySelector('#artworkSkipBtn')?.setAttribute('data-nav-up', '#artworkPickLocalBtn');
                 overlay.querySelector('#artworkCancelBtn')?.setAttribute('data-nav-up', clearBtn ? '#artworkClearLocalBtn' : '#artworkPickLocalBtn');
             } else {
@@ -393,8 +399,10 @@
                     }
                 }
             } else results.innerHTML = artworks.map(choice).join('');
-            results.querySelectorAll('.artwork-choice').forEach((button) => {
+            results.querySelectorAll('.artwork-choice').forEach((button, index) => {
                 const art = artworks.find(item => item.url === button.dataset.url);
+                button.setAttribute('aria-label', `${artworkLabel(cat)} ${index + 1}`);
+                button.querySelector('img')?.setAttribute('alt', '');
                 const caption = document.createElement('span');
                 caption.className = 'artwork-dimensions';
                 button.append(caption);
@@ -419,6 +427,7 @@
             if (state.focusResultsOnLoad) {
                 state.focusResultsOnLoad = false;
                 requestAnimationFrame(() => {
+                    if (_artworkWizard !== state || document.activeElement !== searchInput || window._vkbIsOpen) return;
                     const firstChoice = overlay.querySelector('.artwork-format-shortcuts button, .artwork-choice');
                     if (!firstChoice) {
                         overlay.querySelector('#artworkSearchInput')?.focus({ preventScroll: true });
@@ -540,12 +549,6 @@
         };
 
         render();
-        requestAnimationFrame(() => {
-            const first = mode === 'steamgrid'
-                ? overlay.querySelector('.artwork-results')
-                : overlay.querySelector('#artworkPickLocalBtn');
-            first?.focus?.();
-        });
     }
 
     window._artworkWizardHandleResults = data => { if (_artworkWizard?.searchId === data.requestId) _artworkWizard.renderResults(data.category, data.images || []); };

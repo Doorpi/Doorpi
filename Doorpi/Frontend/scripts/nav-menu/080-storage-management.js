@@ -170,7 +170,7 @@
                 <div class="nav-storage-v3-list nav-storage-program-list" id="navStorageProgramList">${_navStorageProgramListMarkup(programs)}</div></section></main>`;
         }
 
-        const backLabel = _storageView === 'program-detail' ? 'Remover programas' : _storageView === 'overview' ? _t('navBack', 'Voltar') : 'Uso do disco';
+        const backLabel = _storageView === 'program-detail' ? 'Remover programas' : _storageView === 'overview' ? _t('hintBack', 'Voltar') : 'Uso do disco';
         body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="setBackSystemStorage" tabindex="-1">‹ ${backLabel}</button><h2>${_storageView === 'programs' ? 'Remover programas' : _storageView === 'category' ? _esc(category?.label || 'Armazenamento') : _storageView === 'program-detail' ? _esc(selectedProgram?.name || 'Programa') : 'Armazenamento'}</h2></div>${mainMarkup}`;
 
         _syncNavStorageFocusItems(body);

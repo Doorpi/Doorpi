@@ -1266,7 +1266,7 @@ window.isNavMenuOpen = false;
 
         body.innerHTML = `
         <div class="nav-settings-subheader">
-            <button class="nav-back-btn" id="setBackSystem" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystem" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>${_t('navSetSystem', 'Sistema')}</h2>
         </div>
 
@@ -1539,6 +1539,13 @@ window.isNavMenuOpen = false;
         _updateContentFocus();
     }
 
+    function _settingsActionHints() {
+        return `<div class="nav-settings-home-action" aria-hidden="true">
+            <span class="gp-hint-item"><span class="gp-face-btn gp-a">A</span>${_t('quickOpen', 'Abrir')}</span>
+            <span class="gp-hint-item"><span class="gp-face-btn gp-b">B</span>${_t('hintBack', 'Voltar')}</span>
+        </div>`;
+    }
+
     function _settingsDirectoryMarkup(backId, title, entries) {
         const rows = entries.map(entry => `
             <button class="nav-settings-directory-item" id="${entry.id}" tabindex="-1">
@@ -1549,7 +1556,7 @@ window.isNavMenuOpen = false;
         const first = entries[0] || {};
         return `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="${backId}" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="${backId}" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${title}</h2>
             </div>
             <div class="nav-settings-directory">
@@ -1557,12 +1564,14 @@ window.isNavMenuOpen = false;
                 <aside class="nav-settings-directory-preview" aria-live="polite">
                     <span class="settings-card-icon">${first.icon || ''}</span>
                     <h3>${first.title || ''}</h3><p>${first.description || ''}</p>
-                    <div class="nav-settings-home-action"><kbd>A</kbd><span>Abrir configuração</span></div>
+                    ${_settingsActionHints()}
                 </aside>
             </div>`;
     }
 
     function _wireSettingsDirectory(body, entries) {
+        // Back stays reachable above the list. Start on the action shown in the preview.
+        if (_contentIdx === 0 && entries.length) _contentIdx = 1;
         const preview = body.querySelector('.nav-settings-directory-preview');
         const show = entry => {
             if (!preview || !entry) return;
@@ -1573,7 +1582,6 @@ window.isNavMenuOpen = false;
         entries.forEach(entry => {
             const button = body.querySelector(`#${entry.id}`);
             button?.addEventListener('focus', () => show(entry));
-            button?.addEventListener('mouseenter', () => show(entry));
         });
     }
 
@@ -2299,7 +2307,7 @@ window.isNavMenuOpen = false;
                 <div class="nav-storage-v3-list nav-storage-program-list" id="navStorageProgramList">${_navStorageProgramListMarkup(programs)}</div></section></main>`;
         }
 
-        const backLabel = _storageView === 'program-detail' ? 'Remover programas' : _storageView === 'overview' ? _t('navBack', 'Voltar') : 'Uso do disco';
+        const backLabel = _storageView === 'program-detail' ? 'Remover programas' : _storageView === 'overview' ? _t('hintBack', 'Voltar') : 'Uso do disco';
         body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="setBackSystemStorage" tabindex="-1">‹ ${backLabel}</button><h2>${_storageView === 'programs' ? 'Remover programas' : _storageView === 'category' ? _esc(category?.label || 'Armazenamento') : _storageView === 'program-detail' ? _esc(selectedProgram?.name || 'Programa') : 'Armazenamento'}</h2></div>${mainMarkup}`;
 
         _syncNavStorageFocusItems(body);
@@ -2558,7 +2566,7 @@ window.isNavMenuOpen = false;
         const viewportLabel = `${Math.round(window.innerWidth)} × ${Math.round(window.innerHeight)}`;
         body.innerHTML = `
         <div class="nav-settings-subheader">
-            <button class="nav-back-btn" id="setBackSystemVideo" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystemVideo" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>Tela e interface</h2>
         </div>
         <div class="nav-video-panel">
@@ -2582,26 +2590,20 @@ window.isNavMenuOpen = false;
                     </div>
                     <div class="nav-video-range-wrap">
                         <div class="nav-video-range-labels"><span>Menor</span><span>Ajuste fino</span><span>Maior</span></div>
-                        <input class="nav-video-range" id="navVideoScale" type="range" min="25" max="180" step="5" value="${pct}" tabindex="-1">
+                        <input class="nav-video-range" id="navVideoScale" type="range" aria-label="Tamanho da interface em porcentagem" min="25" max="180" step="5" value="${pct}" tabindex="-1">
                     </div>
                     <div class="nav-video-recommendation" id="navVideoRecommendation">A recomendação considera a escala configurada no Windows.</div>
                 </div>
             </section>
             <aside class="nav-video-guidance">
                 <div>
-                    <span class="nav-video-kicker">Escolha com confiança</span>
-                    <h3>Legibilidade ou espaço útil</h3>
-                    <p>Em uma TV vista à distância, prefira alvos maiores. Em um monitor próximo, uma escala compacta mostra mais conteúdo sem alterar a resolução do Windows.</p>
+                    <h3>Distância de leitura</h3>
+                    <p>Para jogar no sofá, use a escala ampliada. Para ver mais conteúdo de perto, escolha a compacta.</p>
                     <div class="nav-video-guide" id="navVideoGuide" aria-hidden="true">
                         <div class="nav-video-guide-status">
                             <span class="nav-video-guide-check">✓</span>
                             <span class="nav-video-guide-copy"><strong id="navVideoGuideTitle">Ajuste de referência</strong><span id="navVideoGuideText">Base recomendada: ${refPct}%</span></span>
                         </div>
-                    </div>
-                    <div class="nav-video-facts">
-                        <span class="nav-video-fact"><span>Perfil equilibrado</span><strong>${refPct}%</strong></span>
-                        <span class="nav-video-fact"><span>Mais conteúdo</span><strong>${compactPct}%</strong></span>
-                        <span class="nav-video-fact"><span>Leitura à distância</span><strong>${enlargedPct}%</strong></span>
                     </div>
                 </div>
                 <div class="nav-video-live-note">A alteração é aplicada diretamente à interface.</div>
@@ -2613,7 +2615,11 @@ window.isNavMenuOpen = false;
             const nextPct = Math.round(next * 100);
             const value = body.querySelector('#navVideoScaleValue');
             if (value) value.textContent = `${nextPct}%`;
-            body.querySelectorAll('[data-video-scale]').forEach(button => button.classList.toggle('active', Math.abs(Number(button.dataset.videoScale) - nextPct) <= 2));
+            body.querySelectorAll('[data-video-scale]').forEach(button => {
+                const applied = Math.abs(Number(button.dataset.videoScale) - nextPct) <= 2;
+                button.classList.toggle('active', applied);
+                button.setAttribute('aria-pressed', String(applied));
+            });
             const recommendation = body.querySelector('#navVideoRecommendation');
             const calibrated = Math.abs(next - referenceScale) <= .026;
             if (recommendation) recommendation.textContent = calibrated
@@ -3157,7 +3163,7 @@ window.isNavMenuOpen = false;
 
         body.innerHTML = `
         <div class="nav-settings-subheader nav-updates-header">
-            <button class="nav-back-btn" id="setBackSystemUpdates" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystemUpdates" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>${active === 'hub' ? _t('updatesTitle') : gpuActive ? _t('videoCardTitle') : windowsActive ? 'Windows' : 'Doorpi'}</h2>
         </div>
 
@@ -3262,7 +3268,7 @@ window.isNavMenuOpen = false;
             '#navCardOpenWindowsUpdate',
             '#gpuUpdateActionsGrid .nav-gpu-app-card'
         ]);
-        if (active === 'hub') _contentIdx = 1;
+        if (active === 'hub' && !_contentIdx) _contentIdx = 1;
 
         const notes = body.querySelector('#systemUpdateChangelog');
         notes.onclick = () => {
@@ -4329,274 +4335,6 @@ window.isNavMenuOpen = false;
 .nav-settings-card.nav-focused-el .settings-card-icon { color: #fff; }
 
 /* Hub principal de configurações: navegação vertical de console + contexto. */
-.nav-content-body.settings-home-active {
-    overflow: hidden;
-    padding-top: 0;
-    padding-bottom: clamp(18px, 2.4vh, 36px);
-    padding-left: 0;
-    padding-right: 0;
-}
-.nav-settings-home {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(390px, .72fr) minmax(560px, 1.28fr);
-    gap: clamp(30px, 3.4vw, 64px);
-    margin: 0;
-    animation: fadeInTop .32s cubic-bezier(.2,.9,.3,1);
-}
-
-/* Diretórios internos: a mesma hierarquia do hub, ancorada à margem do sistema. */
-.nav-settings-directory {
-    width: min(100%, 1480px);
-    min-height: min(520px, 65vh);
-    display: grid;
-    grid-template-columns: minmax(390px, .88fr) minmax(390px, 1.12fr);
-    gap: clamp(32px, 4vw, 72px);
-    align-items: stretch;
-    animation: fadeInTop .3s cubic-bezier(.2,.9,.3,1);
-}
-.nav-settings-directory-list { display: grid; align-content: start; gap: 4px; }
-.nav-settings-directory-item {
-    width: 100%; min-height: clamp(72px, 8vh, 94px);
-    display: grid; grid-template-columns: clamp(38px, 3vw, 50px) minmax(0,1fr) 18px;
-    align-items: center; gap: clamp(14px, 1.3vw, 20px);
-    padding: clamp(11px, 1.2vh, 16px) clamp(15px, 1.35vw, 22px);
-    border: 1px solid transparent; border-radius: 8px; outline: 0;
-    background: transparent; color: #fff; font: inherit; text-align: left; cursor: pointer;
-    transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
-}
-.nav-settings-directory-item .settings-card-icon {
-    width: clamp(34px, 2.8vw, 46px); height: clamp(34px, 2.8vw, 46px);
-    display: grid; place-items: center; color: rgba(255,255,255,.56);
-}
-.nav-settings-directory-item .settings-card-icon svg { width: 72%; height: 72%; }
-.nav-settings-directory-copy { min-width: 0; display: grid; gap: 4px; }
-.nav-settings-directory-copy strong { color: rgba(255,255,255,.92); font-size: clamp(.98rem,1.08vw,1.24rem); font-weight: 540; }
-.nav-settings-directory-copy small { color: rgba(255,255,255,.45); font-size: clamp(.72rem,.77vw,.88rem); line-height: 1.35; }
-.nav-settings-directory-chevron { color: rgba(255,255,255,.28); font-size: 1.35rem; }
-#navMenuOverlay .nav-settings-directory-item.nav-focused-el {
-    background: rgba(255,255,255,.115) !important; border-color: rgba(255,255,255,.76) !important;
-    box-shadow: 0 0 0 2px rgba(255,255,255,.11), 0 14px 34px rgba(0,0,0,.27) !important;
-    transform: translateX(7px);
-}
-.nav-settings-directory-item.nav-focused-el .settings-card-icon,
-.nav-settings-directory-item.nav-focused-el .nav-settings-directory-chevron { color: #fff; }
-.nav-settings-directory-preview {
-    min-width: 0; padding: clamp(28px,3vw,50px); border-left: 1px solid rgba(255,255,255,.14);
-    background: linear-gradient(90deg, rgba(255,255,255,.035), transparent 78%);
-    display: grid; align-content: center;
-}
-.nav-settings-directory-preview .settings-card-icon { width: clamp(64px,5vw,86px); height: clamp(64px,5vw,86px); color: rgba(255,255,255,.8); }
-.nav-settings-directory-preview h3 { margin: 24px 0 10px; color:#fff; font-size: clamp(1.65rem,2.2vw,3rem); font-weight: 340; letter-spacing: -.02em; }
-.nav-settings-directory-preview p { max-width: 660px; margin:0; color:rgba(255,255,255,.57); font-size:clamp(.86rem,.95vw,1.08rem); line-height:1.55; }
-.nav-settings-directory-preview .nav-settings-home-action { margin-top: clamp(32px,4vh,58px); }
-.nav-settings-home-nav {
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 2px 8px 34px 3px;
-    scrollbar-width: none;
-}
-.nav-settings-home-nav::-webkit-scrollbar { display: none; }
-.nav-settings-home-group + .nav-settings-home-group { margin-top: clamp(14px, 1.7vh, 24px); }
-.nav-settings-home-group-title {
-    display: block;
-    margin: 0 0 clamp(5px, .7vh, 9px);
-    padding: 0 clamp(15px, 1.1vw, 20px);
-    color: rgba(255,255,255,.39);
-    font-size: clamp(.66rem, .68vw, .78rem);
-    font-weight: 700;
-    letter-spacing: .14em;
-    text-transform: uppercase;
-}
-.nav-settings-home-list { display: grid; gap: 3px; }
-.nav-settings-home-item {
-    width: 100%;
-    min-height: clamp(66px, 7.2vh, 88px);
-    display: grid;
-    grid-template-columns: clamp(38px, 3vw, 50px) minmax(0, 1fr) 18px;
-    align-items: center;
-    gap: clamp(13px, 1.25vw, 20px);
-    padding: clamp(10px, 1.1vh, 15px) clamp(15px, 1.35vw, 22px);
-    box-sizing: border-box;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    outline: 0;
-    background: transparent;
-    color: #fff;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
-}
-.nav-settings-home-icon {
-    width: clamp(34px, 2.8vw, 46px);
-    height: clamp(34px, 2.8vw, 46px);
-    display: grid;
-    place-items: center;
-    color: rgba(255,255,255,.58);
-    transition: color .16s ease, transform .16s ease;
-}
-.nav-settings-home-icon svg { width: 70%; height: 70%; display: block; }
-.nav-settings-home-copy { min-width: 0; display: grid; gap: 3px; }
-.nav-settings-home-copy strong {
-    overflow: hidden;
-    color: rgba(255,255,255,.91);
-    font-size: clamp(.96rem, 1.08vw, 1.25rem);
-    font-weight: 530;
-    line-height: 1.15;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.nav-settings-home-copy small {
-    overflow: hidden;
-    color: rgba(255,255,255,.43);
-    font-size: clamp(.71rem, .76vw, .88rem);
-    line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.nav-settings-home-chevron {
-    color: rgba(255,255,255,.27);
-    font-size: 1.35rem;
-    font-weight: 300;
-    transform: translateX(-3px);
-    transition: color .16s ease, transform .16s ease;
-}
-#navMenuOverlay .nav-settings-home-item.nav-focused-el {
-    background: rgba(255,255,255,.115) !important;
-    border-color: rgba(255,255,255,.76) !important;
-    box-shadow: 0 0 0 2px rgba(255,255,255,.12), 0 14px 34px rgba(0,0,0,.28) !important;
-    transform: translateX(7px);
-}
-.nav-settings-home-item.nav-focused-el .nav-settings-home-icon { color: #fff; transform: scale(1.04); }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-copy strong { color: #fff; }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-copy small { color: rgba(255,255,255,.67); }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-chevron { color: #fff; transform: translateX(1px); }
-
-.nav-settings-home-preview {
-    position: relative; z-index: 1;
-    min-width: 0;
-    min-height: 0;
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    padding: clamp(30px, 3.3vw, 56px);
-    box-sizing: border-box;
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: clamp(14px, 1.1vw, 20px);
-    background: linear-gradient(145deg, rgba(255,255,255,.065), rgba(255,255,255,.018) 72%);
-    box-shadow: 0 26px 72px rgba(0,0,0,.2);
-}
-.nav-settings-home-preview::before {
-    content: none;
-}
-.nav-settings-home-preview-main { position: relative; z-index: 1; display: grid; align-content: start; }
-.nav-settings-home-preview-icon {
-    width: clamp(64px, 5.5vw, 92px);
-    height: clamp(64px, 5.5vw, 92px);
-    display: grid;
-    place-items: center;
-    margin-bottom: clamp(25px, 3vh, 42px);
-    color: rgba(255,255,255,.84);
-}
-.nav-settings-home-preview-icon svg { width: 72%; height: 72%; display: block; }
-.nav-settings-home-kicker {
-    color: rgba(255,255,255,.43);
-    font-size: clamp(.68rem, .72vw, .82rem);
-    font-weight: 720;
-    letter-spacing: .16em;
-    text-transform: uppercase;
-}
-.nav-settings-home-preview h3 {
-    margin: 9px 0 0;
-    color: #fff;
-    font-size: clamp(1.65rem, 2.45vw, 3.35rem);
-    font-weight: 330;
-    line-height: 1.04;
-    letter-spacing: -.025em;
-}
-.nav-settings-home-preview p {
-    max-width: 720px;
-    margin: clamp(13px, 1.5vh, 21px) 0 0;
-    color: rgba(255,255,255,.58);
-    font-size: clamp(.86rem, .96vw, 1.12rem);
-    line-height: 1.55;
-}
-.nav-settings-home-scope {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 clamp(16px, 1.4vw, 26px);
-    margin-top: clamp(24px, 3.2vh, 46px);
-    border-top: 1px solid rgba(255,255,255,.09);
-}
-.nav-settings-home-scope span {
-    min-width: 0;
-    padding: clamp(12px, 1.35vh, 18px) 0;
-    border-bottom: 1px solid rgba(255,255,255,.07);
-    color: rgba(255,255,255,.69);
-    font-size: clamp(.75rem, .82vw, .96rem);
-    line-height: 1.25;
-}
-.nav-settings-home-action {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: clamp(24px, 2.8vh, 42px);
-    color: rgba(255,255,255,.62);
-    font-size: clamp(.76rem, .82vw, .94rem);
-    font-weight: 560;
-}
-.nav-settings-home-action kbd {
-    width: 27px;
-    height: 27px;
-    display: inline-grid;
-    place-items: center;
-    box-sizing: border-box;
-    border: 1px solid rgba(255,255,255,.43);
-    border-radius: 50%;
-    color: #fff;
-    background: rgba(255,255,255,.08);
-    font: inherit;
-    font-size: .72rem;
-    font-weight: 760;
-}
-
-@media (max-width: 1180px) {
-    .nav-settings-home { grid-template-columns: minmax(350px, .92fr) minmax(340px, 1.08fr); gap: 28px; }
-    .nav-settings-home-preview { padding: clamp(24px, 2.7vw, 38px); }
-}
-@media (max-width: 900px) {
-    .nav-content-body.settings-home-active { overflow-y: auto; }
-    .nav-settings-home { height: auto; grid-template-columns: 1fr; }
-    .nav-settings-home-preview { display: none; }
-    .nav-settings-home-nav { overflow: visible; }
-    .nav-settings-directory { grid-template-columns:1fr; min-height:0; }
-    .nav-settings-directory-preview { display:none; }
-}
-@media (max-height: 780px) {
-    .nav-settings-home { gap: 28px; }
-    .nav-settings-home-group + .nav-settings-home-group { margin-top: 9px; }
-    .nav-settings-home-group-title { margin-bottom: 3px; font-size: .6rem; }
-    .nav-settings-home-list { gap: 1px; }
-    .nav-settings-home-item { min-height: 54px; padding-block: 7px; }
-    .nav-settings-home-icon { width: 31px; height: 31px; }
-    .nav-settings-home-copy strong { font-size: .88rem; }
-    .nav-settings-home-copy small { font-size: .67rem; }
-    .nav-settings-home-preview-icon { margin-bottom: 18px; }
-    .nav-settings-home-scope { margin-top: 20px; }
-    .nav-settings-home-scope span { padding-block: 9px; }
-    .nav-settings-home-action { padding-top: 18px; }
-}
-
 .nav-settings-subheader { display: flex; align-items: center; gap: 24px; margin-bottom: 30px; animation: fadeInTop 0.3s ease; }
 .nav-back-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 30px; padding: 10px 24px; color: #fff; font-family: inherit; font-size: 1rem; cursor: pointer; outline: none; transition: all 0.2s; font-weight: 500; }
 .nav-back-btn.nav-focused-el { background: #fff; color: #000; transform: scale(1.05); }
@@ -5016,20 +4754,6 @@ window.isNavMenuOpen = false;
     }
 }
 
-/* Escala editorial do hub de Configurações para TV e monitor. */
-.nav-settings-home {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: none;
-    align-self: stretch;
-    position: relative;
-    isolation: isolate;
-    grid-template-columns: minmax(430px, .86fr) minmax(420px, 1.14fr);
-    gap: clamp(34px, 4.2vw, 78px);
-    margin: 0;
-}
-
 #navMenuOverlay.settings-ambient-active .nav-layout::before {
     content: '';
     position: absolute;
@@ -5062,120 +4786,266 @@ window.isNavMenuOpen = false;
     to { transform: translate3d(2.2%, 1.3%, 0) scale(1.025); opacity: .9; }
 }
 
+/* Configurações e diretórios usam as mesmas colunas e o mesmo foco. */
+#navMenuOverlay {
+    --nav-action-size: calc(22 * var(--doorpi-menu-unit));
+    --nav-detail-size: max(14px, calc(17 * var(--doorpi-menu-unit)));
+}
+.nav-cat-list { gap: calc(26 * var(--doorpi-menu-unit)); }
+.nav-cat-item {
+    color: var(--doorpi-shell-muted);
+    padding: .32em .65em;
+    min-height: max(42px, calc(48 * var(--doorpi-menu-unit)));
+    font-size: max(17px, calc(22.5 * var(--doorpi-menu-unit)));
+}
+.nav-cat-label { font-size: inherit; letter-spacing: .01em; }
+#navMenuOverlay .nav-cat-item.nav-focused,
+#navMenuOverlay.settings-ambient-active :is(
+    .nav-settings-home-item, .nav-settings-directory-item, .personalization-choice,
+    .account-page-row, .nav-update-directory .nav-system-tab, .theme-choice, .nav-video-preset, .startup-row,
+    .nav-settings-subheader > .nav-back-btn
+).nav-focused-el {
+    color: #121a29 !important;
+    background: var(--doorpi-shell-focus) !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    transform: none;
+}
+#navMenuOverlay.settings-ambient-active :is(
+    .nav-settings-home-item, .nav-settings-directory-item, .personalization-choice,
+    .account-page-row, .nav-update-directory .nav-system-tab, .theme-choice, .nav-video-preset, .startup-row
+).nav-focused-el :is(strong, small, span, i),
+#navMenuOverlay .nav-update-directory .nav-system-tab.nav-focused-el::after { color: inherit; }
+
+#navMenuOverlay .startup-row.nav-focused-el {
+    --doorpi-shell-accent: #33275e;
+    --doorpi-shell-muted: #485263;
+    --doorpi-shell-surface: #fff;
+}
+#navMenuOverlay .nav-update-directory .nav-system-tab { border-radius: var(--doorpi-shell-radius); }
+#navMenuOverlay .nav-update-directory .nav-system-tab strong,
+#navMenuOverlay .nav-ext-manual-copy strong,
+#navMenuOverlay .theme-choice-name,
+#navMenuOverlay .nav-storage-v3 :is(.nav-storage-v3-drives h3,.nav-storage-v3-breakdown h3,.nav-storage-v3-remove strong),
+#navMenuOverlay .nav-video-preset strong,
+#navMenuOverlay .nav-video-metric strong,
+#navSoundHost :is(.sound-volume-copy,.sound-mixer-group-copy strong,.sound-current-copy strong) {
+    font-size: var(--nav-action-size);
+}
+#navMenuOverlay .nav-update-directory :is(.nav-system-tab small,.nav-update-source-state),
+#navMenuOverlay .nav-update-heading p,
+#navMenuOverlay .nav-ext-hub :is(.nav-ext-manual-copy span,.nav-ext-store-copy p),
+#navMenuOverlay .web-permission-description, #webPermissionList,
+#navMenuOverlay .theme-settings :is(.theme-area,.theme-choice-state,.theme-settings-description,.theme-settings-status),
+#navMenuOverlay .nav-storage-v3 :is(.nav-storage-v3-remove small,.nav-storage-refresh,.nav-storage-v3-category-copy strong,.nav-storage-v3-category-value strong,.nav-storage-drive-card-copy strong),
+#navMenuOverlay .nav-video-panel :is(small,.nav-video-guidance p,.nav-video-description,.nav-video-live-note,.nav-video-range-labels,.nav-video-recommendation,.nav-video-adjustment-title,.nav-video-guide-copy span,.nav-video-guide-copy strong),
+#navSoundHost :is(.sound-eyebrow,.sound-mixer-heading p,.sound-mixer-group-copy small,.sound-current-copy span,.sound-section-head p) {
+    font-size: var(--nav-detail-size);
+}
+#navMenuOverlay .nav-video-panel :is(small,.nav-video-guidance p,.nav-video-description,.nav-video-range-labels,.nav-video-recommendation),
+#navMenuOverlay .nav-ext-hub :is(.nav-ext-manual-copy span,.nav-ext-store-copy p),
+#navSoundHost :is(.sound-eyebrow,.sound-mixer-heading p,.sound-mixer-group-copy small,.sound-current-copy span,.sound-section-head p) {
+    color: var(--doorpi-shell-muted);
+}
+#navMenuOverlay .nav-video-preset[aria-pressed=true] strong::before { content: '✓ '; }
+#navMenuOverlay .nav-storage-v3-remove.nav-focused-el small { color: #26334b; }
+#navSoundHost .sound-volume-card:is(:focus,.nav-focused-el):not(.editing) {
+    outline: 2px solid var(--doorpi-shell-focus);
+    outline-offset: 1px;
+    opacity: 1;
+}
+.settings-ambient-active .nav-content-header {
+    padding-inline: var(--nav-focus-gutter);
+    margin-bottom: clamp(10px, 1.6vh, 22px);
+    animation: none;
+}
+.settings-ambient-active .nav-content-header:has(+ .nav-content-body .nav-settings-subheader),
+.settings-ambient-active .nav-content-subtitle { display: none !important; }
+.settings-ambient-active .nav-content-title,
+.settings-ambient-active .nav-settings-subheader h2 {
+    margin: 0;
+    font-size: calc(36 * var(--doorpi-menu-unit));
+    font-weight: 360;
+    line-height: 1.15;
+    letter-spacing: -.025em;
+}
+.settings-ambient-active .nav-settings-subheader {
+    gap: 1.25em;
+    margin-bottom: 2.5vh;
+    animation: none;
+}
+.settings-ambient-active .nav-settings-subheader > .nav-back-btn {
+    font-size: var(--nav-detail-size);
+    padding: .5em 1em;
+    border-radius: var(--doorpi-shell-radius);
+    transition: background-color .12s, color .12s;
+}
+.nav-content:has(> .settings-home-active),
+.nav-content:has(.nav-sharing-layout) {
+    /* A página ocupa a altura abaixo das abas. Limite apenas a distância
+       lateral em telas panorâmicas, sem centralizar a lista verticalmente. */
+    --settings-unit: clamp(.8px, .3px + var(--doorpi-menu-extent) / 24.5, 1.95px);
+    --nav-action-size: calc(22 * var(--settings-unit));
+    --nav-detail-size: max(14px, calc(17 * var(--settings-unit)));
+    padding-inline: max(24px, 5.6vw - var(--nav-focus-gutter), 50vw - 102vh);
+}
+.nav-content:has(> .settings-home-active) .nav-content-title {
+    font-size: calc(36 * var(--settings-unit));
+}
+.nav-content-body.settings-home-active {
+    overflow: hidden;
+    padding-block: 0 2vh;
+}
+.nav-settings-home, .nav-settings-directory {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
+    gap: calc(56 * var(--doorpi-menu-unit));
+}
+.nav-settings-home {
+    height: 100%;
+    grid-template-columns: min(40%, 61vh) minmax(0, 1fr);
+    gap: calc(56 * var(--settings-unit));
+}
+.nav-settings-directory { min-height: 65vh; }
 .nav-settings-home-nav {
-    position: relative;
-    z-index: 1;
-    padding: 3px 12px clamp(34px, 4vh, 56px) 4px;
+    min-height: 0;
+    container-type: size;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline: 3px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--doorpi-shell-edge) transparent;
 }
-
-.nav-settings-home-group + .nav-settings-home-group {
-    margin-top: clamp(19px, 2.25vh, 32px);
-}
-
+.nav-settings-home-group + .nav-settings-home-group { margin-top: min(1.7cqh, 1em); }
 .nav-settings-home-group-title {
-    margin-bottom: clamp(7px, .95vh, 12px);
-    padding-inline: clamp(17px, 1.28vw, 25px);
-    font-size: clamp(.71rem, .75vw, .86rem);
+    display: block;
+    padding: 0 calc(24 * var(--settings-unit)) .55cqh;
+    font-size: calc(15 * var(--settings-unit));
+    color: var(--doorpi-shell-muted);
+    font-weight: 650;
+    letter-spacing: .12em;
+    text-transform: uppercase;
 }
-
-.nav-settings-home-list {
-    gap: clamp(3px, .45vh, 7px);
+.nav-settings-home-list, .nav-settings-directory-list {
+    display: grid;
+    align-content: start;
+    gap: max(2px, .25vh);
 }
-
-.nav-settings-home-item {
-    min-height: clamp(80px, 8.2vh, 106px);
-    grid-template-columns: clamp(44px, 3.2vw, 57px) minmax(0, 1fr) 18px;
-    gap: clamp(16px, 1.48vw, 24px);
-    padding: clamp(12px, 1.38vh, 19px) clamp(19px, 1.62vw, 28px);
-    border-radius: clamp(8px, .65vw, 12px);
+.nav-settings-home-item, .nav-settings-directory-item {
+    display: grid;
+    grid-template-columns: 1.45em minmax(0,1fr) 1em;
+    align-items: center;
+    gap: 1em;
+    min-height: clamp(40px, 7.3cqh, calc(60 * var(--settings-unit, var(--doorpi-menu-unit))));
+    padding: .32em calc(24 * var(--settings-unit, var(--doorpi-menu-unit)));
+    font: inherit;
+    font-size: var(--nav-action-size);
+    text-align: start;
+    color: var(--doorpi-shell-ink);
+    background: transparent;
+    border: 0;
+    border-radius: var(--doorpi-shell-radius);
+    cursor: pointer;
+    outline: none;
 }
-
-.nav-settings-home-icon {
-    width: clamp(40px, 3.15vw, 55px);
-    height: clamp(40px, 3.15vw, 55px);
+.nav-settings-directory-item { min-height: max(66px, calc(82 * var(--doorpi-menu-unit))); }
+.nav-settings-home-icon, .nav-settings-directory-item .settings-card-icon {
+    display: grid;
+    place-items: center;
+    width: 1.4em;
+    height: 1.4em;
+    color: var(--doorpi-shell-muted);
 }
-
-.nav-settings-home-copy {
-    gap: clamp(4px, .45vh, 7px);
+.nav-settings-home-icon svg, .nav-settings-directory .settings-card-icon svg,
+.nav-settings-home-preview-icon svg { display: block; width: 100%; height: 100%; }
+.nav-settings-home-copy strong, .nav-settings-directory-copy strong { font-weight: 550; }
+.nav-settings-home-copy small, .nav-settings-directory-copy small {
+    display: none;
+    margin-top: .28em;
+    font-size: var(--nav-detail-size);
+    line-height: 1.32;
+    color: var(--doorpi-shell-muted);
 }
-
-.nav-settings-home-copy strong {
-    font-size: clamp(1.03rem, 1.19vw, 1.47rem);
-}
-
-.nav-settings-home-copy small {
-    color: rgba(255,255,255,.52);
-    font-size: clamp(.76rem, .83vw, .97rem);
-}
-
-.nav-settings-home-chevron {
-    font-size: clamp(1.3rem, 1.4vw, 1.62rem);
+.nav-settings-home-chevron, .nav-settings-directory-chevron {
+    font-size: 1.3em;
     justify-self: end;
-    margin-left: 0;
+    line-height: 1;
+    color: var(--doorpi-shell-muted);
 }
-
-#navMenuOverlay .nav-settings-home-item.nav-focused-el {
-    transform: translateX(clamp(7px, .55vw, 11px));
-    box-shadow: 0 0 0 2px rgba(255,255,255,.13), 0 18px 44px rgba(0,0,0,.3), -16px 0 52px rgba(64,119,194,.11) !important;
+.nav-settings-home-preview, .nav-settings-directory-preview {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    padding: 2vh calc(28 * var(--doorpi-menu-unit)) 2vh calc(68 * var(--doorpi-menu-unit));
+    border-inline-start: 1px solid var(--doorpi-shell-edge);
+    color: var(--doorpi-shell-ink);
 }
-
+.nav-settings-home-preview-main {
+    width: min(100%, 40em);
+    font-size: var(--nav-action-size);
+}
+.nav-settings-home-preview-icon, .nav-settings-directory-preview .settings-card-icon {
+    width: calc(66 * var(--settings-unit, var(--doorpi-menu-unit)));
+    height: calc(66 * var(--settings-unit, var(--doorpi-menu-unit)));
+    margin-bottom: calc(24 * var(--settings-unit, var(--doorpi-menu-unit)));
+    color: var(--doorpi-shell-accent);
+}
+.nav-settings-home-preview h3, .nav-settings-directory-preview h3 {
+    margin: 0;
+    font-size: calc(44 * var(--settings-unit, var(--doorpi-menu-unit)));
+    font-weight: 360;
+    line-height: 1.1;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+}
+.nav-settings-home-preview p, .nav-settings-directory-preview p {
+    max-width: 54ch;
+    margin: 1.8vh 0 0;
+    font-size: var(--nav-action-size);
+    line-height: 1.45;
+    color: var(--doorpi-shell-muted);
+    text-wrap: pretty;
+}
+.nav-settings-home-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 1.3vh 1.6vw;
+    margin-top: 3.5vh;
+    padding-top: 2.5vh;
+    border-top: 1px solid var(--doorpi-shell-edge);
+    font-size: var(--nav-detail-size);
+    line-height: 1.35;
+}
+.nav-settings-home-action {
+    display: flex;
+    gap: 1.3em;
+    margin-top: 6vh;
+    color: var(--doorpi-shell-muted);
+    font-size: var(--nav-detail-size);
+    visibility: hidden;
+}
+.nav-settings-home-action .gp-hint-item { display: inline-flex; align-items: center; gap: .3em; }
+.nav-content-focused :is(.nav-settings-home,.nav-settings-directory):has(.nav-focused-el) .nav-settings-home-action { visibility: visible; }
+@media (max-width: 900px), (max-height: 560px) {
+    .nav-settings-home, .nav-settings-directory { grid-template-columns: minmax(0,1fr); }
+    .nav-settings-home-preview, .nav-settings-directory-preview { display: none; }
+    .nav-settings-home-copy small, .nav-settings-directory-copy small { display: block; }
+    .nav-settings-home-item { padding-block: .6em; }
+}
+@media (max-height: 680px) {
+    .nav-topbar { padding-top: 38px; }
+    body #navHintDown.nav-open, #navMenuOverlay .nav-category-shortcut { top: 8px; }
+    .settings-ambient-active .nav-content-header { margin-bottom: 6px; }
+    .nav-content:has(> .settings-home-active) .nav-content-title { font-size: 24px; }
+    .nav-settings-home-item { padding-block: .22em; }
+    .nav-settings-home-copy small { margin-top: .15em; }
+}
 @media (prefers-reduced-motion: reduce) {
     #navMenuOverlay.settings-ambient-active .nav-layout::before { animation: none; }
-}
-
-.nav-settings-directory {
-    width: 100%;
-    max-width: none;
-    grid-template-columns: minmax(420px, .76fr) minmax(560px, 1.24fr);
-    gap: clamp(28px, 3.1vw, 59px);
-}
-
-.nav-settings-home-preview,
-.nav-settings-directory-preview {
-    padding: clamp(38px, 3.8vw, 72px);
-}
-
-.nav-settings-home-preview-icon {
-    width: clamp(74px, 5.9vw, 106px);
-    height: clamp(74px, 5.9vw, 106px);
-    margin-bottom: clamp(28px, 3.4vh, 49px);
-}
-
-.nav-settings-home-kicker {
-    font-size: clamp(.73rem, .78vw, .91rem);
-}
-
-.nav-settings-home-preview h3 {
-    font-size: clamp(2.04rem, 2.85vw, 3.9rem);
-}
-
-.nav-settings-home-preview p {
-    max-width: 860px;
-    margin-top: clamp(15px, 1.7vh, 25px);
-    font-size: clamp(.94rem, 1.07vw, 1.24rem);
-    line-height: 1.58;
-}
-
-.nav-settings-home-scope {
-    gap: 0 clamp(21px, 1.7vw, 32px);
-    margin-top: clamp(30px, 3.8vh, 55px);
-}
-
-.nav-settings-home-scope span {
-    padding-block: clamp(14px, 1.62vh, 22px);
-    font-size: clamp(.8rem, .9vw, 1.05rem);
-}
-
-.nav-settings-home-action {
-    gap: 12px;
-    padding-top: clamp(28px, 3.3vh, 49px);
-    font-size: clamp(.8rem, .9vw, 1.03rem);
-}
-
-.nav-settings-home-action kbd {
-    width: clamp(28px, 1.9vw, 34px);
-    height: clamp(28px, 1.9vw, 34px);
-    font-size: clamp(.69rem, .74vw, .86rem);
 }
 
 /* Perfil em escala de console: ocupa a área útil sem reduzir as capas. */
@@ -5229,32 +5099,6 @@ window.isNavMenuOpen = false;
 .nav-profile-recent-grid {
     gap: clamp(14px, 1.15vw, 24px);
     padding: 10px 6px clamp(22px, 3vh, 44px);
-}
-
-@media (max-width: 1180px) {
-    .nav-settings-home,
-    .nav-settings-directory {
-        grid-template-columns: minmax(350px, .9fr) minmax(380px, 1.1fr);
-        gap: 28px;
-    }
-}
-
-@media (max-width: 900px) {
-    .nav-settings-home,
-    .nav-settings-directory {
-        grid-template-columns: 1fr;
-    }
-
-    .nav-settings-home {
-        width: 100%;
-        height: auto;
-        max-height: none;
-    }
-
-    .nav-settings-home-preview,
-    .nav-settings-directory-preview {
-        display: none;
-    }
 }
 
 .nav-category-track {
@@ -5352,6 +5196,7 @@ window.isNavMenuOpen = false;
         if (_preserveSettingsSubViewOnce) {
             _preserveSettingsSubViewOnce = false;
         } else {
+            _settingsHomeReturn = null;
             _settingsSubView = null;
             _profileSubView = null;
             _systemSubView = null;
@@ -7468,7 +7313,7 @@ window.isNavMenuOpen = false;
         body.innerHTML = `
             <div class="nav-profile-history-view">
                 <div class="nav-profile-history-head">
-                    <button class="nav-back-btn" id="profileHistoryBack" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                    <button class="nav-back-btn" id="profileHistoryBack" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                     <div>
                         <h2>${_t('navGameHistoryTitle', 'Minha jornada')}</h2>
                         <p>${_t('navGameHistorySub', 'Todos os jogos registrados neste perfil')}</p>
@@ -7631,6 +7476,7 @@ window.isNavMenuOpen = false;
         });
     }
 
+    let _settingsHomeReturn = null;
     function _renderSettings(body) {
         body.classList.toggle('settings-home-active', !_settingsSubView);
         if (_settingsSubView === 'personalization') { _renderPersonalization(body); return; }
@@ -7649,9 +7495,13 @@ window.isNavMenuOpen = false;
         const svgUpdate = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/></svg>`;
         const svgExt = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
 
+        const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+        const svgTheme = icon('<path d="M12 3a9 9 0 0 0 0 18c1.7 0 2.3-1.4 1.5-2.7C12 16 13 14 15.5 14H18c2 0 3-1.6 3-3.5C21 6.4 17 3 12 3Z"/><circle cx="7" cy="12" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="15" cy="8" r=".8"/>');
+        const svgCapture = icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>');
+        const svgPermissions = icon('<path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>');
         const entries = [
             {
-                id: 'setThemes', group: 'Experiência', icon: svgVideo,
+                id: 'setThemes', group: 'Experiência', icon: svgTheme,
                 title: 'Personalização do sistema', short: 'Temas, introdução e som de conquistas',
                 description: 'Escolha o que aparece ao ligar o Doorpi e personalize o visual da interface.',
                 scope: ['Introdução', 'Vídeo personalizado', 'Temas', 'Som de conquistas'], action: 'personalization'
@@ -7673,7 +7523,7 @@ window.isNavMenuOpen = false;
                 action: 'controls'
             },
             {
-                id: 'setScreenshots', group: 'Experiência', icon: svgVideo,
+                id: 'setScreenshots', group: 'Experiência', icon: svgCapture,
                 title: _t('screenshotGalleryTitle', 'Galeria de capturas'),
                 short: _t('screenshotGalleryShort', 'Capturas de gameplay agrupadas por jogo'),
                 description: _t('screenshotGalleryDescription', 'Revise, organize e remova capturas feitas durante suas partidas.'),
@@ -7721,7 +7571,7 @@ window.isNavMenuOpen = false;
                 action: 'updates'
             },
             {
-                id: 'setWebPermissions', group: 'Sistema', icon: svgUser,
+                id: 'setWebPermissions', group: 'Sistema', icon: svgPermissions,
                 title: _t('webPermissionsTitle', 'Permissões dos apps'),
                 short: _t('webPermissionsShort', 'Câmera e microfone por aplicativo e site'),
                 description: _t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'),
@@ -7761,24 +7611,33 @@ window.isNavMenuOpen = false;
             </div>`;
 
         const preview = body.querySelector('#navSettingsHomePreview');
+        const list = body.querySelector('.nav-settings-home-nav');
         const renderPreview = entry => {
-            if (!preview || !entry) return;
+            if (!preview || !entry || preview.dataset.entry === entry.id) return;
+            preview.dataset.entry = entry.id;
             preview.innerHTML = `
                 <div class="nav-settings-home-preview-main">
-                    <div class="nav-settings-home-preview-icon">${entry.icon}</div>
-                    <span class="nav-settings-home-kicker">${entry.group}</span>
+                    <div class="nav-settings-home-preview-icon" aria-hidden="true">${entry.icon}</div>
                     <h3>${entry.title}</h3>
                     <p>${entry.description}</p>
                     <div class="nav-settings-home-scope">
                         ${entry.scope.map(item => `<span>${item}</span>`).join('')}
                     </div>
                 </div>
-                <div class="nav-settings-home-action"><kbd>A</kbd><span>Abrir configuração</span></div>`;
+                ${_settingsActionHints()}`;
         };
 
         // Groups determine the displayed order; navigation must use that same order.
         const entriesById = new Map(entries.map(entry => [entry.id, entry]));
         _contentItems = Array.from(body.querySelectorAll('.nav-settings-home-item'));
+        if (_settingsHomeReturn && _sameId(_settingsHomeReturn.user, _menuDataUserId)) {
+            const index = _contentItems.findIndex(item => item.id === _settingsHomeReturn.id);
+            if (index >= 0) {
+                _contentIdx = index;
+                list.scrollTop = _settingsHomeReturn.scroll;
+            }
+        }
+        _settingsHomeReturn = null;
         renderPreview(entriesById.get(_contentItems[Math.max(0, Math.min(_contentItems.length - 1, _contentIdx))]?.id));
 
         const openSystemDetail = detail => {
@@ -7786,7 +7645,8 @@ window.isNavMenuOpen = false;
             _settingsSubView = 'system';
             _systemSubView = detail;
             if (detail === 'updates') _systemUpdatesSubView = 'hub';
-            _contentIdx = detail === 'updates' ? 1 : 0;
+            if (detail === 'storage') _storageView = 'overview';
+            _contentIdx = detail === 'video' ? 2 : 1;
             _renderContent('settings');
             _updateContentFocus();
         };
@@ -7794,13 +7654,20 @@ window.isNavMenuOpen = false;
         _contentItems.forEach((button, index) => {
             const entry = entriesById.get(button.id);
             button.addEventListener('focus', () => renderPreview(entry));
-            button.addEventListener('mouseenter', () => {
+            button.addEventListener('mousemove', () => {
+                if (!_topbarFocus && _contentIdx === index) return;
                 _topbarFocus = false;
                 _contentIdx = index;
-                renderPreview(entry);
                 _updateContentFocus();
             });
             button.addEventListener('click', () => {
+                if (_topbarFocus || _contentIdx !== index) {
+                    _contentIdx = index;
+                    _setTopbarFocus(false);
+                }
+                if (entry.action !== 'controls') {
+                    _settingsHomeReturn = { id: entry.id, user: _menuDataUserId, scroll: list.scrollTop };
+                }
                 switch (entry.action) {
                     case 'personalization':
                         _startPersonalization(false);
@@ -7966,7 +7833,7 @@ window.isNavMenuOpen = false;
 `;
             document.head.appendChild(style);
         }
-        body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="webPermissionBack" tabindex="-1">‹ ${_esc(_t('navBack', 'Voltar'))}</button><h2>${_esc(_t('webPermissionsTitle', 'Permissões dos apps'))}</h2></div><p class="web-permission-description">${_esc(_t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'))}</p><div id="webPermissionList" aria-live="polite"></div>`;
+        body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="webPermissionBack" tabindex="-1">‹ ${_esc(_t('hintBack', 'Voltar'))}</button><h2>${_esc(_t('webPermissionsTitle', 'Permissões dos apps'))}</h2></div><p class="web-permission-description">${_esc(_t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'))}</p><div id="webPermissionList" aria-live="polite"></div>`;
         body.querySelector('#webPermissionBack').addEventListener('click', () => {
             _webPermissionRequest = '';
             _settingsSubView = null;
@@ -8135,7 +8002,7 @@ window.isNavMenuOpen = false;
     margin: 0 0 clamp(5px, .7vh, 9px);
     padding: 0 clamp(15px, 1.1vw, 22px);
     color: var(--doorpi-shell-muted);
-    font-size: clamp(.65rem, .68vw, .8rem);
+    font-size: max(12px, 1.48vh, .72rem);
     font-weight: 720;
     letter-spacing: .14em;
     text-transform: uppercase;
@@ -8174,7 +8041,7 @@ window.isNavMenuOpen = false;
 .personalization-choice-copy strong {
     overflow: hidden;
     color: rgb(255 255 255 / .92);
-    font-size: clamp(.95rem, 1.05vw, 1.25rem);
+    font-size: var(--nav-action-size);
     font-weight: 540;
     line-height: 1.15;
     overflow-wrap: anywhere;
@@ -8182,7 +8049,7 @@ window.isNavMenuOpen = false;
 .personalization-choice-copy small {
     overflow: hidden;
     color: var(--doorpi-shell-muted);
-    font-size: clamp(.7rem, .76vw, .9rem);
+    font-size: var(--nav-detail-size);
     line-height: 1.28;
     overflow-wrap: anywhere;
 }
@@ -8266,7 +8133,7 @@ window.isNavMenuOpen = false;
     background: linear-gradient(180deg, transparent 58%, rgb(0 0 0 / .16));
 }
 #personalizationStage {
-    width: min(100%, 100vh);
+    width: min(100%, 76vh);
     min-height: 0;
     aspect-ratio: 16 / 9;
     align-self: center;
@@ -8374,7 +8241,7 @@ window.isNavMenuOpen = false;
     display: grid;
     align-content: start;
     gap: clamp(8px, 1.1vh, 14px);
-    padding: clamp(20px, 2.2vw, 38px);
+    padding: clamp(12px, 1.9vh, 32px) 2vw;
 }
 .personalization-preview-heading {
     display: flex;
@@ -8411,7 +8278,7 @@ window.isNavMenuOpen = false;
     max-width: 760px;
     margin: 0;
     color: var(--doorpi-shell-muted);
-    font-size: clamp(.86rem, .95vw, 1.1rem);
+    font-size: var(--nav-detail-size);
     line-height: 1.55;
 }
 .personalization-preview-body > .personalization-duration { font-size: .82em; }
@@ -9225,10 +9092,10 @@ window.isNavMenuOpen = false;
             _updateContentFocus();
         });
         body.querySelector('#setBluetooth')?.addEventListener('click', () => {
-            _settingsSubView = 'bluetooth'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'bluetooth'; _contentIdx = 1; _renderContent('settings'); _updateContentFocus();
         });
         body.querySelector('#setSound')?.addEventListener('click', () => {
-            _settingsSubView = 'sound'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'sound'; _contentIdx = 1; _renderContent('settings'); _updateContentFocus();
         });
     }
 
@@ -9283,7 +9150,7 @@ window.isNavMenuOpen = false;
     function _renderSettingsBluetooth(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackBluetooth" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackBluetooth" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>Bluetooth</h2>
             </div>
             <div id="navBluetoothHost" style="max-width:920px;"></div>`;
@@ -9338,7 +9205,7 @@ window.isNavMenuOpen = false;
     function _renderSettingsWifi(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackWifi" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackWifi" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>Wi-Fi</h2>
             </div>
             <div id="navWifiHost" style="max-width:920px;"></div>`;
@@ -9373,7 +9240,7 @@ window.isNavMenuOpen = false;
     function _wireSettingsSound(body, focusSelector = '') {
         const host = body.querySelector('#navSoundHost');
         window.DoorpiSoundUI?.bind?.(host, 'settings', nextFocus => _refreshSettingsSound(body, nextFocus));
-        _contentItems = [body.querySelector('#setBackSound'), ...Array.from(host?.querySelectorAll('.sound-focus') || [])].filter(Boolean);
+        _contentItems = [body.querySelector('#setBackSound'), ...Array.from(host?.querySelectorAll('.sound-focus:not(:disabled)') || [])].filter(Boolean);
         _contentItems.forEach((el, idx) => el.addEventListener('mouseenter', () => {
             _topbarFocus = false; _contentIdx = idx; _updateContentFocus();
         }));
@@ -9392,15 +9259,15 @@ window.isNavMenuOpen = false;
     function _renderSettingsSound(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackSound" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackSound" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${_t('soundTitle', 'Som')}</h2>
             </div>
             <div id="navSoundHost" style="width:100%;"></div>`;
-        _refreshSettingsSound(body);
+        _refreshSettingsSound(body, '.sound-focus:not(:disabled,[aria-disabled=true])');
         postToHost?.({ action: 'requestSoundStatus' });
         body.querySelector('#setBackSound')?.addEventListener('click', () => {
             window.DoorpiSoundUI?.closeDrawer?.('settings');
-            _settingsSubView = 'devicesHub'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'devicesHub'; _contentIdx = 2; _renderContent('settings'); _updateContentFocus();
         });
     }
 
@@ -9682,6 +9549,359 @@ window.isNavMenuOpen = false;
         _updateGpuUpdateUI();
     };
 
+    const socialEnabled = window.__doorpiSocialEnabled === true;
+    const socialIcon = '<img src="native-assets/doorpi-mark.png" alt="" decoding="async">';
+    const socialUi = (() => {
+        const stack = [];
+        let sequence = 0;
+        const next = () => String(++sequence);
+        const active = () => stack.at(-1);
+        const send = (action, data = {}) => postToHost({ action, profileId: window._doorpiCurrentUserId, ...data });
+        const input = target => target?.tagName === 'INPUT';
+        const keyboard = target => window._vkbOpen?.(target, {
+            allowProgrammatic: true,
+            onOk: () => target.focus(),
+            onCancel: () => target.focus()
+        });
+        const focusables = surface => [...surface.node.querySelectorAll('button,input')].filter(el => !el.disabled && el.getClientRects().length);
+        function focus(el) {
+            el?.focus({ preventScroll: true });
+            el?.scrollIntoView({ block: 'nearest' });
+        }
+        function close(notify = true) {
+            const surface = stack.pop();
+            if (!surface) return;
+            const password = surface.node.querySelector('[type=password]');
+            if (password) password.value = '';
+            if (notify) {
+                if (surface.review) send('catalogClose', { review: surface.review });
+                else if (surface.busy) send('socialCancel', { request: surface.request });
+            }
+            surface.node.remove();
+            if (active()) active().node.hidden = false;
+            const parent = active();
+            focus(surface.returnTo?.isConnected ? surface.returnTo :
+                parent ? focusables(parent)[0] : document.querySelector('#navDoorpiSocial'));
+        }
+        function open(title, markup, wide = false) {
+            if (active()) active().node.hidden = true;
+            const node = document.createElement('div');
+            node.className = 'doorpi-social-overlay';
+            node.innerHTML = '<section class="doorpi-social-panel' + (wide ? ' is-wide' : '') +
+                '" role="dialog" aria-modal="true" aria-labelledby="doorpi-social-title-' + sequence + '">' +
+                '<header><span class="doorpi-social-symbol">' + socialIcon + '</span><h2 id="doorpi-social-title-' + sequence + '">' +
+                title + '</h2></header>' + markup + '</section>';
+            const surface = { node, returnTo: document.activeElement, request: next(), profileId: window._doorpiCurrentUserId };
+            stack.push(surface);
+            document.body.append(node);
+            focus(focusables(surface)[0]);
+            return surface;
+        }
+        function status(surface, message) {
+            surface.node.querySelector('[role=status]').textContent = message || '';
+        }
+        function requestStatus(surface) {
+            surface.request = next();
+            send('doorpiSocial', { request: surface.request });
+        }
+        function show() {
+            if (!socialEnabled || active()) return;
+            const surface = open('Doorpi Social', '<div class="doorpi-social-signin"><aside><div class="social-wordmark"><img src="native-assets/doorpi-mark.png" alt="">Doorpi<span>Social</span></div><div class="social-profile-line"><div data-profile-photo></div><strong data-profile-name></strong></div><p data-account></p></aside><div class="doorpi-social-fields"><h3 data-signin-heading>Doorpi Social</h3><form hidden><label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label>' +
+                '<label>Senha<input type="password" autocomplete="off" maxlength="1024" required></label>' +
+                '<button class="doorpi-social-primary" type="submit">Entrar e sincronizar</button></form>' +
+                '<p role="status" aria-live="polite">Carregando…</p><div class="doorpi-social-actions">' +
+                '<button type="button" data-more aria-expanded="false" hidden>Mais opções</button><div data-alternatives hidden><button data-code hidden>Usar código de vínculo</button></div><button data-review hidden>Identificar jogos</button><button data-reauth hidden>Ativar sincronização automática</button><button data-unlink hidden>Desvincular conta</button>' +
+                '<button data-back>Voltar</button></div></div></div>');
+            const node = surface.node;
+            node.querySelector('[data-profile-name]').textContent = _menuData.user?.Name || 'Seu perfil';
+            node.classList.add('is-signin');
+            const cover = document.querySelector('.nav-editor-cover:not([hidden])');
+            if (cover?.src) {
+                const backdrop = new Image();
+                backdrop.alt = '';
+                backdrop.className = 'social-game-backdrop';
+                backdrop.src = cover.src;
+                node.prepend(backdrop);
+            }
+            const photo = document.querySelector('#navProfilePhoto img');
+            if (photo) node.querySelector('[data-profile-photo]').append(photo.cloneNode(false));
+            else node.querySelector('[data-profile-photo]').textContent = (_menuData.user?.Name || 'D').slice(0,1).toUpperCase();
+            const form = node.querySelector('form');
+            const submit = form.querySelector('button');
+            submit.disabled = true;
+            node.querySelector('[data-back]').onclick = () => close();
+            const more = node.querySelector('[data-more]');
+            more.onclick = () => {
+                const alternatives = node.querySelector('[data-alternatives]');
+                alternatives.hidden = !alternatives.hidden;
+                more.setAttribute('aria-expanded', String(!alternatives.hidden));
+                if (!alternatives.hidden) focus(alternatives.querySelector('button:not([hidden])'));
+            };
+            node.querySelector('[data-reauth]').onclick = () => {
+                form.hidden = false;
+                node.querySelector('[data-reauth]').hidden = true;
+                focus(form.querySelector('input'));
+            };
+            node.querySelector('[data-unlink]').onclick = () => {
+                const dialog = open('Desvincular conta?', '<p>Seu histórico deixará de ser enviado ao Doorpi Social.</p><div class="doorpi-social-actions"><button data-back>Cancelar</button><button data-confirm>Desvincular</button></div>');
+                dialog.node.querySelector('[data-back]').onclick = () => close(false);
+                dialog.node.querySelector('[data-confirm]').onclick = () => {
+                    close(false);
+                    surface.busy = true;
+                    surface.request = next();
+                    node.querySelector('[data-unlink]').disabled = true;
+                    status(surface,'Desvinculando…');
+                    send('socialUnlink',{request:surface.request});
+                };
+            };
+            node.querySelector('[data-review]').onclick = () => send('socialReview');
+            function onSubmit(event) {
+                event.preventDefault();
+                if (!surface.configured || surface.busy) return;
+                const code = form.querySelector('[inputmode=numeric]');
+                const email = form.querySelector('[type=email]');
+                const password = form.querySelector('[type=password]');
+                const data = code ? { code: code.value.trim() } : { email: email.value.trim(), password: password.value };
+                if (password) password.value = '';
+                surface.busy = true;
+                surface.request = next();
+                form.querySelector('button').disabled = true;
+                status(surface, 'Vinculando a conta e enviando o histórico…');
+                focus(node.querySelector('[data-back]'));
+                send(code ? 'socialCode' : 'socialLogin', { ...data, request: surface.request });
+            }
+            form.onsubmit = onSubmit;
+            node.querySelector('[data-code]').onclick = () => {
+                if (surface.busy) return;
+                const loginMode = !!form.querySelector('[inputmode=numeric]');
+                form.innerHTML = loginMode
+                    ? '<label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label><label>Senha<input type="password" autocomplete="off" maxlength="1024" required></label><button class="doorpi-social-primary" type="submit">Entrar e sincronizar</button>'
+                    : '<label>Código de oito dígitos<input inputmode="numeric" autocomplete="off" maxlength="8" pattern="[0-9]{8}" required></label><button class="doorpi-social-primary" type="submit">Enviar histórico</button>';
+                node.querySelector('[data-signin-heading]').textContent = loginMode ? 'Entre na sua conta' : 'Vincular com código';
+                node.querySelector('[data-code]').textContent = loginMode ? 'Usar código de vínculo' : 'Entrar com e-mail e senha';
+                focus(form.querySelector('input'));
+            };
+            requestStatus(surface);
+        }
+        function reviewOpen(data) {
+            if (active()?.review) close(false);
+            const surface = open(data.replacing ? 'Confirmar o jogo' : 'Identificar jogos',
+                (data.replacing ? '<p>Confirme o mesmo jogo para usar este executável.</p>' :
+                    '<p>Confira o jogo, o ano e a plataforma. O vínculo com o IGDB é definitivo.</p>') +
+                '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos</h3><label>Filtrar jogos<input data-filter></label><div data-games></div></div>' +
+                '<div><h3 data-game></h3><form><label>Buscar no IGDB<input data-query maxlength="160"></label><button type="submit">Buscar</button></form>' +
+                '<p role="status" aria-live="polite"></p><div data-matches></div></div></div><div class="doorpi-social-actions"><button data-back>Voltar</button></div>', true);
+            Object.assign(surface, { review: data.review, replacing: data.replacing, games: data.games, index: -1, resolved: new Set() });
+            const node = surface.node;
+            const list = node.querySelector('[data-games]');
+            const filter = node.querySelector('[data-filter]');
+            function search(index, query = '') {
+                surface.index = index;
+                surface.request = next();
+                node.querySelector('[data-game]').textContent = surface.games[index].name;
+                node.querySelector('[data-query]').value = query || surface.games[index].name;
+                node.querySelector('[data-matches]').replaceChildren();
+                list.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.dataset.index === String(index)));
+                status(surface, 'Buscando no IGDB…');
+                send('catalogSearch', { review: surface.review, request: surface.request, index, query });
+            }
+            function renderGames() {
+                list.replaceChildren();
+                surface.games.forEach((game, index) => {
+                    if (surface.resolved.has(index) || !game.name.toLowerCase().includes(filter.value.toLowerCase().trim())) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.dataset.index = index;
+                    button.textContent = game.name;
+                    button.setAttribute('aria-pressed', String(index === surface.index));
+                    button.onclick = () => {
+                        if (surface.index !== index) search(index);
+                        focus(node.querySelector('.doorpi-social-match') || node.querySelector('[data-query]'));
+                    };
+                    list.append(button);
+                });
+                if (!list.querySelector('[aria-pressed=true]')) {
+                    surface.index = -1;
+                    const first = list.firstElementChild;
+                    if (first) search(Number(first.dataset.index));
+                    else {
+                        node.querySelector('[data-game]').textContent = '';
+                        node.querySelector('[data-matches]').replaceChildren();
+                        status(surface, 'Nenhum jogo neste filtro.');
+                    }
+                }
+            }
+            filter.oninput = renderGames;
+            filter.parentElement.hidden = data.games.length <= 1;
+            node.querySelector('form').onsubmit = event => {
+                event.preventDefault();
+                if (surface.index >= 0) search(surface.index, node.querySelector('[data-query]').value.trim());
+            };
+            node.querySelector('[data-back]').onclick = () => { if (!surface.busy) close(); };
+            surface.refresh = renderGames;
+            renderGames();
+            focus(list.firstElementChild || node.querySelector('[data-back]'));
+        }
+        window.chrome?.webview?.addEventListener('message', event => {
+            let data = event.data;
+            if (typeof data === 'string') { try { data = JSON.parse(data); } catch { return; } }
+            // A revisão do catálogo IGDB também usa este painel em Release.
+            if (!socialEnabled && (data?.type === 'socialStatus' || data?.type === 'socialResult')) return;
+            if (data?.type === 'currentUserUpdated' && data.currentUserId !== active()?.profileId) {
+                while (active()) close(false);
+                return;
+            }
+            if (data?.type === 'catalogOpen') { reviewOpen(data); return; }
+            if (data?.type === 'catalogNotice') {
+                const surface = open(_esc(data.title), '<p></p><div class="doorpi-social-actions">' +
+                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>');
+                surface.review = data.review;
+                surface.node.querySelector('p').textContent = data.detail;
+                surface.node.querySelector('[data-back]').onclick = () => close();
+                const confirm = surface.node.querySelector('[data-confirm]');
+                if (confirm) {
+                    confirm.onclick = () => send('catalogApply', { review: surface.review });
+                    focus(surface.node.querySelector('[data-back]'));
+                }
+                return;
+            }
+            const surface = active();
+            if (!surface) return;
+            if (data?.type === 'catalogClosed' && data.review === surface.review) {
+                close(false);
+                if (active()) requestStatus(active());
+            } else if (data?.type === 'socialStatus' && data.request === surface.request) {
+                surface.configured = data.configured;
+                const linked = Boolean(data.sessionReady);
+                const legacy = !linked && Boolean(data.name);
+                const form = surface.node.querySelector('form');
+                form.hidden = linked || legacy;
+                surface.node.querySelector('[data-signin-heading]').textContent = linked ? data.name : legacy ? 'Vínculo anterior' : 'Entre na sua conta';
+                surface.node.querySelector('[data-unlink]').hidden = !linked;
+                surface.node.querySelector('[data-reauth]').hidden = !legacy || !data.configured;
+                surface.node.querySelector('[data-account]').textContent = linked && data.username ? '@' + data.username
+                    : data.name ? 'Conectado como ' + data.name : 'Leve seu histórico de jogos para a comunidade Doorpi.';
+                surface.node.querySelector('[data-review]').hidden = !data.pending;
+                surface.node.querySelector('[data-review]').textContent = 'Jogos a identificar · ' + data.pending;
+                surface.node.querySelector('[data-more]').hidden = linked || legacy || !data.configured;
+                surface.node.querySelector('[data-code]').hidden = !data.configured;
+                surface.node.querySelector('form button').disabled = !data.configured;
+                focus(linked || legacy ? focusables(surface)[0] : form.querySelector('input'));
+                status(surface, data.configured ? (linked ? 'Seu histórico é atualizado automaticamente.' : legacy ? 'Entre uma vez para atualizar seu histórico automaticamente.' : '') : 'Endereço do Doorpi Social ainda não configurado.');
+            } else if (data?.type === 'socialResult' && data.request === surface.request) {
+                surface.busy = false;
+                if (data.ok && !data.error) {
+                    if (_menuData.user) _menuData.user.SocialConnectionName = data.name;
+                    if (window._doorpiProfile) window._doorpiProfile.SocialConnectionName = data.name;
+                    document.querySelector('#navDoorpiSocial [data-social-account]')?.replaceChildren(data.name ? 'Conectado como ' + data.name : 'Sincronizar histórico de jogos');
+                    close(false);
+                } else {
+                    surface.node.querySelector('form button').disabled = false;
+                    status(surface, data.error);
+                    surface.node.querySelector('[data-unlink]').disabled = false;
+                    focus(focusables(surface)[0]);
+                }
+            } else if (data?.type === 'catalogMatches' && data.review === surface.review && data.request === surface.request && data.index === surface.index) {
+                status(surface, data.status);
+                const list = surface.node.querySelector('[data-matches]');
+                for (const match of data.matches) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'doorpi-social-match';
+                    if (match.cover) {
+                        const cover = new Image();
+                        cover.src = match.cover;
+                        cover.alt = '';
+                        button.append(cover);
+                    }
+                    const text = document.createElement('span');
+                    const title = document.createElement('strong');
+                    title.textContent = match.name;
+                    const detail = document.createElement('small');
+                    detail.textContent = [match.year || '', ...(match.platforms || []).slice(0, 3), 'IGDB ' + match.id].filter(Boolean).join(' · ');
+                    text.append(title, detail);
+                    button.append(text);
+                    const confirmation = document.createElement('small');
+                    confirmation.textContent = 'Confirmar vínculo definitivo';
+                    button.onblur = () => confirmation.remove();
+                    button.onclick = () => {
+                        if (surface.busy) return;
+                        if (!surface.replacing && !confirmation.isConnected) {
+                            button.focus();
+                            text.append(confirmation);
+                            return;
+                        }
+                        confirmation.remove();
+                        surface.busy = true;
+                        status(surface, 'Salvando correspondência…');
+                        send('catalogApply', { review: surface.review, index: surface.index, id: match.id });
+                    };
+                    list.append(button);
+                }
+            } else if (data?.type === 'catalogSaved' && data.review === surface.review) {
+                surface.busy = false;
+                if (data.error) { status(surface, data.error); return; }
+                surface.resolved.add(data.index);
+                if (surface.resolved.size === surface.games.length) {
+                    close();
+                    if (active()) requestStatus(active());
+                } else {
+                    surface.refresh();
+                    focus(surface.node.querySelector('[data-games] button[aria-pressed=true]') || surface.node.querySelector('[data-back]'));
+                }
+            }
+        });
+        function activate(controller = true) {
+            const surface = active();
+            if (!surface) return;
+            const target = document.activeElement;
+            if (!surface.node.contains(target)) { focus(focusables(surface)[0]); return; }
+            if (input(target)) {
+                if (controller) keyboard(target);
+                else if (target.form) target.form.requestSubmit();
+            }
+            else target.click();
+        }
+        function back() {
+            if (!active()?.review || !active().busy) {
+                close();
+                if (active() && !active().review) requestStatus(active());
+            }
+        }
+        window.addEventListener('keydown', event => {
+            const surface = active();
+            if (!surface || window._vkbIsOpen) return;
+            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); back(); return; }
+            const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
+            if (!direction && event.key !== 'Tab' && event.key !== 'Enter') return;
+            const review = surface.node.querySelector('.doorpi-social-review');
+            if (review && direction && !input(event.target)) {
+                const inLibrary = event.target.closest('.doorpi-review-library');
+                const across = event.key === 'ArrowRight' && inLibrary
+                    ? review.querySelector('.doorpi-social-match') || review.querySelector('[data-query]')
+                    : event.key === 'ArrowLeft' && !inLibrary ? review.querySelector('[data-games] [aria-pressed=true]') : null;
+                if (across) {
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+                    focus(across);
+                    return;
+                }
+            }
+            if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && input(event.target)) {
+                event.stopImmediatePropagation();
+                return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.key === 'Enter') { activate(false); return; }
+            const nodes = focusables(surface);
+            focus(nodes[(Math.max(-1,nodes.indexOf(document.activeElement)) + (direction || (event.shiftKey ? -1 : 1)) + nodes.length) % nodes.length]);
+        }, true);
+        return { show, isOpen: () => !!active(), activate, back };
+    })();
+    window.DoorpiSocialUi = socialUi;
+
+
     function _renderSettingsAccountHub(body) {
         const svgProfile = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
         const svgShare = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2"/></svg>`;
@@ -9830,42 +10050,65 @@ window.isNavMenuOpen = false;
             return pin.length === 0 || pin.length === 4;
         };
 
+        const pageTitles = { home: 'Conta e perfil', sync: 'Sincronização', identity: 'Aparência e nome',
+            artwork: 'Imagens da biblioteca', privacy: 'Privacidade e acesso', google: 'Google Drive', steam: 'Steam' };
+        const pageRow = (page, detail, icon = '') => `<button type="button" class="account-page-row" data-open-page="${page}">
+            ${icon ? '<span class="account-service-icon">' + icon + '</span>' : ''}<span><strong>${pageTitles[page]}</strong><small>${detail}</small></span><i aria-hidden="true">›</i></button>`;
+        let page = 'home';
+
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBack" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
-                <h2>${_t('navEditProfileBtn')}</h2>
+                <button class="nav-back-btn" id="setBack" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
+                <h2 data-account-title>Conta e perfil</h2>
             </div>
             
-            <div class="nav-profile-dashboard">
+            <div class="nav-profile-dashboard account-workspace">
                 <div class="nav-profile-avatar-sec">
-                    <h3>${_t('profileAppearance')}</h3>
+
                     <div class="nav-editor-preview"><img class="nav-editor-cover" alt="" hidden>
                     <div class="nav-profile-photo" id="navProfilePhoto">
                         ${photoMarkup}
                     </div>
 
-                    <strong class="nav-account-identity-name">${_esc(pendingName || _t('navSetAccount', 'Perfil'))}</strong>
+                    <div class="account-profile-caption"><small>Perfil ativo</small><strong class="nav-account-identity-name">${_esc(pendingName || _t('navSetAccount', 'Perfil'))}</strong></div>
                     </div>
-                    ${[['avatar','profileAvatar'],['cover','profileCover']].map(([part,key])=>`<fieldset class="nav-artwork-options"><legend>${_t(key)}</legend>
-                        <button class="nav-icon-btn" data-art-part="${part}" data-art-mode="image" tabindex="-1">${_t('profileChooseImage')}</button>
-                        <button class="nav-icon-btn" data-art-part="${part}" data-art-mode="game" tabindex="-1">${_t('profileUseGame')}</button></fieldset>`).join('')}
-                    <section class="nav-account-section" data-account-panel="identity"><h3>${_t("steam.identityAccess")}</h3>
-                    <div class="nav-profile-field">
-                        <span class="nav-profile-field-label">${_t('navProfileNameLabel', 'Nome de Usuário')}</span>
-                        <input class="nav-profile-field-input" id="navProfName" readonly value="${_esc(pendingName)}" tabindex="-1" />
-                    </div>
-
-                    <div class="nav-profile-field" style="margin-top: 10px;">
-                        <span class="nav-profile-field-label">${_t('navProfilePinLabel', 'PIN de acesso (opcional)')}</span>
-                        <input class="nav-profile-field-input" id="navProfPin" type="text" readonly value="${maskPin()}" inputmode="numeric" pattern="[0-9]*" maxlength="4" tabindex="-1" />
-                    </div>
-                    
-                    </section>
                 </div>
                 <div class="nav-profile-fields">
                     <span id="navSaveStatus" role="status">${_t('toastChangesSaved')}</span>
-                    <section class="nav-account-section" data-account-panel="connections"><h3>${_t("profileConnections")}</h3>
-                    <div class="nav-profile-sync nav-connected-account" data-provider="google-drive">
+                    <section class="account-directory" data-account-page="home">
+                        ${pageRow('sync', socialEnabled ? 'Doorpi Social, Google Drive e Steam' : 'Doorpi Social (em breve), Google Drive e Steam')}
+                        ${pageRow('identity','Nome, avatar e capa')}
+                        ${pageRow('artwork','Fontes de capas e banners')}
+                        ${pageRow('privacy','PIN, histórico e acesso aos aplicativos')}
+                    </section>
+                    <section class="account-details" data-account-page="identity" hidden>
+                    <div class="account-form-group">
+                        <label for="navProfName">Nome do perfil</label>
+                        <input class="nav-profile-field-input" id="navProfName" readonly value="${_esc(pendingName)}" tabindex="-1" />
+                    </div>
+                    ${[['avatar','profileAvatar'],['cover','profileCover']].map(([part,key])=>`<fieldset class="account-form-group"><legend>${_t(key)}</legend>
+                        <div class="account-art-pair">
+                            ${[['image','Escolher imagem…'],['game',_t('profileUseGame')]].map(([mode,label])=>`<button type="button" class="account-art-tile" data-art-part="${part}" data-art-mode="${mode}" tabindex="-1">
+                                <span class="account-art-thumb" aria-hidden="true">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">${mode === 'image'
+                                        ? '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-5 4 4 3-3 5 4"/><circle cx="15" cy="9" r="1"/>'
+                                        : '<path d="M7 7h10c3 0 4 5 4 9 0 3-3 3-5 0H8c-2 3-5 3-5 0 0-4 1-9 4-9Z"/><path d="M6 11h5m-2.5-2.5v5M15 11h1m1 2h1"/>'}</svg>
+                                    <img alt="" hidden>
+                                </span><span>${label}</span>
+                                <svg class="account-art-check" aria-hidden="true" viewBox="0 0 24 24">
+                                    <circle cx="12" cy="12" r="12" fill="#c9e4fa"/>
+                                    <path d="M6 12l4 4 8-8" fill="none" stroke="#152638" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg></button>`).join('')}
+                        </div></fieldset>`).join('')}
+                    </section>
+                    <section class="account-directory" data-account-page="sync" hidden>
+                    ${socialEnabled
+                        ? `<button type="button" class="account-page-row account-social-service" id="navDoorpiSocial" tabindex="-1"><span class="doorpi-social-symbol">${socialIcon}</span><span><strong>Doorpi Social</strong><small data-social-account>${user.SocialConnectionName ? 'Conectado como ' + _esc(user.SocialConnectionName) : 'Sincronizar histórico de jogos'}</small></span><span class="nav-account-route-chevron" aria-hidden="true">›</span></button>`
+                        : `<button type="button" class="account-page-row account-social-service is-coming-soon" id="navDoorpiSocial" tabindex="-1" disabled aria-disabled="true"><span class="doorpi-social-symbol">${socialIcon}</span><span><strong>Doorpi Social</strong><small>Sincronização do histórico de jogos</small></span><span class="account-soon">${_t('navSettingsSoon', 'Em breve')}</span></button>`}
+                    ${pageRow('google',_t('steam.backup'),window.DoorpiProfileSync?.googleIcon || 'G')}
+                    ${pageRow('steam',_t('steam.features'),PLATFORM_ICONS.Steam)}
+                    </section>
+                    <div data-account-page="google" hidden class="nav-profile-sync nav-connected-account" data-provider="google-drive">
                         <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${window.DoorpiProfileSync?.googleIcon || 'G'}</span><span><strong>Google</strong><small>${_t('steam.backup')}</small></span></div>
                         <p class="nav-connected-description">${_t('steam.cloudDescription')}</p>
                         <span class="nav-profile-sync-status" id="navProfileSyncStatus"></span>
@@ -9876,7 +10119,7 @@ window.isNavMenuOpen = false;
                         </div>
                     </div>
 
-                    <div class="nav-profile-sync nav-connected-account" data-provider="steam">
+                    <div data-account-page="steam" hidden class="nav-profile-sync nav-connected-account" data-provider="steam">
                         <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${PLATFORM_ICONS.Steam}</span><span><strong>Steam</strong><small>${_t('steam.features')}</small></span></div>
                         <p class="nav-connected-description"><span id="navSteamIdentity">${_t('steam.publicProfile')}</span></p>
                         <button class="nav-icon-btn nav-provider-manage" id="navSteamManage" tabindex="-1" > ${PLATFORM_ICONS.Steam}<span>${_t('steam.connect')}</span></button>
@@ -9906,19 +10149,27 @@ window.isNavMenuOpen = false;
                         </div>
                     </div>
 
-                    <div class="nav-profile-field" style="margin-top: 10px;">
-                        <label class="nav-profile-field-label" for="navArtworkProvider">${_t('artProvider')}</label>
-                        <button type="button" class="nav-icon-btn" id="navArtworkProvider" ${apiConfigured ? '' : 'disabled'}>${user.ArtworkProvider === 'steamgrid' ? 'SteamGridDB' : 'IGDB'}</button>
-                        <span class="nav-profile-field-label">${_t('navProfileApiLabel', 'Chave API SteamGridDB')}</span>
-                        <div class="nav-api-row">
-                            <input class="nav-profile-field-input" id="navProfApi" readonly value="${maskApi()}" tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="navApiStatus" style="flex:1;" />
-                            <button class="nav-icon-btn" id="navApiPaste" tabindex="-1">${_t('btnPaste', 'Colar')}</button>
+                    <section class="nav-account-section" data-account-page="artwork" hidden>
+                    <fieldset class="account-form-group"><legend>${_t('artProvider')}</legend>
+                        <div class="account-choice-row">
+                        ${[['igdb','IGDB'],['steamgrid','SteamGridDB']].map(([id,label])=>`<button type="button" class="nav-icon-btn" data-image-provider="${id}" aria-pressed="${id === (apiConfigured && user.ArtworkProvider === 'steamgrid' ? 'steamgrid' : 'igdb')}" ${id === 'steamgrid' && !apiConfigured ? 'disabled' : ''}>${label}</button>`).join('')}
+                        </div>
+                    </fieldset>
+                    <div class="account-form-group">
+                        <label for="navProfApi">Chave do SteamGridDB</label>
+                        <input class="nav-profile-field-input" id="navProfApi" readonly value="${maskApi()}" tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="navApiStatus" />
+                        <div class="account-choice-row">
+                            <button class="nav-icon-btn" id="navApiPaste" tabindex="-1">Colar chave</button>
                             <button class="nav-icon-btn" id="navApiLink" tabindex="-1">${_t('setupStep3LinkText')}</button>
                         </div>
                         <small class="nav-connected-description" id="navApiStatus" role="status"></small>
                     </div>
                     </section>
-                    <section class="nav-account-section" data-account-panel="privacy"><h3>${_t("navPrivacyActivity")}</h3>
+                    <section class="nav-account-section" data-account-page="privacy" hidden>
+                    <div class="account-form-group">
+                        <label for="navProfPin">PIN de acesso</label>
+                        <input class="nav-profile-field-input" id="navProfPin" type="text" readonly value="${maskPin()}" inputmode="numeric" pattern="[0-9]*" maxlength="4" tabindex="-1" />
+                    </div>
                     <button class="nav-account-toggle" id="navApplicationHistory" aria-pressed="${applicationHistoryEnabled}" tabindex="-1">
                         <span class="nav-account-toggle-copy"><strong>${_t('navApplicationHistory','Histórico de aplicativos')}</strong><small>${_t('navApplicationHistoryHint','Registra apenas mídias realmente reproduzidas nos aplicativos nativos deste perfil.')}</small></span>
                         <span class="nav-account-switch" aria-hidden="true"></span>
@@ -9932,6 +10183,11 @@ window.isNavMenuOpen = false;
             </div>`;
 
         body.querySelector('#setBack')?.addEventListener('click', event => {
+            if (page !== 'home') {
+                const previous = page;
+                showPage(['steam','google'].includes(page) ? 'sync' : 'home', '[data-open-page="' + previous + '"]');
+                return;
+            }
             if (event.currentTarget.dataset.returnToProfile) {
                 _preserveSettingsSubViewOnce = true;
                 _settingsSubView = null;
@@ -9952,14 +10208,15 @@ window.isNavMenuOpen = false;
         const photoBtn = body.querySelector('#navProfilePhoto');
         const nameInput = body.querySelector('#navProfName');
         const pinInput = body.querySelector('#navProfPin');
-        const providerButton = body.querySelector('#navArtworkProvider');
-        providerButton.addEventListener('click', () => {
-            const provider = user.ArtworkProvider === 'steamgrid' ? 'igdb' : 'steamgrid';
+        body.querySelector('#navDoorpiSocial')?.addEventListener('click', socialUi.show);
+        const providerButtons = [...body.querySelectorAll('[data-image-provider]')];
+        for (const button of providerButtons) button.onclick = () => {
+            const provider = button.dataset.imageProvider;
             postToHost({action:'setArtworkProvider', profileId:user.Id, provider});
             user.ArtworkProvider = provider;
             if (window._doorpiProfile) window._doorpiProfile.ArtworkProvider = provider;
-            providerButton.textContent = provider === 'igdb' ? 'IGDB' : 'SteamGridDB';
-        });
+            for (const option of providerButtons) option.setAttribute('aria-pressed', String(option === button));
+        };
         const apiInput = body.querySelector('#navProfApi');
         const pasteBtn = body.querySelector('#navApiPaste');
         const linkBtn = body.querySelector('#navApiLink');
@@ -9981,6 +10238,7 @@ window.isNavMenuOpen = false;
                     : (_profileSyncUi.message || (connected ? _t('profileSyncConnected', 'Sincronizado') : _t('profileSyncDisconnected', _t('steam.disconnected'))));
                 status.classList.toggle('connected', connected && !busy);
             }
+            body.querySelector('[data-open-page=google] small').textContent = connected ? _t('profileSyncConnected', 'Sincronizado') : _t('steam.backup');
             if (connect) connect.style.display = connected ? 'none' : 'flex';
             if (syncNow) syncNow.style.display = connected ? 'flex' : 'none';
             if (disconnect) disconnect.style.display = connected ? 'flex' : 'none';
@@ -9993,12 +10251,20 @@ window.isNavMenuOpen = false;
             _contentIdx = Math.min(_contentIdx, Math.max(0, _contentItems.length - 1));
         };
         window._refreshProfileSyncAccountUi = refreshSyncUi;
-        refreshSyncUi();
-        _contentIdx = Math.max(0,_contentItems.indexOf(body.querySelector('[data-art-part=avatar]')));
-        if (_initialAccountSection === 'connections') {
-            _contentIdx = Math.max(0,_contentItems.indexOf(body.querySelector('#navSteamManage')));
-            _initialAccountSection = 'identity';
+        function showPage(nextPage, restoreSelector) {
+            page = nextPage;
+            body.querySelector('[data-account-title]').textContent = pageTitles[page];
+            const parentTitle = page === 'home' ? 'Voltar' : ['steam','google'].includes(page) ? pageTitles.sync : pageTitles.home;
+            body.querySelector('#setBack').textContent = '‹ ' + parentTitle;
+            for (const panel of body.querySelectorAll('[data-account-page]')) panel.hidden = panel.dataset.accountPage !== page;
+            refreshSyncUi();
+            const restored = restoreSelector && body.querySelector(restoreSelector);
+            _contentIdx = restored && _contentItems.includes(restored) ? _contentItems.indexOf(restored) : Math.min(1, _contentItems.length - 1);
+            _updateContentFocus();
         }
+        for (const row of body.querySelectorAll('[data-open-page]')) row.onclick = () => showPage(row.dataset.openPage);
+        showPage(_initialAccountSection === 'connections' ? 'steam' : 'home');
+        _initialAccountSection = 'identity';
         postToHost?.({ action: 'profileSyncStatus' });
         body.querySelector('#navSteamManual')?.addEventListener('click', event => {
             const controls = body.querySelector('#navSteamControls');
@@ -10074,6 +10340,8 @@ window.isNavMenuOpen = false;
             const identity = body.querySelector('#navSteamIdentity');
             if (identity) identity.textContent = steamState.displayName || (steamState.steamId ? _t('steam.importedProfile') : _t('steam.publicProfile'));
             const manage = body.querySelector('#navSteamManage span');
+            const steamRow = body.querySelector('[data-open-page=steam] small');
+            if (steamRow) steamRow.textContent = steamState.displayName || _t('steam.features');
             if (manage) manage.textContent = steamState.hasKey && steamState.account ? _t('steam.anotherAccount') : _t('steam.connect');
             const primary = body.querySelector('#navSteamManage');
             if (primary) primary.disabled = !!steamState.busy;
@@ -10175,6 +10443,19 @@ window.isNavMenuOpen = false;
                 const auto = btn.dataset.artPart === 'avatar' ? user.AvatarFromGame :
                     (user.CoverUsesMostPlayedGame ?? (!user.CoverBase64 && !user.CoverSourceUrl));
                 btn.setAttribute('aria-pressed', String((btn.dataset.artMode === 'game') === !!auto));
+                const cover = btn.dataset.artPart === 'cover';
+                const manual = cover ? user.CoverBase64 || user.CoverSourceUrl : user.PhotoBase64 || user.PhotoSourceUrl;
+                const thumbnail = btn.dataset.artMode === 'image' ? window._doorpiUserPhotoSrc?.(manual)
+                    : game && (cover ? _profileBanner(game) : _profileGameArt(game));
+                const image = btn.querySelector('img');
+                if (thumbnail && image.getAttribute('src') !== thumbnail) {
+                    image.hidden = false;
+                    image.onerror = () => { image.hidden = true; };
+                    image.src = thumbnail;
+                } else if (!thumbnail) {
+                    image.hidden = true;
+                    image.removeAttribute('src');
+                }
             }
         };
         body.querySelector('.nav-editor-preview').refreshArtwork = refreshArt;
@@ -10413,7 +10694,8 @@ window.isNavMenuOpen = false;
             linkBtn.disabled = pasteBtn.disabled = false;
             if (data.reason) { setApiFeedback(data.reason, true); return; }
             apiConfigured = true;
-            providerButton.disabled = false;
+            body.querySelector('[data-image-provider=steamgrid]').disabled = false;
+            refreshSyncUi();
             _menuData.user.HasSteamGridApiKey = true;
             if (window._doorpiProfile) window._doorpiProfile.HasSteamGridApiKey = true;
             apiHasDraft = false;
@@ -10762,62 +11044,283 @@ window.isNavMenuOpen = false;
         _contentIdx = idx >= 0 ? idx : 0;
     }
 
-    function _renderSettingsSharing(body) {
+    function _renderSettingsSharing(body, drafts = new Map()) {
         if (!document.getElementById('nav-sharing-v2-styles')) {
             const s = document.createElement('style');
             s.id = 'nav-sharing-v2-styles';
-            s.textContent = `
-                .nav-sharing-layout { display:grid; grid-template-columns:minmax(330px,.72fr) minmax(520px,1.28fr); gap:clamp(28px,3.5vw,58px); align-items:stretch; width:min(100%,1480px); animation:fadeInTop .3s ease; }
-                .nav-sharing-apps { display:flex; flex-direction:column; gap:3px; max-height:62vh; overflow:auto; padding:3px 8px 24px 2px; scrollbar-width:none; }
-                .nav-sharing-apps::-webkit-scrollbar { display:none; }
-                .nav-sharing-app { display:grid; grid-template-columns:minmax(0,1fr) auto 16px; align-items:center; gap:12px; min-height:62px; padding:8px 14px; border-radius:7px; border:1px solid transparent; background:transparent; color:#fff; font:inherit; text-align:left; outline:none; cursor:pointer; }
-                .nav-sharing-app::after { content:'›'; color:rgba(255,255,255,.25); font-size:1.2rem; }
-                .nav-sharing-app.active { background:rgba(255,255,255,.07); border-color:rgba(255,255,255,.15); }
-                .nav-sharing-app.nav-focused-el { background: rgba(255,255,255,0.14); border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.22), 0 10px 24px rgba(0,0,0,0.35); }
-                .nav-sharing-app small { color: rgba(255,255,255,0.45); white-space: nowrap; }
-                .nav-sharing-panel { min-height:440px; max-height:62vh; overflow:auto; display:flex; flex-direction:column; gap:14px; padding:clamp(22px,2.5vw,38px); border-left:1px solid rgba(255,255,255,.14); background:linear-gradient(90deg,rgba(255,255,255,.035),transparent 82%); scrollbar-width:none; }
-                .nav-sharing-panel::-webkit-scrollbar { display:none; }
-                .nav-sharing-title { margin:0; color:#fff; font-size:clamp(1.45rem,1.8vw,2.25rem); font-weight:390; }
-                .nav-sharing-sub { margin:-5px 0 4px; color:rgba(255,255,255,.53); line-height:1.45; }
-                .nav-sharing-question { margin:8px 0 0; color:rgba(255,255,255,.78); font-size:.76rem; font-weight:720; letter-spacing:.12em; text-transform:uppercase; }
-                .nav-sharing-modes { display:grid; grid-template-columns:1fr; gap:3px; }
-                .nav-sharing-mode { min-height:64px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:16px; padding:10px 15px; border-radius:7px; border:1px solid transparent; background:transparent; color:#fff; font:inherit; text-align:left; outline:none; cursor:pointer; }
-                .nav-sharing-mode-copy { display:grid; gap:3px; }
-                .nav-sharing-mode-copy strong { color:rgba(255,255,255,.93); font-size:.96rem; font-weight:590; }
-                .nav-sharing-mode-copy small { color:rgba(255,255,255,.45); font-size:.78rem; line-height:1.3; }
-                .nav-sharing-mode-state { min-width:74px; color:rgba(255,255,255,.36); font-size:.72rem; font-weight:650; text-align:right; }
-                .nav-sharing-mode.active { border-color:rgba(255,255,255,.2); background:rgba(255,255,255,.075); }
-                .nav-sharing-mode.active .nav-sharing-mode-state { color:#fff; }
-                .nav-sharing-mode.nav-focused-el { border-color: #fff; background: rgba(255,255,255,0.16); box-shadow: 0 0 0 2px rgba(255,255,255,0.2), 0 8px 20px rgba(0,0,0,0.32); }
-                .nav-sharing-users { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding-top:4px; }
-                .nav-sharing-user { min-height:58px; display:grid; grid-template-columns:40px minmax(0,1fr) auto; align-items:center; gap:10px; padding:8px 12px; border-radius:7px; border:1px solid rgba(255,255,255,.09); background:rgba(255,255,255,.025); color:#fff; font:inherit; text-align:left; outline:none; cursor:pointer; }
-                .nav-sharing-user::after { content:'Adicionar'; color:rgba(255,255,255,.36); font-size:.68rem; font-weight:650; }
-                .nav-sharing-user.selected { border-color:rgba(255,255,255,.22); background:rgba(255,255,255,.08); }
-                .nav-sharing-user.selected::after { content:'Incluído'; color:#fff; }
-                .nav-sharing-user.nav-focused-el { border-color: #fff; background: rgba(255,255,255,0.14); box-shadow: 0 0 0 2px rgba(255,255,255,0.2), 0 10px 24px rgba(0,0,0,0.35); }
-                .nav-sharing-avatar { width:38px; height:38px; border-radius:50%; overflow:hidden; background:rgba(255,255,255,.10); display:flex; align-items:center; justify-content:center; color:rgba(255,255,255,.65); }
-                .nav-sharing-avatar img { width: 100%; height: 100%; object-fit: cover; }
-                .nav-sharing-savebar { margin-top:auto; padding-top:16px; border-top:1px solid rgba(255,255,255,.1); display:flex; align-items:center; justify-content:space-between; gap:18px; }
-                .nav-sharing-save { min-height:48px; min-width:180px; padding:0 22px; border-radius:7px; border:1px solid transparent; font:inherit; font-weight:700; background:#fff; color:#080812; outline:none; cursor:pointer; order:2; }
-                .nav-sharing-save.nav-focused-el { background: #101018; color: #fff; border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,0.26), 0 10px 26px rgba(0,0,0,0.45); transform: scale(1.04); }
-                .nav-sharing-save[disabled] { opacity: .45; pointer-events: none; }
-                .nav-sharing-note { min-height:22px; color:rgba(255,255,255,.62); font-size:.86rem; }
-                .nav-sharing-tabs { width:min(100%,1480px); display:flex; gap:26px; margin:0 0 18px; border-bottom:1px solid rgba(255,255,255,.09); }
-                .nav-sharing-tab { min-height:44px; padding:0 2px; border:0; border-bottom:2px solid transparent; background:transparent; color:rgba(255,255,255,.52); font:inherit; font-weight:560; outline:none; cursor:pointer; }
-                .nav-sharing-tab.active { border-bottom-color:#fff; color:#fff; }
-                .nav-sharing-tab.nav-focused-el { color:#fff; text-shadow:0 0 18px rgba(255,255,255,.4); }
-                .nav-sharing-panel-actions { display: flex; flex-direction: column; gap: 10px; }
-                .nav-sharing-toggle { min-height: 56px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.045); color: #fff; font: inherit; text-align: left; outline: none; cursor: pointer; }
-                .nav-sharing-toggle.active { border-color: rgba(120,190,255,.46); background: rgba(120,190,255,.10); }
-                .nav-sharing-toggle.nav-focused-el { border-color: #fff; background: rgba(255,255,255,.15); box-shadow: 0 0 0 2px rgba(255,255,255,.18), 0 8px 20px rgba(0,0,0,.30); }
-                .nav-sharing-switch { width: 42px; height: 24px; border-radius: 999px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.14); position: relative; transition: background .14s ease, border-color .14s ease; }
-                .nav-sharing-toggle.active .nav-sharing-switch { background: rgba(120,190,255,.82); border-color: rgba(255,255,255,.42); }
-                .nav-sharing-switch::after { content: ''; position: absolute; width: 18px; height: 18px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); transition: transform .14s ease; }
-                .nav-sharing-toggle.active .nav-sharing-switch::after { transform: translateX(18px); }
-                .nav-sharing-toggle-copy { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-                .nav-sharing-toggle-copy strong { color: rgba(255,255,255,.94); font-size: .95rem; font-weight: 650; }
-                .nav-sharing-toggle-copy span { color: rgba(255,255,255,.48); font-size: .82rem; line-height: 1.28; }
-            `;
+            s.textContent = `.nav-content-body:has(> .nav-sharing-layout) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    padding-block: 0 1.5vh;
+}
+.nav-content-body:has(> .nav-sharing-layout) .nav-settings-subheader {
+    margin-bottom: 1.4vh;
+    flex-shrink: 0;
+}
+.nav-content-body:has(> .nav-sharing-layout) .nav-settings-subheader h2 {
+    font-size: calc(36 * var(--settings-unit));
+}
+
+.nav-sharing-tabs {
+    display: flex;
+    align-items: center;
+    gap: .6em;
+    border-bottom: 1px solid rgb(255 255 255 / 18%);
+    padding-bottom: .28em;
+    font-size: var(--nav-action-size);
+}
+.nav-sharing-layout:not([hidden]) {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 2.5vw;
+    min-height: 0;
+    margin-top: 2vh;
+    font-size: var(--nav-action-size);
+}
+#navMenuOverlay :is(.nav-sharing-tabs, .nav-sharing-layout) button {
+    display: flex;
+    align-items: center;
+    gap: .75em;
+    min-height: max(42px, 2.55em);
+    min-width: 0;
+    padding: .42em .8em;
+    border: 0;
+    border-radius: var(--doorpi-shell-radius);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 550;
+    line-height: 1.24;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color .1s, color .1s;
+}
+#navMenuOverlay .nav-sharing-tabs .nav-sharing-tab {
+    position: relative;
+    justify-content: center;
+    min-height: max(40px, 2.25em);
+    color: var(--doorpi-shell-muted);
+}
+#navMenuOverlay .nav-sharing-tabs .nav-sharing-tab.active { color: white; }
+.nav-sharing-tab.active::after {
+    content: "";
+    position: absolute;
+    inset: auto .75em -.28em;
+    height: max(2px, .1em);
+    background: var(--doorpi-shell-focus);
+}
+
+.nav-sharing-layout .nav-sharing-apps,
+.nav-sharing-scroll {
+    min-height: 0;
+    max-height: none;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 28%) transparent;
+    padding: .1em .65em .1em 0;
+}
+#navMenuOverlay .nav-sharing-apps .nav-sharing-app {
+    width: 100%;
+    margin-bottom: .15em;
+    padding: .4em .72em;
+    gap: .9em;
+}
+#navMenuOverlay .nav-sharing-apps .nav-sharing-app.active {
+    background: rgb(255 255 255 / 11%);
+}
+#navMenuOverlay .nav-sharing-apps .nav-sharing-app:not(.active):hover {
+    background: rgb(255 255 255 / 7%);
+}
+.nav-sharing-app::after {
+    content: "";
+    margin-inline: auto .22em;
+    width: .38em;
+    height: .38em;
+    flex: none;
+    border: solid currentColor;
+    border-width: .1em .1em 0 0;
+    transform: rotate(45deg);
+    opacity: .75;
+}
+.nav-sharing-art {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.1em;
+    height: 2.9em;
+    background: #182133;
+    color: #dadfec;
+    border-radius: .18em;
+    overflow: hidden;
+}
+.nav-sharing-art svg { width: 60%; }
+.nav-sharing-art:has(img) svg { display: none; }
+.nav-sharing-art img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+.nav-sharing-label { min-width: 0; display: grid; gap: .15em; }
+.nav-sharing-label strong,
+.nav-sharing-label small,
+.nav-sharing-user span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nav-sharing-label strong, .nav-sharing-toggle strong { font-weight: 600; }
+.nav-sharing-label small, .nav-sharing-toggle-copy > span,
+.nav-sharing-sub, .nav-sharing-note {
+    color: var(--doorpi-shell-muted);
+    font-size: var(--nav-detail-size);
+    font-weight: 400;
+    line-height: 1.35;
+}
+
+.nav-sharing-panel {
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 0 3vw;
+    min-height: 0;
+    border-radius: 0;
+    border-left: 1px solid rgb(255 255 255 / 18%);
+}
+.nav-sharing-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+    min-height: 2.7em;
+}
+.nav-sharing-logo { max-height: 2.7em; max-width: 6em; object-fit: contain; }
+.nav-sharing-title {
+    font-size: 1.6em;
+    font-weight: 400;
+    letter-spacing: -.02em;
+    line-height: 1.15;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.nav-sharing-sub { margin: .5em 0 1.3em; overflow-wrap: anywhere; }
+.nav-sharing-modes, .nav-sharing-panel-actions {
+    display: grid;
+    border-top: 1px solid rgb(255 255 255 / 15%);
+}
+#navMenuOverlay .nav-sharing-layout :is(.nav-sharing-mode, .nav-sharing-toggle) {
+    justify-content: space-between;
+    border-bottom: 1px solid rgb(255 255 255 / 15%);
+}
+.nav-sharing-mode::after, .nav-sharing-user::after {
+    content: "";
+    box-sizing: border-box;
+    flex: none;
+    width: .93em;
+    height: .93em;
+    border: max(1.5px, .08em) solid currentColor;
+    border-radius: 50%;
+    opacity: .65;
+}
+.nav-sharing-mode.active::after {
+    background: currentColor content-box;
+    padding: .14em;
+    opacity: 1;
+}
+.nav-sharing-users:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .3em .45em;
+    padding-top: .7em;
+}
+.nav-sharing-users > p { grid-column: 1 / -1; }
+#navMenuOverlay .nav-sharing-users .nav-sharing-user {
+    background: rgb(255 255 255 / 5%);
+    gap: .55em;
+}
+.nav-sharing-avatar {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.85em;
+    height: 1.85em;
+    border-radius: 50%;
+    background: #38445e;
+    color: white;
+    overflow: hidden;
+    font-size: .91em;
+}
+.nav-sharing-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.nav-sharing-user::after { border-radius: .15em; margin-left: auto; }
+.nav-sharing-user[aria-checked="true"]::after {
+    content: "✓";
+    display: grid;
+    place-content: center;
+    opacity: 1;
+    background: var(--doorpi-shell-focus);
+    color: #121a29;
+    border-color: transparent;
+    font-weight: 700;
+}
+.nav-sharing-footer {
+    margin-top: auto;
+    padding: .7em .65em 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1em;
+    border-top: 1px solid rgb(255 255 255 / 16%);
+}
+#navMenuOverlay .nav-sharing-footer .nav-sharing-save {
+    min-width: 7em;
+    justify-content: center;
+    background: rgb(255 255 255 / 14%);
+}
+#navMenuOverlay .nav-sharing-footer .nav-sharing-save:disabled { opacity: .55; cursor: default; }
+#navMenuOverlay .nav-sharing-panel-actions .nav-sharing-toggle { padding-block: .9em; }
+.nav-sharing-toggle-copy { display: grid; gap: .2em; }
+.nav-sharing-switch {
+    order: 1;
+    display: flex;
+    flex: none;
+    padding: .13em;
+    width: 2.1em;
+    border-radius: 1em;
+    background: #5e687a;
+}
+.nav-sharing-switch::after {
+    content: "";
+    width: .84em;
+    height: .84em;
+    border-radius: 50%;
+    background: white;
+}
+.nav-sharing-toggle.active .nav-sharing-switch { background: var(--doorpi-shell-accent); }
+.nav-sharing-toggle.active .nav-sharing-switch::after { margin-left: auto; background: #121a29; }
+
+#navMenuOverlay.settings-ambient-active :is(.nav-sharing-tabs, .nav-sharing-layout) button.nav-focused-el {
+    background: var(--doorpi-shell-focus) !important;
+    color: #121a29 !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    transform: none;
+    outline: none;
+}
+.nav-sharing-layout .nav-focused-el :is(small, .nav-sharing-toggle-copy > span) { color: #354057; }
+.nav-sharing-toggle.active.nav-focused-el .nav-sharing-switch,
+.nav-sharing-user[aria-checked="true"].nav-focused-el::after { color: white; background: #121a29; }
+.nav-sharing-toggle.active.nav-focused-el .nav-sharing-switch::after { background: white; }
+
+@media (max-height: 800px) {
+    .nav-sharing-layout:not([hidden]) { margin-top: 1.2vh; }
+    .nav-sharing-sub { margin: .35em 0 .8em; }
+    .nav-sharing-users:not([hidden]) { padding-top: .4em; }
+}
+`;
             document.head.appendChild(s);
         }
 
@@ -10825,17 +11328,18 @@ window.isNavMenuOpen = false;
             if (typeof postToHost === 'function') postToHost({ action: 'requestUsersData' });
         }
 
-        const currentUserId = _userId(_menuData.user) || _userId(window._doorpiProfile) || window._doorpiCurrentUserId || '';
+        const profileId = () => window._doorpiCurrentUserId || _userId(_menuData.user) || _userId(window._doorpiProfile) || _menuDataUserId || '';
+        const currentUserId = profileId();
         const users = (window._doorpiUsers || []).filter(u => _userId(u));
         const shareUsers = users.filter(u => !_sameId(_userId(u), currentUserId));
         const apps = (_menuData.media || []).filter(app => _isWebAccountApp(app));
         const isAdmin = !!window._doorpiIsAdmin || !!(window._doorpiProfile?.IsAdmin || window._doorpiProfile?.isAdmin);
         const tabs = isAdmin
             ? [
-                { id: 'apps', label: _t('sharingTabApps', 'Streaming e mídia') },
+                { id: 'apps', label: _t('sharingTabApps', 'Aplicativos') },
                 { id: 'stores', label: _t('sharingTabStores', 'Lojas') }
             ]
-            : [{ id: 'apps', label: _t('sharingTabApps', 'Streaming e mídia') }];
+            : [{ id: 'apps', label: _t('sharingTabApps', 'Aplicativos') }];
         if (!tabs.some(tab => tab.id === _sharingSubView)) _sharingSubView = 'apps';
 
         const betaStores = [
@@ -10845,11 +11349,8 @@ window.isNavMenuOpen = false;
             { id: 'Riot', name: 'Riot Games' },
             { id: 'Xbox', name: 'Xbox' }
         ];
-        const rawBlockedStores = window._adminBlockedStoreIds instanceof Set
-            ? Array.from(window._adminBlockedStoreIds)
-            : (Array.isArray(window._adminBlockedStoreIds) ? window._adminBlockedStoreIds : []);
-        const blockedStoreKeys = new Set(rawBlockedStores.map(id => String(id || '').trim().toLowerCase()).filter(Boolean));
-        const isStoreBlocked = (id) => blockedStoreKeys.has(String(id || '').trim().toLowerCase());
+        const storeKey = id => String(id || '').trim().toLowerCase();
+        const isStoreBlocked = id => Array.from(window._adminBlockedStoreIds || []).some(value => storeKey(value) === storeKey(id));
         const storeStatus = (store) => {
             const blocked = isStoreBlocked(store.id);
             if (store.steam && window._steamForceAccountSelection) {
@@ -10871,8 +11372,16 @@ window.isNavMenuOpen = false;
             const legacy = app?.SharedWithUserId || app?.sharedWithUserId || '';
             return [...ids, legacy].filter(Boolean).filter(id => !_sameId(id, currentUserId));
         };
-        let draftMode = selectedApp?.ShareMode || selectedApp?.shareMode || 'private';
-        let draftUsers = new Set(sharedIdsOf(selectedApp));
+        let draftMode, draftUsers;
+        function loadDraft() {
+            const draft = drafts.get(selectedAppId);
+            draftMode = draft?.mode || selectedApp?.ShareMode || selectedApp?.shareMode || 'private';
+            const ids = draft ? Array.from(draft.users) : sharedIdsOf(selectedApp);
+            draftUsers = new Set(users.length
+                ? shareUsers.map(_userId).filter(id => ids.some(value => _sameId(value, id)))
+                : ids);
+        }
+        loadDraft();
 
         const appStatus = (app) => {
             if (app.IsSharedFromOtherUser || app.isSharedFromOtherUser)
@@ -10885,98 +11394,137 @@ window.isNavMenuOpen = false;
             }
             return _t('shareModePrivate', 'Separado');
         };
-        const userAvatar = (u) => (u.PhotoBase64 || u.photoBase64)
-            ? `<img src="${window._doorpiUserPhotoSrc?.(u.PhotoBase64 || u.photoBase64) || `data:image/png;base64,${u.PhotoBase64 || u.photoBase64}`}" />`
-            : _esc((_userName(u) || '?').charAt(0).toUpperCase());
+        const userAvatar = u => {
+            const photo = u.PhotoBase64 || u.photoBase64;
+            return photo ? `<img alt="" src="${_esc(window._doorpiUserPhotoSrc?.(photo) || 'data:image/png;base64,' + photo)}">`
+                : _esc((_userName(u) || '?').charAt(0).toUpperCase());
+        };
 
+        // Use the same artwork as the library, including custom apps and manifest icons.
+        const storeArt = (store, kind) => `native-assets/stores/${store.id.toLowerCase()}/${kind}.png`;
+        const appLogo = app => app.LogoStaticImage || app.logoStaticImage || app.LogoImage || app.logoImage || '';
+        const appArt = app => _restingGridSrc(app, 'media') || app.gridStaticImage || app.gridImage
+            || appLogo(app) || (app.IconBase64 ? 'data:image/png;base64,' + app.IconBase64 : '');
+        const heading = (name, logo, text) => `
+            <div class="nav-sharing-heading">
+                <h3 class="nav-sharing-title">${_esc(name)}</h3>
+                ${logo ? `<img class="nav-sharing-logo" src="${_esc(logo)}" alt="">` : ''}
+            </div>
+            <p class="nav-sharing-sub">${_esc(text)}</p>`;
+        const rowHtml = (type, id, name, status, image, active) => `
+            <button class="nav-sharing-app ${active ? 'active' : ''}" data-${type}-id="${_esc(id)}" aria-current="${active}" tabindex="-1">
+                <span class="nav-sharing-art" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+                    </svg>
+                    ${image ? `<img alt="" loading="lazy" src="${_esc(image)}">` : ''}
+                </span>
+                <span class="nav-sharing-label"><strong>${_esc(name)}</strong><small>${_esc(status)}</small></span>
+            </button>`;
         const listHtml = _sharingSubView === 'stores'
-            ? betaStores.map(store => `<button class="nav-sharing-app ${_sameId(store.id, _sharingFocusStoreId) ? 'active' : ''}" data-store-id="${_esc(store.id)}" tabindex="-1">
-                    <span>${_esc(store.name)}</span>
-                    <small>${_esc(storeStatus(store))}</small>
-                </button>`).join('')
-            : (apps.length ? apps.map(app => {
-                const id = _appId(app);
-                return `<button class="nav-sharing-app ${id === selectedAppId ? 'active' : ''}" data-app-id="${_esc(id)}" tabindex="-1">
-                    <span>${_esc(_appName(app))}</span>
-                    <small>${_esc(appStatus(app))}</small>
-                </button>`;
-            }).join('') : `<div class="nav-sharing-sub">${_t('navNoMedia', 'Nenhum app configurado')}</div>`);
+            ? betaStores.map(store => rowHtml('store', store.id, store.name, storeStatus(store),
+                storeArt(store, 'grid'), store === selectedStore)).join('')
+            : apps.map(app => rowHtml('app', _appId(app), _appName(app), appStatus(app),
+                appArt(app), app === selectedApp)).join('');
 
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackSharing" tabindex="-1">< ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackSharing" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${_t('accountSharingLabel', 'Compartilhamento de conta')}</h2>
             </div>
             <div class="nav-sharing-tabs">
-                ${tabs.map(tab => `<button class="nav-sharing-tab ${tab.id === _sharingSubView ? 'active' : ''}" data-sharing-tab="${tab.id}" tabindex="-1">${tab.label}</button>`).join('')}
+                ${tabs.map(tab => `<button class="nav-sharing-tab ${tab.id === _sharingSubView ? 'active' : ''}" aria-pressed="${tab.id === _sharingSubView}" data-sharing-tab="${tab.id}" tabindex="-1">${tab.label}</button>`).join('')}
             </div>
-            <div class="nav-sharing-layout">
+            <div class="nav-sharing-layout" ${listHtml ? '' : 'hidden'}>
                 <div class="nav-sharing-apps" id="navSharingApps">${listHtml}</div>
                 <div class="nav-sharing-panel" id="navSharingPanel"></div>
-            </div>`;
+            </div>
+            ${listHtml ? '' : `<p class="nav-sharing-sub">${_t('navNoMedia', 'Nenhum app configurado')}</p>`}`;
 
         const panel = body.querySelector('#navSharingPanel');
 
-        const renderAppsPanel = () => {
-            if (!panel) return;
-            if (!selectedApp) {
-                panel.innerHTML = `<p class="nav-sharing-sub">${_t('navNoMedia', 'Nenhum app configurado')}</p>`;
-                return;
-            }
+        body.querySelector('.nav-sharing-layout').addEventListener('error', event => {
+            const img = event.target;
+            if (!img.matches('img')) return;
+            const row = img.closest('[data-app-id]');
+            const app = row && apps.find(item => _sameId(_appId(item), row.dataset.appId));
+            const logo = app && appLogo(app);
+            if (logo && img.getAttribute('src') !== logo) img.src = logo;
+            else img.remove();
+        }, true);
 
+        const renderAppsPanel = () => {
+            if (!selectedApp) return;
             const appName = _appName(selectedApp);
             const sharedFrom = selectedApp.SharedFromUserName || selectedApp.sharedFromName || '';
             const locked = !!(selectedApp.IsSharedFromOtherUser || selectedApp.isSharedFromOtherUser);
-            const selectedNames = Array.from(draftUsers)
-                .map(id => _userName(users.find(u => _sameId(_userId(u), id))))
-                .filter(Boolean);
-            const currentText = locked
-                ? _t('sharedByInfo', `Compartilhado por ${sharedFrom || _t('defaultOtherUser', 'outro usuário')}.`, sharedFrom || _t('defaultOtherUser', 'outro usuário'))
-                : draftMode === 'all'
-                    ? _t('shareStatusAll', 'Este app está público para todos os usuários atuais e futuros.')
-                    : draftMode === 'user'
-                        ? (selectedNames.length ? _t('shareStatusUser', `Compartilhado com ${selectedNames.join(', ')}.`, selectedNames.join(', ')) : _t('shareStatusUserEmpty', 'Escolha um ou mais usuários.'))
-                        : _t('shareStatusPrivate', 'Este app usa uma conta separada para cada usuário.');
+            const statusText = () => {
+                if (locked) return _t('sharedByInfo', `Compartilhado por ${sharedFrom}.`, sharedFrom || _t('defaultOtherUser', 'outro usuário'));
+                if (draftMode === 'all') return _t('shareStatusAll', 'Este app está público para todos os usuários atuais e futuros.');
+                if (draftMode !== 'user') return _t('shareStatusPrivate', 'Este app usa uma conta separada para cada usuário.');
+                const names = shareUsers.filter(user => draftUsers.has(_userId(user))).map(_userName).join(', ');
+                return names ? _t('shareStatusUser', `Compartilhado com ${names}.`, names)
+                    : _t('shareStatusUserEmpty', 'Escolha um ou mais usuários.');
+            };
 
             panel.innerHTML = `
-                <h3 class="nav-sharing-title">${_esc(appName)}</h3>
-                <p class="nav-sharing-sub">${_esc(currentText)}</p>
-                ${locked ? '' : `
+                <div class="nav-sharing-scroll">
+                    ${heading(appName, appLogo(selectedApp), statusText())}
+                    ${locked ? '' : `
                     <div class="nav-sharing-modes">
-                        <button class="nav-sharing-mode ${draftMode === 'private' ? 'active' : ''}" data-mode="private" tabindex="-1">${_t('shareModePrivate', 'Separado por usuário')}</button>
-                        <button class="nav-sharing-mode ${draftMode === 'user' ? 'active' : ''}" data-mode="user" tabindex="-1">${_t('shareModeUser', 'Usuarios especificos')}</button>
-                        <button class="nav-sharing-mode ${draftMode === 'all' ? 'active' : ''}" data-mode="all" tabindex="-1">${_t('shareModeAll', 'Publico')}</button>
+                        <button class="nav-sharing-mode" data-mode="private" tabindex="-1">${_t('shareModePrivate', 'Separado por usuário')}</button>
+                        <button class="nav-sharing-mode" data-mode="user" tabindex="-1">${_t('shareModeUser', 'Usuarios especificos')}</button>
+                        <button class="nav-sharing-mode" data-mode="all" tabindex="-1">${_t('shareModeAll', 'Publico')}</button>
                     </div>
-                    <div class="nav-sharing-users" style="${draftMode === 'user' ? '' : 'display:none;'}">
-                        ${shareUsers.map(u => {
-                            const uid = _userId(u);
-                            const selected = Array.from(draftUsers).some(id => _sameId(id, uid));
-                            return `<button class="nav-sharing-user ${selected ? 'selected' : ''}" data-user-id="${_esc(uid)}" tabindex="-1">
-                                <span class="nav-sharing-avatar">${userAvatar(u)}</span>
+                    <div class="nav-sharing-users">
+                        ${shareUsers.map(u => `
+                            <button class="nav-sharing-user" role="checkbox" data-user-id="${_esc(_userId(u))}" tabindex="-1">
+                                <span class="nav-sharing-avatar" aria-hidden="true">${userAvatar(u)}</span>
                                 <span>${_esc(_userName(u))}</span>
-                            </button>`;
-                        }).join('')}
-                    </div>
-                    <button class="nav-sharing-save" id="navSharingSave" tabindex="-1" ${draftMode === 'user' && draftUsers.size === 0 ? 'disabled' : ''}>${_t('editModalSave', 'Salvar')}</button>
-                    <div class="nav-sharing-note" id="navSharingNote"></div>
-                `}
-            `;
+                            </button>`).join('') || `<p class="nav-sharing-sub">${_t('sharingNoUsers', 'Nenhum outro perfil disponível.')}</p>`}
+                    </div>`}
+                </div>
+                ${locked ? '' : `
+                    <div class="nav-sharing-footer">
+                        <div class="nav-sharing-note" role="status" id="navSharingNote"></div>
+                        <button class="nav-sharing-save" id="navSharingSave" tabindex="-1">${_t('editModalSave', 'Salvar')}</button>
+                    </div>`}`;
 
-            panel.querySelectorAll('.nav-sharing-mode').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    draftMode = btn.dataset.mode || 'private';
-                    renderAppsPanel();
-                    refreshSharingFocus();
+            if (locked) return;
+            const note = panel.querySelector('#navSharingNote');
+            const syncDraft = () => {
+                panel.querySelector('.nav-sharing-scroll > .nav-sharing-sub').textContent = statusText();
+                const saved = sharedIdsOf(selectedApp);
+                const dirty = draftMode !== (selectedApp.ShareMode || selectedApp.shareMode || 'private')
+                    || (draftMode === 'user' && (new Set(saved).size !== draftUsers.size || saved.some(id => !Array.from(draftUsers).some(uid => _sameId(uid, id)))));
+                if (dirty) drafts.set(selectedAppId, { mode: draftMode, users: draftUsers });
+                else drafts.delete(selectedAppId);
+                clearTimeout(note._clearTimer);
+                note.textContent = dirty ? _t('sharingPending', 'Alterações não salvas') : '';
+                panel.querySelectorAll('.nav-sharing-mode').forEach(btn => {
+                    const active = btn.dataset.mode === draftMode;
+                    btn.classList.toggle('active', active);
+                    btn.setAttribute('aria-pressed', String(active));
                 });
-            });
-            panel.querySelectorAll('.nav-sharing-user').forEach(btn => {
+                panel.querySelector('.nav-sharing-users').hidden = draftMode !== 'user';
+                panel.querySelectorAll('.nav-sharing-user').forEach(btn => {
+                    const selected = Array.from(draftUsers).some(id => _sameId(id, btn.dataset.userId));
+                    btn.setAttribute('aria-checked', String(selected));
+                });
+                panel.querySelector('#navSharingSave').disabled = draftMode === 'user' && !draftUsers.size;
+            };
+            syncDraft();
+            panel.querySelectorAll('.nav-sharing-mode, .nav-sharing-user').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    const id = btn.dataset.userId || '';
-                    const existing = Array.from(draftUsers).find(value => _sameId(value, id));
-                    if (existing) draftUsers.delete(existing);
-                    else draftUsers.add(id);
-                    renderAppsPanel();
-                    refreshSharingFocus();
+                    if (btn.dataset.mode) draftMode = btn.dataset.mode;
+                    else {
+                        const id = btn.dataset.userId;
+                        const existing = Array.from(draftUsers).find(value => _sameId(value, id));
+                        if (existing) draftUsers.delete(existing);
+                        else draftUsers.add(id);
+                    }
+                    syncDraft();
+                    refreshSharingFocus(btn);
                 });
             });
             panel.querySelector('#navSharingSave')?.addEventListener('click', () => {
@@ -10985,6 +11533,7 @@ window.isNavMenuOpen = false;
                 if (draftMode === 'user' && ids.length === 0) return;
                 selectedApp.ShareMode = draftMode;
                 selectedApp.shareMode = draftMode;
+                selectedApp.SharedWithUserId = selectedApp.sharedWithUserId = '';
                 selectedApp.SharedWithUserIds = ids;
                 selectedApp.sharedWithUserIds = ids;
                 selectedApp.SharedWithUserNames = ids.map(id => _userName(users.find(u => _sameId(_userId(u), id)))).filter(Boolean);
@@ -10997,20 +11546,10 @@ window.isNavMenuOpen = false;
                     .find(btn => _sameId(btn.dataset.appId, selectedAppId));
                 const statusEl = activeRow?.querySelector('small');
                 if (statusEl) statusEl.textContent = appStatus(selectedApp);
-                const note = panel.querySelector('#navSharingNote');
-                if (note) {
-                    note.textContent = _t('navSharingSaved', 'Compartilhamento salvo.');
-                    clearTimeout(note._clearTimer);
-                    note._clearTimer = setTimeout(() => {
-                        if (document.contains(note)) note.textContent = '';
-                    }, 2200);
-                }
-                const saveBtn = panel.querySelector('#navSharingSave');
-                if (saveBtn) {
-                    const idx = _contentItems.indexOf(saveBtn);
-                    if (idx >= 0) _contentIdx = idx;
-                    _updateContentFocus();
-                }
+                syncDraft();
+                note.textContent = _t('navSharingSaved', 'Compartilhamento salvo.');
+                note._clearTimer = setTimeout(() => { note.textContent = ''; }, 2200);
+                refreshSharingFocus(panel.querySelector('#navSharingSave'));
             });
         };
 
@@ -11019,10 +11558,11 @@ window.isNavMenuOpen = false;
             const blocked = isStoreBlocked(selectedStore.id);
             const forceSteam = selectedStore.steam && !!window._steamForceAccountSelection;
             panel.innerHTML = `
-                <h3 class="nav-sharing-title">${_esc(selectedStore.name)}</h3>
-                <p class="nav-sharing-sub">${_esc(_t('storePolicyDesc', 'Controle quais lojas podem ser usadas por outras contas deste Doorpi.'))}</p>
+                <div class="nav-sharing-scroll">
+                ${heading(selectedStore.name, storeArt(selectedStore, 'logo'),
+                    _t('storePolicyDesc', 'Controle quais lojas podem ser usadas por outras contas deste Doorpi.'))}
                 <div class="nav-sharing-panel-actions">
-                    <button class="nav-sharing-toggle ${blocked ? 'active' : ''}" data-policy="blocked" data-store-id="${_esc(selectedStore.id)}" data-active="${blocked ? 'true' : 'false'}" tabindex="-1">
+                    <button class="nav-sharing-toggle ${blocked ? 'active' : ''}" data-policy="blocked" data-store-id="${_esc(selectedStore.id)}" role="switch" aria-checked="${blocked ? 'true' : 'false'}" tabindex="-1">
                         <span class="nav-sharing-switch" aria-hidden="true"></span>
                         <span class="nav-sharing-toggle-copy">
                             <strong>${_t('storeAdminBlockToggle', 'Privar loja para outras contas')}</strong>
@@ -11030,21 +11570,21 @@ window.isNavMenuOpen = false;
                         </span>
                     </button>
                     ${selectedStore.steam ? `
-                    <button class="nav-sharing-toggle ${forceSteam ? 'active' : ''}" data-policy="steam-account" data-store-id="Steam" data-active="${forceSteam ? 'true' : 'false'}" tabindex="-1">
+                    <button class="nav-sharing-toggle ${forceSteam ? 'active' : ''}" data-policy="steam-account" data-store-id="Steam" role="switch" aria-checked="${forceSteam ? 'true' : 'false'}" tabindex="-1">
                         <span class="nav-sharing-switch" aria-hidden="true"></span>
                         <span class="nav-sharing-toggle-copy">
                             <strong>${_t('steamForceAccountSelection', 'Forçar seleção de usuário Steam')}</strong>
                             <span>${_t('steamForceAccountSelectionDesc', 'Fecha e reabre a Steam antes de iniciar jogos para exibir o seletor de usuário.')}</span>
                         </span>
                     </button>` : ''}
-                </div>`;
+                </div></div>`;
 
             panel.querySelectorAll('.nav-sharing-toggle').forEach(btn => {
                 btn.addEventListener('click', () => {
                     const storeId = btn.dataset.storeId || '';
                     const policy = btn.dataset.policy || '';
-                    const next = btn.dataset.active !== 'true';
-                    btn.dataset.active = next ? 'true' : 'false';
+                    const next = btn.getAttribute('aria-checked') !== 'true';
+                    btn.setAttribute('aria-checked', String(next));
                     btn.classList.toggle('active', next);
 
                     if (policy === 'blocked') {
@@ -11052,7 +11592,9 @@ window.isNavMenuOpen = false;
                             ? window._adminBlockedStoreIds
                             : new Set(Array.isArray(window._adminBlockedStoreIds) ? window._adminBlockedStoreIds : []);
                         if (next) window._adminBlockedStoreIds.add(storeId);
-                        else window._adminBlockedStoreIds.delete(storeId);
+                        else for (const id of window._adminBlockedStoreIds) {
+                            if (storeKey(id) === storeKey(storeId)) window._adminBlockedStoreIds.delete(id);
+                        }
                         window.AppStore?.mutations?.patchItem?.('stores', storeId, { adminStoreBlocked: next });
                         postToHost?.({ action: 'setAdminStorePolicy', storeId, blockedForNonAdmins: next });
                     } else if (policy === 'steam-account') {
@@ -11064,7 +11606,7 @@ window.isNavMenuOpen = false;
                     const row = body.querySelector(`.nav-sharing-app[data-store-id="${CSS.escape(storeId)}"] small`);
                     const updatedStore = betaStores.find(store => _sameId(store.id, storeId));
                     if (row && updatedStore) row.textContent = storeStatus(updatedStore);
-                    refreshSharingFocus();
+                    refreshSharingFocus(btn);
                 });
             });
         };
@@ -11074,26 +11616,26 @@ window.isNavMenuOpen = false;
             else renderAppsPanel();
         };
 
-        const selectApp = (appId) => {
-            _sharingFocusAppId = appId;
-            selectedApp = apps.find(app => _sameId(_appId(app), appId)) || apps[0] || null;
-            selectedAppId = _appId(selectedApp);
-            draftMode = selectedApp?.ShareMode || selectedApp?.shareMode || 'private';
-            draftUsers = new Set(sharedIdsOf(selectedApp));
-            body.querySelectorAll('.nav-sharing-app').forEach(btn => btn.classList.toggle('active', btn.dataset.appId === selectedAppId));
-            renderAppsPanel();
+        const selectRow = row => {
+            if (row.classList.contains('active')) return;
+            const previous = body.querySelector('.nav-sharing-app.active');
+            previous?.classList.remove('active');
+            previous?.setAttribute('aria-current', 'false');
+            row.classList.add('active');
+            row.setAttribute('aria-current', 'true');
+            if (_sharingSubView === 'stores') {
+                selectedStore = betaStores.find(store => _sameId(store.id, row.dataset.storeId));
+                _sharingFocusStoreId = selectedStore.id;
+            } else {
+                selectedApp = apps.find(app => _sameId(_appId(app), row.dataset.appId));
+                selectedAppId = _sharingFocusAppId = _appId(selectedApp);
+                loadDraft();
+            }
+            renderActivePanel();
             refreshSharingFocus();
         };
 
-        const selectStore = (storeId) => {
-            selectedStore = betaStores.find(store => _sameId(store.id, storeId)) || betaStores[0];
-            _sharingFocusStoreId = selectedStore.id;
-            body.querySelectorAll('.nav-sharing-app').forEach(btn => btn.classList.toggle('active', _sameId(btn.dataset.storeId, _sharingFocusStoreId)));
-            renderStoresPanel();
-            refreshSharingFocus();
-        };
-
-        function refreshSharingFocus() {
+        function refreshSharingFocus(target) {
             _contentItems = [
                 body.querySelector('#setBackSharing'),
                 ...Array.from(body.querySelectorAll('.nav-sharing-tab')),
@@ -11101,50 +11643,64 @@ window.isNavMenuOpen = false;
                 ...Array.from(body.querySelectorAll('.nav-sharing-mode, .nav-sharing-user, .nav-sharing-save, .nav-sharing-toggle')).filter(el => !el.disabled && el.offsetParent !== null)
             ].filter(Boolean);
             _contentItems.forEach((el, idx) => {
-                el.onmouseenter = () => {
+                // Crossing the list with the pointer must not switch the app being edited.
+                if (el.classList.contains('nav-sharing-app')) return;
+                el.onmousemove = event => {
+                    if ((!event.movementX && !event.movementY) || (!_topbarFocus && _contentIdx === idx)) return;
                     _topbarFocus = false;
                     _contentIdx = idx;
                     _updateContentFocus();
                 };
             });
+            if (target && _contentItems.includes(target)) {
+                _topbarFocus = false;
+                _contentIdx = _contentItems.indexOf(target);
+                _updateContentFocus();
+            }
         }
 
         body.querySelector('#setBackSharing')?.addEventListener('click', () => {
             _settingsSubView = 'accountHub';
-            _contentIdx = 0;
+            _contentIdx = 2;
             _renderContent('settings');
             _updateContentFocus();
         });
         body.querySelectorAll('.nav-sharing-tab').forEach(btn => {
             btn.addEventListener('click', () => {
                 _sharingSubView = btn.dataset.sharingTab || 'apps';
-                _contentIdx = 1;
-                _renderSettingsSharing(body);
+                _renderSettingsSharing(body, drafts);
                 _updateContentFocus();
             });
         });
         body.querySelectorAll('.nav-sharing-app').forEach(btn => {
+            btn.addEventListener('focus', () => selectRow(btn));
             btn.addEventListener('click', () => {
-                if (_sharingSubView === 'stores') selectStore(btn.dataset.storeId || '');
-                else selectApp(btn.dataset.appId || '');
+                selectRow(btn);
+                refreshSharingFocus(panel.querySelector('.nav-sharing-mode.active, .nav-sharing-toggle') || btn);
             });
         });
 
         window._doorpiUsersDataReady = () => {
             if (_settingsSubView === 'sharing' && window.isNavMenuOpen) {
                 if (Date.now() < (window._doorpiSuppressSharingRefreshUntil || 0)) return;
-                _renderSettingsSharing(body);
+                const sameProfile = _sameId(profileId(), currentUserId);
+                const focused = document.activeElement;
+                const field = sameProfile && panel.contains(focused)
+                    ? ['data-mode', 'data-user-id', 'data-policy', 'id'].find(attr => focused.hasAttribute(attr))
+                    : null;
+                _renderSettingsSharing(body, sameProfile ? drafts : new Map());
+                if (field) {
+                    const target = body.querySelector(`#navSharingPanel [${field}="${CSS.escape(focused.getAttribute(field))}"]`);
+                    if (_contentItems.includes(target)) _contentIdx = _contentItems.indexOf(target);
+                }
                 _updateContentFocus();
             }
         };
 
         renderActivePanel();
         refreshSharingFocus();
-        const focusedSelector = _sharingSubView === 'stores'
-            ? `.nav-sharing-app[data-store-id="${CSS.escape(_sharingFocusStoreId)}"]`
-            : (_sharingFocusAppId ? `.nav-sharing-app[data-app-id="${CSS.escape(_sharingFocusAppId)}"]` : '');
-        const focused = focusedSelector ? body.querySelector(focusedSelector) : null;
-        const idx = focused ? _contentItems.indexOf(focused) : 0;
+        const focused = body.querySelector('.nav-sharing-app.active') || body.querySelector('.nav-sharing-tab.active');
+        const idx = _contentItems.indexOf(focused);
         _contentIdx = idx >= 0 ? idx : 0;
     }
 
@@ -11232,7 +11788,7 @@ window.isNavMenuOpen = false;
 
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackExt" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackExt" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${_t('extManagerTitle', 'Extensões')}</h2>
             </div>
             <main class="nav-ext-hub">
@@ -11765,6 +12321,8 @@ window.isNavMenuOpen = false;
     function _updateTopbarFocusVisual() {
         _syncCategoryVisibility();
         document.querySelectorAll('.nav-cat-item').forEach((el, i) => {
+            if (i === _catIdx) el.setAttribute('aria-current', 'page');
+            else el.removeAttribute('aria-current');
             el.classList.toggle('nav-focused', _topbarFocus && i === _catIdx);
             if (_topbarFocus && i === _catIdx && document.activeElement !== el)
                 el.focus({ preventScroll: true });
@@ -11790,7 +12348,7 @@ window.isNavMenuOpen = false;
         else if (itemRect.bottom > containerRect.bottom - edge)
             delta = itemRect.bottom - containerRect.bottom + edge;
 
-        if (instant) container.scrollTo({ top:container.scrollTop+delta, behavior:'instant' });
+        if (instant || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) container.scrollTo({ top:container.scrollTop+delta, behavior:'instant' });
         else if (Math.abs(delta) > 0.5) container.scrollBy({ top:delta, behavior:'smooth' });
     }
 
@@ -11904,6 +12462,8 @@ window.isNavMenuOpen = false;
                     // scrollIntoView aqui: ele tenta centralizar o item e acaba
                     // deslocando a pagina mesmo quando a opcao ja esta visivel.
                     _revealInsideScrollContainer(focused, focused.closest?.('.nav-settings-home-nav'));
+                } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'sharing') {
+                    _revealInsideScrollContainer(focused, focused.closest('.nav-sharing-apps, .nav-sharing-scroll'), 5, true);
                 } else if (isThemeSettings) {
                     _revealInsideScrollContainer(focused, focused.closest?.('.theme-settings-list'));
                 } else if (focused.closest?.('.startup-settings')) {
@@ -11944,7 +12504,7 @@ window.isNavMenuOpen = false;
                         }
                     }
                 } else if (!isProfileShowcase) {
-                    focused.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    focused.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' });
                 }
             }
         }
@@ -12050,6 +12610,7 @@ window.isNavMenuOpen = false;
 
         // Compose/layout in a separate frame; don't start transform animation
         // in the same task that inserts cards and synchronously measures them.
+        _topbarFocus = true;
         _selectCat(_catIdx);
         void _overlay.offsetWidth;
         await new Promise((resolve, reject) => requestAnimationFrame(() => {
@@ -12200,6 +12761,7 @@ window.isNavMenuOpen = false;
     };
 
     document.addEventListener('keydown', e => {
+        if (window.DoorpiSocialUi?.isOpen() && !window._vkbIsOpen) return;
         if (window.isDoorpiFileBrowserOpen?.()) return;
         // Modais de sincronizacao ficam acima do nav-menu e recebem a navegacao primeiro.
         // O controlador global trata as setas; nao as consuma neste listener de captura.
@@ -12239,6 +12801,7 @@ window.isNavMenuOpen = false;
         }
 
         if (window._vkbIsOpen) {
+            if (e.key === 'Tab' && e.target?.closest?.('.vkb-overlay')) return;
             e.preventDefault();
             e.stopImmediatePropagation();
             if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
@@ -12297,39 +12860,23 @@ window.isNavMenuOpen = false;
     }, true);
 
     function _accountDirectionTarget(current, key) {
-        const back = document.getElementById('setBack');
-        const first = document.querySelector('[data-art-part=avatar]');
-        if (current === back) return key === 'ArrowDown' ? first : null;
-        const column = current?.closest('.nav-profile-avatar-sec,.nav-profile-fields');
-        if (!column) return null;
-        const panels = Array.from(column.parentElement.children);
-        const other = panels.find(panel => panel !== column);
-        const stacked = other.getBoundingClientRect().top >= column.getBoundingClientRect().bottom ||
-            column.getBoundingClientRect().top >= other.getBoundingClientRect().bottom;
-        const controls = _contentItems.filter(item => item !== back && (stacked || column.contains(item)));
-        // Within a column, overlapping controls belong to the same visual row.
-        const rows = [];
-        for (const item of controls) {
-            const rect = item.getBoundingClientRect();
-            let row = rows.find(r => rect.top < r.bottom - 2 && rect.bottom > r.top + 2);
-            if (!row) rows.push(row = {top:rect.top,bottom:rect.bottom,items:[]});
-            row.items.push(item);
+        if (!current) return null;
+        const back = _contentItems[0];
+        if (current === back) return key === 'ArrowDown' ? _contentItems[1] : null;
+        const rect = current.getBoundingClientRect();
+        const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+        const sign = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+        const candidates = [];
+        for (const item of _contentItems) {
+            if (item === current || item === back) continue;
+            const other = item.getBoundingClientRect();
+            const sameRow = Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top) > 2;
+            if (sameRow !== horizontal) continue;
+            const distance = sign * (horizontal ? other.left - rect.left : other.top - rect.top);
+            if (distance > 0) candidates.push({item, distance, offset:Math.abs(other.left - rect.left)});
         }
-        rows.sort((a,b)=>a.top-b.top);
-        const index = rows.findIndex(row=>row.items.includes(current));
-        if (index < 0) return null;
-        const row = rows[index].items;
-        const slot = row.indexOf(current);
-        if (key === 'ArrowDown' || key === 'ArrowUp') {
-            const next = rows[index + (key === 'ArrowDown' ? 1 : -1)]?.items;
-            return next ? next[Math.min(slot,next.length-1)] : key === 'ArrowUp' ? back : null;
-        }
-        const right = key === 'ArrowRight';
-        const neighbor = row[slot + (right ? 1 : -1)];
-        if (neighbor || stacked) return neighbor;
-        if (right !== (column === panels[0])) return null;
-        const candidates = _contentItems.filter(item=>other.contains(item));
-        return findSpatialCandidate(candidates,current,right ? 'RIGHT' : 'LEFT') || candidates[0];
+        candidates.sort((a,b) => a.distance - b.distance || a.offset - b.offset);
+        return candidates[0]?.item || (key === 'ArrowUp' ? back : null);
     }
 
     function _navTopbar(key) {
@@ -12352,7 +12899,7 @@ window.isNavMenuOpen = false;
                             ? _rememberedLibraryContentIndex(catId, actionCount, cards)
                             : 0;
                     } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'account') {
-                        _contentIdx = Math.max(0,_contentItems.findIndex(item=>item.dataset.artPart === 'avatar'));
+                        _contentIdx = Math.min(1, _contentItems.length - 1);
                     } else if (CATS[_catIdx]?.id === 'profile' && _profileSubView !== 'history') {
                         const editIndex = _contentItems.findIndex(item => item?.id === 'btnEditProfileHub');
                         _contentIdx = editIndex >= 0 ? editIndex : 0;
@@ -12719,6 +13266,11 @@ window.isNavMenuOpen = false;
         }
 
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'sharing') {
+            if ((key === 'Escape' || key === 'Backspace') && _contentItems[_contentIdx]?.closest('.nav-sharing-panel')) {
+                _contentIdx = _contentItems.indexOf(document.querySelector('.nav-sharing-app.active'));
+                _updateContentFocus();
+                return true;
+            }
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
                 const current = _contentItems[_contentIdx];
                 const tabs = Array.from(document.querySelectorAll('.nav-sharing-tab'));
@@ -12748,7 +13300,7 @@ window.isNavMenuOpen = false;
                     if (key === 'ArrowUp') moveTo(idx > 0 ? apps[idx - 1] : activeTab);
                     else if (key === 'ArrowDown') moveTo(apps[Math.min(apps.length - 1, idx + 1)]);
                     else if (key === 'ArrowLeft') moveTo(document.querySelector('#setBackSharing'));
-                    else if (key === 'ArrowRight') moveTo(modes[0] || toggles[0] || save);
+                    else if (key === 'ArrowRight') moveTo(modes.find(mode => mode.classList.contains('active')) || toggles[0] || save);
                 } else if (current?.classList.contains('nav-sharing-mode')) {
                     const idx = modes.indexOf(current);
                     if (key === 'ArrowUp') moveTo(idx > 0 ? modes[idx - 1] : activeTab);
@@ -12759,7 +13311,7 @@ window.isNavMenuOpen = false;
                     if (key === 'ArrowLeft') moveTo(idx % 2 ? users[idx - 1] : activeApp);
                     else if (key === 'ArrowRight' && idx % 2 === 0) moveTo(users[idx + 1] || current);
                     else if (key === 'ArrowUp') moveTo(idx >= 2 ? users[idx - 2] : modes[modes.length - 1]);
-                    else if (key === 'ArrowDown') moveTo(users[idx + 2] || save || current);
+                    else if (key === 'ArrowDown') moveTo(users[idx + 2] || (idx % 2 && users[idx + 1]) || save || current);
                 } else if (current?.classList.contains('nav-sharing-toggle')) {
                     const idx = toggles.indexOf(current);
                     if (key === 'ArrowUp') moveTo(idx > 0 ? toggles[idx - 1] : activeTab);
@@ -12911,7 +13463,7 @@ window.isNavMenuOpen = false;
 
                     if (active === back) {
                         if (key === 'ArrowUp' || key === 'ArrowLeft') _setTopbarFocus(true);
-                        else if (key === 'ArrowDown' || key === 'ArrowRight') moveTo(detailScroll || drives[0] || search || programs[0] || cancel || confirm);
+                        else if (key === 'ArrowDown' || key === 'ArrowRight') moveTo(detailScroll || drives[0] || refresh || openPrograms || search || programs[0] || cancel || confirm);
                         return true;
                     }
 
@@ -12955,7 +13507,7 @@ window.isNavMenuOpen = false;
                     }
 
                     if (active === openPrograms) {
-                        if (key === 'ArrowUp') moveTo(categories[categories.length - 1] || drives[0] || back);
+                        if (key === 'ArrowUp') moveTo(categories[categories.length - 1] || drives[0] || refresh || back);
                         else if (key === 'ArrowLeft') moveTo(back);
                         return true;
                     }
@@ -13135,6 +13687,7 @@ window.isNavMenuOpen = false;
                 } else if (CATS[_catIdx]?.id === 'profile' && _profileSubView === 'history') {
                     document.getElementById('profileHistoryBack')?.click();
                 } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView) {
+                    const origin = _settingsSubView;
                     if (_settingsSubView === 'account') {
                         document.getElementById('setBack')?.click();
                         return true;
@@ -13188,7 +13741,7 @@ window.isNavMenuOpen = false;
                         _settingsSubView = (_settingsSubView === 'account' || _settingsSubView === 'sharing') ? 'accountHub' : null;
                         if (_settingsSubView !== 'system') _systemSubView = null;
                     }
-                    _contentIdx = 0;
+                    _contentIdx = origin === 'sound' || origin === 'sharing' ? 2 : 0;
                     _renderContent('settings');
                     _updateContentFocus();
                 } else { _setTopbarFocus(true); }
@@ -13586,7 +14139,7 @@ window.isNavMenuOpen = false;
         _settingsReturnToRoot = false;
         document.querySelectorAll('.nav-cat-item').forEach((el, i) => el.classList.toggle('active', i === _catIdx));
         _updateTopbarFocusVisual();
-        _contentIdx = 0;
+        _contentIdx = 1;
 
         const titleEl = document.getElementById('navContentTitle');
         const subEl = document.getElementById('navContentSub');
@@ -13600,6 +14153,7 @@ window.isNavMenuOpen = false;
     };
 
     window._navMenuOpenAccountSharing = async function (appId = '') {
+        if (appId) _sharingSubView = 'apps';
         _settingsReturnToRoot = false;
         if (!window.isNavMenuOpen) {
             _catIdx = 2;

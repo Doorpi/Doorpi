@@ -41,6 +41,12 @@ if (args.Contains("--doorpi-main"))
 }
 
 void Assert(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine("PASS " + name); }
+Assert(BootLaunchPolicy.CanSendInitialProfiles(true, true, false, true, false), "Local handlers can receive profiles before slow subresources finish");
+Assert(!BootLaunchPolicy.CanSendInitialProfiles(false, true, true, true, false), "Profiles wait for the shell");
+Assert(!BootLaunchPolicy.CanSendInitialProfiles(true, false, false, true, false), "A probe alone cannot release profiles early");
+Assert(!BootLaunchPolicy.CanSendInitialProfiles(true, false, true, false, false), "Completed navigation alone cannot release profiles");
+Assert(BootLaunchPolicy.CanSendInitialProfiles(true, false, true, true, false), "Navigation and health probe remain a fallback");
+Assert(!BootLaunchPolicy.CanSendInitialProfiles(true, true, true, true, true), "Recovery blocks profile delivery");
 var fixture = Path.GetFullPath(Path.Combine("artifacts", "boot-startup-tests", Guid.NewGuid().ToString("N")));
 WelcomeScreenChecks.Run(fixture);
 Directory.CreateDirectory(fixture);

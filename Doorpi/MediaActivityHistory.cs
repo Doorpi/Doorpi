@@ -1059,22 +1059,16 @@ namespace Doorpi
             string localUrl = "",
             string error = "")
         {
+            if (!IsWebViewSiteDiagnosticsEnabled()) return;
             try
             {
                 string profileFolder = ResolveMediaProfileFolder(profileId);
                 Directory.CreateDirectory(profileFolder);
                 string path = Path.Combine(profileFolder, "media-metadata-probe.json");
-                List<MediaMetadataProbeRecord> records;
-                try
-                {
-                    records = File.Exists(path)
-                        ? JsonSerializer.Deserialize<List<MediaMetadataProbeRecord>>(SafeReadAllText(path)) ?? new()
-                        : new();
-                }
-                catch
-                {
-                    records = new();
-                }
+                var records = File.Exists(path)
+                    ? JsonSerializer.Deserialize<List<MediaMetadataProbeRecord>>(SafeReadAllText(path))
+                        ?? throw new InvalidDataException("Diagnóstico de mídia inválido.")
+                    : new List<MediaMetadataProbeRecord>();
 
                 MediaMetadataProbeRecord? previous = records.FirstOrDefault(item =>
                     string.Equals(item.AppId, app.Id, StringComparison.OrdinalIgnoreCase));
@@ -1130,6 +1124,9 @@ namespace Doorpi
         }
 
         private async Task RecordNativeMediaNetworkProbeAsync(
+            string profileId,
+            long generation,
+            bool diagnostics,
             string appId,
             string playerUrl,
             string requestUrl,
@@ -1150,6 +1147,7 @@ namespace Doorpi
 
                 string targetId = ExtractMediaPlayerTargetId(playerUrl);
                 CaptureResolvedNativeMediaMetadata(appId, targetId, requestUrl, document.RootElement);
+                if (!diagnostics) return;
                 record = new MediaNetworkProbeRecord
                 {
                     AppId = appId,
@@ -1197,24 +1195,17 @@ namespace Doorpi
                 return;
             }
 
-            string profileId = currentUserId;
             string profileFolder = ResolveMediaProfileFolder(profileId);
             await _mediaNetworkProbeSemaphore.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (!IsCurrentSession(profileId, generation)) return;
                 Directory.CreateDirectory(profileFolder);
                 string path = Path.Combine(profileFolder, "media-network-probe.json");
-                List<MediaNetworkProbeRecord> records;
-                try
-                {
-                    records = File.Exists(path)
-                        ? JsonSerializer.Deserialize<List<MediaNetworkProbeRecord>>(SafeReadAllText(path)) ?? new()
-                        : new();
-                }
-                catch
-                {
-                    records = new();
-                }
+                var records = File.Exists(path)
+                    ? JsonSerializer.Deserialize<List<MediaNetworkProbeRecord>>(SafeReadAllText(path))
+                        ?? throw new InvalidDataException("Diagnóstico de rede inválido.")
+                    : new List<MediaNetworkProbeRecord>();
 
                 records.RemoveAll(existing =>
                     string.Equals(existing.AppId, record.AppId, StringComparison.OrdinalIgnoreCase) &&
@@ -1797,6 +1788,8 @@ namespace Doorpi
         {
             if (!IsSafeMediaArtworkUri(artworkUrl, out Uri? currentUri) || currentUri == null) return null;
 
+            // ResponseHeadersRead ends HttpClient's timeout before the body is read.
+            using var timeout = new CancellationTokenSource(_mediaArtworkHttpClient.Timeout);
             HttpResponseMessage? response = null;
             try
             {
@@ -1812,7 +1805,7 @@ namespace Doorpi
 
                     response = await _mediaArtworkHttpClient.SendAsync(
                         request,
-                        HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
+                        HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
 
                     if ((int)response.StatusCode is >= 300 and <= 399 && response.Headers.Location != null)
                     {
@@ -1839,7 +1832,7 @@ namespace Doorpi
                 string temporaryPath = Path.Combine(destinationFolder, stableName + ".download-" + Guid.NewGuid().ToString("N"));
                 try
                 {
-                    await using (Stream source = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    await using (Stream source = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false))
                     await using (var target = new FileStream(
                         temporaryPath,
                         FileMode.CreateNew,
@@ -1852,11 +1845,11 @@ namespace Doorpi
                         long total = 0;
                         while (true)
                         {
-                            int read = await source.ReadAsync(buffer.AsMemory()).ConfigureAwait(false);
+                            int read = await source.ReadAsync(buffer.AsMemory(), timeout.Token).ConfigureAwait(false);
                             if (read == 0) break;
                             total += read;
                             if (total > MediaArtworkMaximumBytes) return null;
-                            await target.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(false);
+                            await target.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
                         }
                     }
 

@@ -8,7 +8,7 @@
 
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackExt" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackExt" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${_t('extManagerTitle', 'Extensões')}</h2>
             </div>
             <main class="nav-ext-hub">

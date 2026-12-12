@@ -118,11 +118,57 @@
         });
     }
 
+    // Fundos Full HD podem preencher até 4K. Artes menores mantêm os limites anteriores.
+    const HERO_1080P_UPSCALE = 2;
+    const HERO_FULL_UPSCALE = 1.5;
+    const HERO_BANNER_UPSCALE = 1.25;
+    function updateHeroFrame(el, image = el) {
+        const { naturalWidth: width, naturalHeight: height } = image;
+        if (!width || !height) return;
+        const igdb = el.dataset.heroKind === 'igdb' || image.src.includes('_igdb.')
+            || image.src.startsWith('https://images.igdb.com/');
+        const wide = el.dataset.heroKind === 'game' && Math.abs(width / height - 16 / 9) <= .025;
+        // object-fit: cover usa o maior fator dos dois eixos, em pixels físicos.
+        const density = window.devicePixelRatio || 1;
+        const coverScale = Math.max(window.innerWidth / width, window.innerHeight / height) * density;
+        const limit = width >= 1920 && height >= 1080 ? HERO_1080P_UPSCALE :
+            width >= 1600 && height >= 900 ? HERO_FULL_UPSCALE : HERO_BANNER_UPSCALE;
+        if (!(igdb || wide) || coverScale <= limit) {
+            el.style.removeProperty('--hero-frame-width');
+            el.style.removeProperty('--hero-frame-height');
+            if (igdb || wide) el.dataset.heroFrame = 'full';
+            else delete el.dataset.heroFrame;
+            return;
+        }
+        const maxWidth = width * HERO_BANNER_UPSCALE / density;
+        const maxHeight = height * HERO_BANNER_UPSCALE / density;
+        el.style.setProperty('--hero-frame-width', maxWidth + 'px');
+        el.style.setProperty('--hero-frame-height', maxHeight + 'px');
+        el.dataset.heroFrame = maxWidth < window.innerWidth * .55 && maxHeight < window.innerHeight * .55
+            ? 'inset' : 'banner';
+    }
+
+    function refreshHeroFrame() {
+        const el = document.getElementById('heroImage');
+        if (el?.complete && el.naturalWidth) updateHeroFrame(el);
+    }
+    // A troca de monitor pode alterar apenas o DPI, sem redimensionar a janela.
+    function watchHeroDensity() {
+        window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+            watchHeroDensity();
+            refreshHeroFrame();
+        }, { once: true });
+    }
+    watchHeroDensity();
+    window.addEventListener('resize', refreshHeroFrame);
+    window.addEventListener('doorpi:layout-scale-changed', refreshHeroFrame);
+    document.getElementById('heroImage')?.addEventListener('load', refreshHeroFrame);
+
     async function crossfadeBanner(el, newSrc, reqId, gameBanner, igdb) {
         if (!el || !newSrc) return;
         const setFrame = image => {
-            const wide = gameBanner && image.naturalHeight > 0 && Math.abs(image.naturalWidth / image.naturalHeight - 16 / 9) <= .025;
-            el.toggleAttribute('data-wide-banner', !!(wide || igdb));
+            el.dataset.heroKind = igdb ? 'igdb' : gameBanner ? 'game' : 'other';
+            updateHeroFrame(el, image);
         };
         if (el.src === newSrc) {
             setFrame(el);

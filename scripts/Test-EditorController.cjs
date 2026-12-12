@@ -4,7 +4,7 @@ const source=fs.readFileSync(path.join(__dirname,'../Doorpi/Frontend/scripts/nav
 function run({menu=false,wizard=false,keyboard=false}={}){
  let saves=0,confirms=0;const errors=[];
  const context={window:{isDoorpiFocused:true,isNavMenuOpen:menu,_editModalSave:()=>saves++,_vkbConfirm:()=>confirms++},
-  document:{getElementById:()=>null,hasFocus:()=>true},console:{error:(...args)=>errors.push(args.join(' '))},performance,
+  document:{getElementById:()=>null,querySelector:()=>null,hasFocus:()=>true},console:{error:(...args)=>errors.push(args.join(' '))},performance,
   NAV:{GAMEPAD:{BTN_START:9}},readAllGamepadInput:()=>({buttons:[]}),isVkbOpenForNavigation:()=>keyboard,
   isDoorpiActionQuarantineActive:()=>false,isDoorpiGameInputSuppressed:()=>false,gamepadDirection:()=>null,axisDirection:()=>null,
   primaryJustPressed:()=>false,buttonJustPressed:(_,index)=>index===9,handleArtworkWizardGamepadShortcuts:()=>wizard,

@@ -1,4 +1,9 @@
 window.requestDoorpiBackAction = function () {
+    if (window.isDoorpiUpdatePromptOpen?.()) {
+        window.DoorpiUpdatePrompt.back();
+        return true;
+    }
+
     if (window.DoorpiScreenshotGallery?.back?.()) {
         window.DoorpiUiSound?.play('back');
         return true;
@@ -148,6 +153,7 @@ window.requestDoorpiBackAction = function () {
     }
 
     if (typeof isModalOpen !== 'undefined' && isModalOpen) {
+        if (clearFocusedAppSearch()) return true;
         closeModal?.();
         window.DoorpiUiSound?.play('back');
         return true;

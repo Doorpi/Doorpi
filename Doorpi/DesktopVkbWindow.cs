@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -15,7 +17,7 @@ namespace Doorpi
     {
         public string Value { get; set; } = "";
         public string Display { get; set; } = "";
-        public double Width { get; set; }
+        public int Columns { get; set; } = 1;
         public bool IsAction { get; set; }
         public string? ControllerIcon { get; set; }
     }
@@ -85,35 +87,87 @@ namespace Doorpi
             base.OnClosed(e);
         }
 
-        public void AutoPosition(int targetY)
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScreenPoint { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScreenRect { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MonitorInfo
         {
-            double desiredTop = targetY - Height - 40;
-            if (desiredTop < 0)
+            public int Size;
+            public ScreenRect Monitor, Work;
+            public uint Flags;
+        }
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromPoint(ScreenPoint point, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+        private double _topPosition, _bottomPosition;
+
+        // O ponto do I-beam e os limites do WebView chegam em pixels da tela.
+        // Converter também a origem da área útil (pode ser negativa no segundo monitor).
+        internal void PositionAt(Rect screenTarget, bool nearField = true)
+        {
+            var point = new ScreenPoint
             {
-                desiredTop = targetY + 40;
-                if (desiredTop + Height > SystemParameters.PrimaryScreenHeight)
-                    desiredTop = SystemParameters.PrimaryScreenHeight - Height - 50;
+                X = (int)(screenTarget.X + screenTarget.Width / 2),
+                Y = (int)(screenTarget.Y + screenTarget.Height / 2)
+            };
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var work = SystemParameters.WorkArea;
+            const uint MonitorDefaultToNearest = 2;
+            if (GetMonitorInfo(MonitorFromPoint(point, MonitorDefaultToNearest), ref info))
+            {
+                var w = info.Work;
+                work = new Rect(w.Left, w.Top, w.Right - w.Left, w.Bottom - w.Top);
+                work.Scale(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
             }
-            this.Top = desiredTop;
+            screenTarget.Scale(1 / dpi.DpiScaleX, 1 / dpi.DpiScaleY);
+            ConfigureLayout(work, nearField ? screenTarget : null);
         }
 
-        public void SetFixedPosition() => this.Top = SystemParameters.PrimaryScreenHeight - Height - 50;
-        public void TogglePosition() => this.Top = this.Top < 100 ? SystemParameters.PrimaryScreenHeight - Height - 50 : 50;
+        internal void ConfigureLayout(Rect work, Rect? field = null)
+        {
+            double edge = Math.Round(Math.Min(work.Width, work.Height) * .018);
+            // Limitar pela altura evita ampliar o teclado pela largura extra de um ultrawide.
+            double preferred = Math.Max(548, work.Height * .65 + 24);
+            Width = Math.Floor(Math.Min(preferred, Math.Min(work.Width, work.Height) * .82));
+            Height = Math.Ceiling(Width * KeyboardHeight / KeyboardWidth);
+            _topPosition = work.Top + edge;
+            _bottomPosition = work.Bottom - edge - Height;
+            double center = field is Rect anchor ? anchor.X + anchor.Width / 2 : work.X + work.Width / 2;
+            Left = Math.Clamp(Math.Round(center - Width / 2), work.Left + edge, work.Right - edge - Width);
+            Top = _bottomPosition;
+            if (field is not Rect target) return;
+
+            // Um clique nativo só informa o cursor. Reserve espaço para a linha de texto.
+            double gap = target.Height > 0 ? 12 : Math.Max(34, work.Height * .03);
+            double below = target.Bottom + gap;
+            double above = target.Top - gap - Height;
+            if (below <= _bottomPosition) Top = Math.Max(_topPosition, below);
+            else if (above >= _topPosition) Top = Math.Min(_bottomPosition, above);
+            else if (target.Top - work.Top > work.Bottom - target.Bottom) Top = _topPosition;
+        }
+
+        public void TogglePosition() =>
+            Top = Top < (_topPosition + _bottomPosition) / 2 ? _bottomPosition : _topPosition;
 
         private VkbKey[][] _alphaKeys = Array.Empty<VkbKey[]>();
         private VkbKey[][] _specialKeys = Array.Empty<VkbKey[]>();
         private VkbKey[][] CurrentKeys => _layer == VkbLayer.Alpha ? _alphaKeys : _specialKeys;
 
         private VkbLayer _layer = VkbLayer.Alpha;
-        private int _row = 0;
+        private int _row = 1;
+        private int _track;
         private int _col = 0;
         private bool _shifted = false;
 
         // ── Variável de estado para a Acentuação (Dead Keys) ──
         private string? _pendingAccent = null;
 
-        private Grid _grid = null!;
-        private Border[][] _uiKeys = null!;
+        private KeyVisual[][] _uiKeys = null!;
 
         private readonly DispatcherTimer _holdTimer = new DispatcherTimer();
         private Action? _pendingRepeat;
@@ -131,26 +185,15 @@ namespace Doorpi
             WireHoldTimer();
 
             WindowStyle = WindowStyle.None;
-            // A transparent layered WPF window and its large DropShadowEffect force
-            // expensive software composition on low-end GPUs. Keep the same dark
-            // appearance on an opaque surface so navigation remains responsive.
             AllowsTransparency = false;
-            var background = new LinearGradientBrush(
-                Color.FromRgb(36, 40, 60),
-                Color.FromRgb(17, 20, 34),
-                135);
-            background.Freeze();
-            Background = background;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            Background = Surface;
             Topmost = true;
             ShowActivated = false;
-            Width = 1050;
-            Height = 400;
             WindowStartupLocation = WindowStartupLocation.Manual;
-            Left = (SystemParameters.PrimaryScreenWidth - Width) / 2;
-            Top = SystemParameters.PrimaryScreenHeight - Height - 50;
-
+            ConfigureLayout(SystemParameters.WorkArea);
             BuildUI();
-            RefreshVisuals();
         }
 
         public void SetLocalization(string bksp, string enter, string close, string shift, string space, string sym, string abc)
@@ -164,81 +207,39 @@ namespace Doorpi
             StrAbc = abc ?? StrAbc;
 
             BuildKeyLayouts();
-            if (_grid != null) RebuildUI();
+            RefreshVisuals();
         }
 
-        // ─────────────────────────────────────────────────────────────────────────
-        //  LAYOUT: Acentos inseridos mantendo o cálculo de matriz/distância
-        // ─────────────────────────────────────────────────────────────────────────
+        // Mesma ordem, colunas e atalhos do teclado interno (240-virtual-keyboard.js).
         private void BuildKeyLayouts()
         {
-            const double U1 = 65;
-            const double U2 = 138;
-            const double U7 = 503;
+            static VkbKey[] Row(string text) =>
+                text.Select(ch => new VkbKey { Value = ch.ToString(), Display = ch.ToString() }).ToArray();
 
-            VkbKey K(string val, string? disp = null, double w = U1, bool act = false, string? icon = null) =>
-                new VkbKey { Value = val, Display = disp ?? val, Width = w, IsAction = act, ControllerIcon = icon };
+            static VkbKey Command(string value, string display, int columns, string? hint = null) =>
+                new() { Value = value, Display = display, Columns = columns, IsAction = true, ControllerIcon = hint };
+
+            VkbKey[] Commands(VkbKey layer) => new[]
+            {
+                Command("SHIFT", StrShift, 2, "L3"), layer, Command(".com", ".com", 2),
+                Command("SPACE", StrSpace, 4, "Y"), Command("BKSP", StrBackspace, 2, "X")
+            };
+            var footer = new[]
+            {
+                Command("CURSOR_LEFT", "←", 2, "LB"), Command("CURSOR_RIGHT", "→", 2, "RB"),
+                Command("CANCEL", StrClose, 4, "B"), Command("ENTER", StrEnter, 4, "☰")
+            };
 
             _alphaKeys = new[]
             {
-                new[] { K("1"), K("2"), K("3"), K("4"), K("5"), K("6"), K("7"), K("8"), K("9"), K("0"), K("-"), K("BKSP", StrBackspace, U2, true, "X") },
-                // Adicionado ´ (Agudo)
-                new[] { K("Q"), K("W"), K("E"), K("R"), K("T"), K("Y"), K("U"), K("I"), K("O"), K("P"), K("´"), K("ENTER", StrEnter, U2, true, "START") },
-                // Adicionado ~ (Til)
-                new[] { K("A"), K("S"), K("D"), K("F"), K("G"), K("H"), K("J"), K("K"), K("L"), K("Ç"), K("~"), K("CANCEL", StrClose, U2, true, "B") },
-                // Adicionado ^ (Circunflexo)
-                new[] { K("SHIFT", StrShift, U2, true, "L3"), K("Z"), K("X"), K("C"), K("V"), K("B"), K("N"), K("M"), K(","), K("."), K("^"), K("?") },
-                new[] { K("SYM", StrSym, U2, true, "LT"), K("CURSOR_LEFT", "←", U1, true, "LB"), K("SPACE", StrSpace, U7, true, "Y"), K("CURSOR_RIGHT", "→", U1, true, "RB"), K(".com", ".com", U2, true) }
+                Row("1234567890-@"), Row("qwertyuiop´/"), Row("asdfghjklç~:"), Row("zxcvbnm,.^?_"),
+                Commands(Command("SYM", StrSym, 2, "LT")), footer
             };
-
             _specialKeys = new[]
             {
-                new[] { K("!"), K("@"), K("#"), K("$"), K("%"), K("&"), K("*"), K("("), K(")"), K("_"), K("+"), K("BKSP", StrBackspace, U2, true, "X") },
-                // Adicionado ` (Crase)
-                new[] { K("/"), K("\\"), K("|"), K("="), K("÷"), K("×"), K("{"), K("}"), K("["), K("]"), K("`"), K("ENTER", StrEnter, U2, true, "START") },
-                // Adicionado ¨ (Trema)
-                new[] { K(":"), K(";"), K("\""), K("'"), K("€"), K("£"), K("¥"), K("©"), K("®"), K("°"), K("¨"), K("CANCEL", StrClose, U2, true, "B") },
-                new[] { K("SHIFT", StrShift, U2, true, "L3"), K("<"), K(">"), K("¿"), K("¡"), K("~"), K("´"), K("^"), K(","), K("."), K("?"), K("-") },
-                new[] { K("ABC", StrAbc, U2, true, "LT"), K("CURSOR_LEFT", "←", U1, true, "LB"), K("SPACE", StrSpace, U7, true, "Y"), K("CURSOR_RIGHT", "→", U1, true, "RB"), K(".com", ".com", U2, true) }
+                Row("!@#$%&*()_+–"), Row("/\\|=÷×{}[]`°"), Row(":;\"'€£¥©®¢¨§"), Row("<>¿¡~´^,.?-…"),
+                Commands(Command("ABC", StrAbc, 2, "LT")), footer
             };
-        }
-
-        private static Border? CreateControllerIcon(string? iconType)
-        {
-            if (string.IsNullOrEmpty(iconType)) return null;
-
-            var container = new Border { Margin = new Thickness(0, 4, 6, 0), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
-            var text = new TextBlock { Foreground = Brushes.White, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-
-            if (iconType == "X" || iconType == "Y" || iconType == "B" || iconType == "L3")
-            {
-                container.Width = 18; container.Height = 18;
-                container.CornerRadius = new CornerRadius(9);
-                text.FontSize = 10;
-                text.Text = iconType;
-
-                container.Background = new SolidColorBrush(Color.FromRgb(82, 86, 105));
-                if (iconType == "L3") { text.Text = "L"; text.FontSize = 9; }
-
-                container.Child = text;
-            }
-            else if (iconType == "START")
-            {
-                var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
-                for (int i = 0; i < 3; i++) stack.Children.Add(new Border { Width = 12, Height = 2, Background = Brushes.White, Margin = new Thickness(0, 0, 0, 2), CornerRadius = new CornerRadius(1) });
-                container.Child = stack;
-            }
-            else
-            {
-                container.Background = new SolidColorBrush(Color.FromRgb(82, 86, 105));
-                container.CornerRadius = new CornerRadius(4);
-                container.Padding = new Thickness(4, 1, 4, 1);
-                text.FontSize = 9;
-                text.Text = iconType;
-                container.Child = text;
-            }
-
-            return container;
         }
 
         private void WireHoldTimer()
@@ -286,50 +287,24 @@ namespace Doorpi
             return true;
         }
 
-        private double GetKeyCenterX(int r, int c)
-        {
-            double x = 0;
-            for (int i = 0; i < c; i++) x += CurrentKeys[r][i].Width + 8;
-            x += (CurrentKeys[r][c].Width) / 2.0;
-            return x;
-        }
-
         public void MoveSelection(int dr, int dc)
         {
-            int previousRow = _row;
-            int previousCol = _col;
-            int newRow = _row;
-            int newCol = _col;
-
-            if (dr != 0)
-            {
-                double currentX = GetKeyCenterX(_row, _col);
-                newRow = (_row + dr + CurrentKeys.Length) % CurrentKeys.Length;
-
-                double minDistance = double.MaxValue;
-                int bestCol = 0;
-
-                for (int c = 0; c < CurrentKeys[newRow].Length; c++)
-                {
-                    double testX = GetKeyCenterX(newRow, c);
-                    double dist = Math.Abs(testX - currentX);
-                    if (dist < minDistance)
-                    {
-                        minDistance = dist;
-                        bestCol = c;
-                    }
-                }
-                newCol = bestCol;
-            }
+            int newRow = (_row + dr + CurrentKeys.Length) % CurrentKeys.Length;
+            var row = CurrentKeys[newRow];
+            // Ao atravessar uma tecla larga, preserve a coluna de origem até um movimento horizontal.
+            int newCol = 0;
+            int end = row[0].Columns;
+            while (end <= _track) end += row[++newCol].Columns;
 
             if (dc != 0)
             {
-                newCol += dc;
-                int rowLen = CurrentKeys[newRow].Length;
-                if (newCol < 0) newCol = rowLen - 1;
-                if (newCol >= rowLen) newCol = 0;
+                newCol = (newCol + dc + row.Length) % row.Length;
+                _track = row[newCol].Columns / 2;
+                for (int i = 0; i < newCol; i++) _track += row[i].Columns;
             }
 
+            int previousRow = _row;
+            int previousCol = _col;
             if (newRow == previousRow && newCol == previousCol)
                 return;
 
@@ -353,7 +328,9 @@ namespace Doorpi
         {
             _layer = layer;
             _shifted = false;
-            RebuildUI();
+            _row = layer == VkbLayer.Alpha ? 1 : 0;
+            _col = _track = 0;
+            RefreshVisuals();
         }
 
         // ─────────────────────────────────────────────────────────────────────────
@@ -538,113 +515,146 @@ namespace Doorpi
             }
         }
 
-        private void BuildUI() { _grid = new Grid { Margin = new Thickness(15, 25, 15, 25) }; Content = _grid; PopulateGrid(); }
-        private void RebuildUI() { _grid.Children.Clear(); _grid.RowDefinitions.Clear(); PopulateGrid(); }
-
-        private void PopulateGrid()
+        // Grade de referência em 720p. A janela escala o conjunto, inclusive ícones e foco.
+        private const double KeyboardWidth = 674;
+        private const double KeyboardHeight = 320;
+        private static SolidColorBrush Ink(byte r, byte g, byte b)
         {
+            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+            brush.Freeze();
+            return brush;
+        }
+
+        private static readonly Brush Surface = Ink(16, 17, 26);
+        private static readonly Brush Edge = Ink(59, 62, 80);
+        private static readonly Brush Letter = Ink(243, 243, 250);
+        private static readonly Brush Hint = Ink(187, 192, 208);
+        private static readonly Brush ActionSurface = Ink(34, 36, 48);
+        private static readonly Brush EnterSurface = Ink(52, 55, 74);
+        private static readonly Brush FocusSurface = Ink(44, 48, 67);
+        private static readonly Brush FocusRing = Ink(240, 239, 255);
+        private static readonly Brush Accent = Ink(186, 179, 242);
+
+        private sealed class KeyVisual : Grid
+        {
+            private readonly TextBlock? _label;
+            private readonly System.Windows.Shapes.Path? _icon;
+            private readonly Border _outline = new()
+            {
+                BorderThickness = new Thickness(2), BorderBrush = FocusRing,
+                Margin = new Thickness(1), Visibility = Visibility.Hidden
+            };
+            private readonly Border _indicator = new()
+            {
+                Height = 4, Background = Accent, VerticalAlignment = VerticalAlignment.Bottom,
+                Visibility = Visibility.Hidden
+            };
+
+            public KeyVisual(VkbKey key)
+            {
+                string? path = key.Value switch
+                {
+                    "SHIFT" => "M12 3 L2 14 H8 V21 H16 V14 H22 Z",
+                    "BKSP" => "M8 5 H22 V19 H8 L2 12 Z M11 9 L17 15 M17 9 L11 15",
+                    "SPACE" => "M2 10 V16 H22 V10",
+                    "CURSOR_LEFT" => "M15 6 L9 12 L15 18",
+                    "CURSOR_RIGHT" => "M9 6 L15 12 L9 18",
+                    _ => null
+                };
+                if (key.IsAction) Margin = new Thickness(1);
+                if (path != null)
+                {
+                    var canvas = new Canvas { Width = 24, Height = 24 };
+                    _icon = new System.Windows.Shapes.Path
+                    {
+                        Data = Geometry.Parse(path), Stroke = Letter, StrokeThickness = 2,
+                        StrokeLineJoin = PenLineJoin.Round
+                    };
+                    canvas.Children.Add(_icon);
+                    Children.Add(canvas);
+                }
+                else
+                {
+                    _label = new TextBlock
+                    {
+                        FontSize = key.IsAction ? 16 : 24.5,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Children.Add(_label);
+                }
+                if (key.ControllerIcon != null)
+                {
+                    Children.Add(new TextBlock
+                    {
+                        Text = key.ControllerIcon, Foreground = Hint, FontSize = 12,
+                        FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 2, 6, 0),
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top
+                    });
+                }
+                Children.Add(_indicator);
+                Children.Add(_outline);
+            }
+
+            public void Update(VkbKey key, bool focused, bool shifted, bool pending)
+            {
+                string label = !key.IsAction && shifted ? key.Display.ToUpper() : key.Display;
+                AutomationProperties.SetName(this, label);
+                Background = focused ? FocusSurface : key.Value == "ENTER" ? EnterSurface
+                    : key.IsAction ? ActionSurface : Brushes.Transparent;
+                _outline.Visibility = focused ? Visibility.Visible : Visibility.Hidden;
+                bool shiftOn = shifted && key.Value == "SHIFT";
+                _indicator.Visibility = pending || shiftOn ? Visibility.Visible : Visibility.Hidden;
+                if (_icon != null) _icon.Fill = shiftOn ? Letter : null;
+                if (_label != null)
+                {
+                    _label.Text = label;
+                    _label.Foreground = focused ? Brushes.White : Letter;
+                    _label.FontWeight = focused ? FontWeights.Bold :
+                        key.IsAction && key.Value != ".com" ? FontWeights.SemiBold : FontWeights.Normal;
+                }
+            }
+        }
+
+        private void BuildUI()
+        {
+            var grid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+            for (int i = 0; i < 12; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
             var keys = CurrentKeys;
-            for (int i = 0; i < keys.Length; i++) _grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            _uiKeys = new Border[keys.Length][];
-
+            _uiKeys = new KeyVisual[keys.Length][];
             for (int r = 0; r < keys.Length; r++)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-                _uiKeys[r] = new Border[keys[r].Length];
-
+                grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(keys[r][0].IsAction ? 49 : 54) });
+                _uiKeys[r] = new KeyVisual[keys[r].Length];
+                int column = 0;
                 for (int c = 0; c < keys[r].Length; c++)
                 {
-                    var def = keys[r][c];
-                    var innerGrid = new Grid();
-
-                    var tb = new TextBlock
-                    {
-                        Text = def.Display,
-                        Foreground = Brushes.White,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        FontSize = def.IsAction ? 14 : 22,
-                        FontFamily = new FontFamily("Segoe UI"),
-                        FontWeight = def.IsAction ? FontWeights.SemiBold : FontWeights.Normal
-                    };
-                    innerGrid.Children.Add(tb);
-
-                    var icon = CreateControllerIcon(def.ControllerIcon);
-                    if (icon != null) innerGrid.Children.Add(icon);
-
-                    var border = new Border
-                    {
-                        Width = def.Width,
-                        Margin = new Thickness(4),
-                        CornerRadius = new CornerRadius(8),
-                        Background = def.IsAction ? BrushKeyAction : BrushKeyNormal,
-                        BorderBrush = BrushKeyBorder,
-                        BorderThickness = new Thickness(1),
-                        Child = innerGrid
-                    };
-
-                    _uiKeys[r][c] = border;
-                    row.Children.Add(border);
+                    var key = keys[r][c];
+                    var visual = new KeyVisual(key);
+                    Grid.SetRow(visual, r);
+                    Grid.SetColumn(visual, column);
+                    Grid.SetColumnSpan(visual, key.Columns);
+                    column += key.Columns;
+                    _uiKeys[r][c] = visual;
+                    grid.Children.Add(visual);
                 }
-                Grid.SetRow(row, r);
-                _grid.Children.Add(row);
             }
+            Content = new Viewbox
+            {
+                Child = new Border
+                {
+                    Width = KeyboardWidth, Height = KeyboardHeight, BorderThickness = new Thickness(1),
+                    BorderBrush = Edge, Background = Surface, Child = grid
+                }
+            };
             RefreshVisuals();
         }
 
-        private static readonly SolidColorBrush BrushKeyNormal = new SolidColorBrush(Color.FromRgb(50, 54, 72));
-        private static readonly SolidColorBrush BrushKeyAction = new SolidColorBrush(Color.FromRgb(60, 64, 82));
-        private static readonly SolidColorBrush BrushKeySpecial = new SolidColorBrush(Color.FromRgb(48, 58, 80));
-        private static readonly SolidColorBrush BrushAccentPending = new SolidColorBrush(Color.FromRgb(142, 92, 38));
-        private static readonly SolidColorBrush BrushKeyBorder = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255));
-        private static readonly SolidColorBrush BrushKeyFocusBorder = new SolidColorBrush(Color.FromArgb(230, 255, 255, 255));
-
         private void RefreshKeyVisual(int r, int c)
         {
-            var keys = CurrentKeys;
-            if (r < 0 || r >= keys.Length || c < 0 || c >= keys[r].Length)
-                return;
-
-            var def = keys[r][c];
-            var border = _uiKeys[r][c];
-            var innerGrid = (Grid)border.Child;
-            var tb = (TextBlock)innerGrid.Children[0];
-            bool focus = r == _row && c == _col;
-            bool isPendingAccentKey = def.Value == _pendingAccent;
-
-            Brush background;
-            Brush foreground;
-            Brush borderBrush;
-            if (focus)
-            {
-                background = isPendingAccentKey ? Brushes.Orange : Brushes.White;
-                foreground = Brushes.Black;
-                borderBrush = BrushKeyFocusBorder;
-            }
-            else
-            {
-                foreground = Brushes.White;
-                borderBrush = BrushKeyBorder;
-                background = isPendingAccentKey
-                    ? BrushAccentPending
-                    : def.IsAction
-                        ? BrushKeyAction
-                        : _layer == VkbLayer.Special ? BrushKeySpecial : BrushKeyNormal;
-            }
-
-            if (!ReferenceEquals(border.Background, background)) border.Background = background;
-            if (!ReferenceEquals(border.BorderBrush, borderBrush)) border.BorderBrush = borderBrush;
-            if (!ReferenceEquals(tb.Foreground, foreground)) tb.Foreground = foreground;
-
-            string desiredText = _layer == VkbLayer.Alpha &&
-                                 !def.IsAction &&
-                                 def.Value.Length == 1 &&
-                                 char.IsLetter(def.Value[0])
-                ? (_shifted ? def.Value.ToUpper() : def.Value.ToLower())
-                : def.Display;
-            if (!string.Equals(tb.Text, desiredText, StringComparison.Ordinal))
-                tb.Text = desiredText;
+            var key = CurrentKeys[r][c];
+            _uiKeys[r][c].Update(key, r == _row && c == _col, _shifted, key.Value == _pendingAccent);
         }
 
         private void RefreshVisuals()

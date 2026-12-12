@@ -5,7 +5,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: clamp(24px, 4vw, 70px);
+    gap: clamp(20px, 2.25vw, 52px);
     color: var(--doorpi-home-controls-color);
     justify-self: center;
     position: relative;
@@ -23,16 +23,21 @@
 
 .home-controls-bar .gp-hint-label {
     color: var(--doorpi-home-hint-color);
-    font-size: clamp(.68rem, .7vw, .82rem);
+    font-size: max(14px, calc(17 * var(--doorpi-shell-unit)));
 }
 
 .home-controls-bar .gp-face-btn {
-    width: clamp(19px, 1.2vw, 25px);
-    height: clamp(19px, 1.2vw, 25px);
+    width: max(22px, calc(28 * var(--doorpi-shell-unit)));
+    height: max(22px, calc(28 * var(--doorpi-shell-unit)));
+    font-size: max(12px, calc(15 * var(--doorpi-shell-unit)));
 }
 
 .home-controls-bar .home-tabs-hint {
     margin: 0;
-    font-size: clamp(.68rem, .76vw, .9rem);
+    font-size: max(14px, calc(17 * var(--doorpi-shell-unit)));
 }
 
+body:is(.quick-panel-open, .doorpi-update-modal-open) .home-controls-bar,
+body:has(.context-menu.visible, #emulatorDiscSelector, .profile-save-dialog[open]) .home-controls-bar {
+    visibility: hidden;
+}

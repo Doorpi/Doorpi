@@ -227,8 +227,8 @@ function getModalGroups() {
 
     if (activeTab === 'view-apps') {
         filters = Array.from(document.querySelectorAll('.filter-bar .filter-btn'));
-        apps = Array.from(document.querySelectorAll('#appList .app-item:not(.already-added)'));
-        actions = Array.from(document.querySelectorAll('#view-apps .action-buttons button'));
+        apps = Array.from(document.querySelectorAll('#appList .app-item:not(.already-added):not([hidden])'));
+        actions = Array.from(document.querySelectorAll('#view-apps .action-buttons button:not(:disabled)'));
     } else if (activeTab === 'view-folders') {
         folderBtns = Array.from(document.querySelectorAll('#folderList .icon-btn'));
         actions = Array.from(document.querySelectorAll('#view-folders .action-buttons button'));
@@ -237,9 +237,9 @@ function getModalGroups() {
         if (document.getElementById('subview-web')?.classList.contains('active')) {
             inputs = Array.from(document.querySelectorAll('#subview-web input, #btnWebAppPaste, #btnWebAppBrowser')).filter(Boolean);
         } else {
-            apps = Array.from(document.querySelectorAll('#appListMedia .app-item:not(.already-added)'));
+            apps = Array.from(document.querySelectorAll('#appListMedia .app-item:not(.already-added):not([hidden])'));
         }
-        actions = Array.from(document.querySelectorAll('#mediaAppActions button'));
+        actions = Array.from(document.querySelectorAll('#mediaAppActions button:not(:disabled)'));
     } else if (activeTab === 'view-stores') {
         storeBtns = Array.from(document.querySelectorAll('#storeInstallList .store-install-card'))
             .filter(btn =>
@@ -255,7 +255,21 @@ function getModalGroups() {
         actions = Array.from(document.querySelectorAll('#emulatorActions .emulator-nav'))
             .filter(item => !item.disabled && item.offsetWidth > 0 && item.offsetHeight > 0);
     }
-    return { sidebar, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab };
+    const search = activeViewSearch();
+    return { sidebar, search, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab };
+}
+
+function activeViewSearch() {
+    const field = document.querySelector('#addGameContainer .view-section.active .add-name-search input');
+    return field?.offsetWidth ? field : null;
+}
+
+function clearFocusedAppSearch() {
+    const field = activeViewSearch();
+    if (!field || field !== document.activeElement || !field.value) return false;
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
 }
 
 function getNavigableItems() {
@@ -324,13 +338,14 @@ function getNavigableItems() {
 
     const g = getModalGroups();
     const isVisible = (el) => el.offsetWidth > 0 && el.offsetHeight > 0;
+    const header = g.search ? [g.search] : [];
     const isNavigable = () => true;
 
     g.sidebar.forEach(el => el.setAttribute('tabindex', '0'));
 
-    if (g.activeTab === 'view-apps') return [...g.sidebar, ...g.filters, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
+    if (g.activeTab === 'view-apps') return [...g.sidebar, ...header, ...g.filters, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-folders') return [...g.sidebar, ...g.folderBtns, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
-    if (g.activeTab === 'view-media-apps') return [...g.sidebar, ...g.subtabs, ...g.inputs, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
+    if (g.activeTab === 'view-media-apps') return [...g.sidebar, ...header, ...g.subtabs, ...g.inputs, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-stores') return [...g.sidebar, ...g.storeBtns, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-emulators') return [...g.sidebar, ...g.emulatorItems, ...g.emulatorMenus, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
 
@@ -591,7 +606,11 @@ function handleProfilePhotoSearchDirection(direction, current) {
     return false;
 }
 
+// Keep the original column when traversing the wider command keys.
+let vkbVerticalTarget = null;
 function findVkbCandidate(items, current, direction) {
+    const previousColumn = vkbVerticalTarget?.key === current ? vkbVerticalTarget.x : null;
+    vkbVerticalTarget = null;
     const rowItems = items
         .map(el => ({ el, row: Number(el.dataset?.row), col: Number(el.dataset?.col) }))
         .filter(item => Number.isFinite(item.row) && Number.isFinite(item.col));
@@ -625,13 +644,16 @@ function findVkbCandidate(items, current, direction) {
                         : rowNumbers[(rowIdx - 1 + rowNumbers.length) % rowNumbers.length];
                     const nextRow = rows.get(nextRowNumber) || [];
                     const cr = current.getBoundingClientRect();
-                    const cx = cr.left + cr.width / 2;
-                    return nextRow
+                    const cx = previousColumn != null && previousColumn >= cr.left && previousColumn <= cr.right
+                        ? previousColumn : cr.left + cr.width / 2;
+                    const target = nextRow
                         .map(item => {
                             const r = item.el.getBoundingClientRect();
-                            return { item, dist: Math.abs((r.left + r.width / 2) - cx) };
+                            return { item, dist: Math.max(0, r.left - cx, cx - r.right) };
                         })
                         .sort((a, b) => a.dist - b.dist)[0]?.item.el || null;
+                    if (target) vkbVerticalTarget = { key: target, x: cx };
+                    return target;
                 }
             }
         }
@@ -675,11 +697,7 @@ function getGroupTransition(direction, groupName, groups, current) {
     const { sidebar, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab } = groups;
     const firstVisible = (arr) => arr.find(el => el.offsetWidth > 0 && el.offsetHeight > 0);
 
-    const bestSidebar = () => {
-        const navigable = sidebar.filter(el => !el.classList.contains('active'));
-        if (_lastFocusedSidebar && navigable.includes(_lastFocusedSidebar)) return _lastFocusedSidebar;
-        return navigable[0] || null;
-    };
+    const bestSidebar = () => sidebar.find(el => el.classList.contains('active')) || firstVisible(sidebar);
 
     const bestFilter = () => {
         const navigableFilters = filters.filter(el => el.offsetWidth > 0 && el.offsetHeight > 0);
@@ -696,7 +714,7 @@ function getGroupTransition(direction, groupName, groups, current) {
 
         if (groupName === 'filter') {
             if (direction === 'UP') return current;
-            if (direction === 'DOWN') return bestApp();
+            if (direction === 'DOWN') return bestApp() || actions[0];
             if (direction === 'LEFT' || direction === 'RIGHT') {
                 const target = findSpatialCandidate(filters, current, direction);
                 if (target) return target;
@@ -704,17 +722,14 @@ function getGroupTransition(direction, groupName, groups, current) {
                 return current;
             }
         }
-        if (groupName === 'app') {
-            if (direction === 'DOWN' || direction === 'RIGHT') return actions[0] ?? null;
-            if (direction === 'LEFT') return bestSidebar();
-            if (direction === 'UP') return bestFilter();
-        }
+        if (groupName === 'app') return direction === 'UP' ? bestFilter() : actions[0];
         if (groupName === 'sidebar') {
             if (direction === 'RIGHT') return bestApp() || bestFilter() || actions[0];
             if (direction === 'DOWN') return bestApp();
             if (direction === 'UP') return bestFilter();
         }
-        if (groupName === 'action' && (direction === 'LEFT' || direction === 'UP')) return bestApp();
+        if (groupName === 'action' && direction === 'LEFT') return bestSidebar();
+        if (groupName === 'action' && direction === 'UP') return bestApp() || bestFilter();
 
     } else if (activeTab === 'view-folders') {
         const bestFolderBtn = () => firstVisible(folderBtns);
@@ -744,7 +759,7 @@ function getGroupTransition(direction, groupName, groups, current) {
         };
 
         if (groupName === 'subtab') {
-            if (direction === 'DOWN') return bestInput() || bestApp();
+            if (direction === 'DOWN') return bestInput() || bestApp() || actions[0];
             if (direction === 'LEFT') return bestSidebar();
         }
         if (groupName === 'input') {
@@ -753,29 +768,26 @@ function getGroupTransition(direction, groupName, groups, current) {
             const isBrowserBtn = current.id === 'btnWebAppBrowser';
 
             if (direction === 'LEFT') {
-                if ((isPasteBtn || isBrowserBtn) && idx > 0) return inputs[idx - 1];
+                if (isBrowserBtn) return inputs[2];
                 return bestSidebar();
             }
             if (direction === 'RIGHT') {
-                if (inputs[idx + 1]) return inputs[idx + 1];
+                if (isPasteBtn) return inputs[3];
                 return null;
             }
             if (direction === 'UP') {
-                if (isPasteBtn || isBrowserBtn) return inputs[0];
+                if (isPasteBtn || isBrowserBtn) return inputs[1];
                 return idx > 0 ? inputs[idx - 1] : bestSubtab();
             }
             if (direction === 'DOWN') {
                 if (idx === 0) return inputs[1];
+                if (idx === 1) return inputs[2];
                 return actions[0];
             }
         }
-        if (groupName === 'app') {
-            if (direction === 'DOWN' || direction === 'RIGHT') return actions[0] ?? null;
-            if (direction === 'LEFT') return bestSidebar();
-            if (direction === 'UP') return bestSubtab();
-        }
+        if (groupName === 'app') return direction === 'UP' ? bestSubtab() : actions[0];
         if (groupName === 'action') {
-            if (direction === 'UP') return inputs[inputs.length - 1] || bestApp() || bestSubtab();
+            if (direction === 'UP') return inputs[3] || bestApp() || bestSubtab();
             if (direction === 'LEFT') return bestSidebar();
         }
         if (groupName === 'sidebar') {
@@ -816,7 +828,7 @@ function getGroupTransition(direction, groupName, groups, current) {
     return null;
 }
 
-let _lastFocusedApp = null, _lastFocusedFilter = null, _lastFocusedSidebar = null, _lastSetupFocused = null;
+let _lastFocusedApp = null, _lastFocusedFilter = null, _lastSetupFocused = null;
 let _sessionConflictSuppressKeyNavUntil = 0;
 let _sessionConflictLastKeyNavAt = 0;
 
@@ -1202,11 +1214,52 @@ function moveFocus(direction) {
     else if (current.tagName === 'INPUT' || current.id === 'btnWebAppPaste' || current.id === 'btnWebAppBrowser') { groupName = 'input'; groupItems = groups.inputs; }
     else { groupName = 'action'; groupItems = groups.actions; }
 
-    if (groupName === 'app') _lastFocusedApp = current;
     if (groupName === 'filter') _lastFocusedFilter = current;
-    if (groupName === 'sidebar') _lastFocusedSidebar = current;
+    const sidebarRight = document.documentElement.getAttribute('data-doorpi-dialog-layout') === 'right';
+    if (groupName === 'sidebar' && direction === (sidebarRight ? 'LEFT' : 'RIGHT') && !current.classList.contains('active')) {
+        current.click();
+        return;
+    }
 
-    if (document.documentElement.getAttribute('data-doorpi-dialog-layout') === 'right' && current.closest('#addGameContainer')) {
+    if (groups.search && current === groups.search) {
+        const controls = groups.filters.length ? groups.filters : groups.subtabs;
+        const below = controls.includes(_lastFocusedFilter) ? _lastFocusedFilter
+            : controls.find(el => el.classList.contains('active')) || controls[0];
+        if (direction === 'DOWN') focusModalNavigationTarget(below || groups.apps[0] || groups.actions[0], current);
+        if (direction === (sidebarRight ? 'RIGHT' : 'LEFT'))
+            focusModalNavigationTarget(groups.sidebar.find(tab => tab.classList.contains('active')), current);
+        return;
+    }
+    if (groups.search && direction === 'UP' && (groupName === 'filter' || groupName === 'subtab')) {
+        const above = findSpatialCandidate(groupItems, current, direction);
+        focusModalNavigationTarget(above || groups.search, current);
+        return;
+    }
+
+    // Nas duas listas, só a última linha habilitada dá acesso ao rodapé.
+    // A ordem dos itens independe da rolagem e da posição da barra lateral.
+    if (groupName === 'app') {
+        _lastFocusedApp = current;
+        const index = groups.apps.indexOf(current);
+        let next;
+        if (direction === 'UP' || direction === 'DOWN') {
+            next = groups.apps[index + (direction === 'UP' ? -1 : 1)]
+                || getGroupTransition(direction, groupName, groups, current);
+        } else if (direction === (sidebarRight ? 'RIGHT' : 'LEFT')) {
+            next = groups.sidebar.find(tab => tab.classList.contains('active'));
+        }
+        focusModalNavigationTarget(next, current);
+        return;
+    }
+    if (groups.apps.includes(_lastFocusedApp) && (
+        (groupName === 'sidebar' && direction === (sidebarRight ? 'LEFT' : 'RIGHT')) ||
+        (groupName === 'action' && direction === 'UP')
+    )) {
+        focusModalNavigationTarget(_lastFocusedApp, current);
+        return;
+    }
+
+    if (sidebarRight && current.closest('#addGameContainer')) {
         const target = resolveExplicitNavTarget(current, direction) || findSpatialCandidate(items, current, direction);
         focusModalNavigationTarget(target, current);
         return;
@@ -1226,34 +1279,10 @@ function moveFocus(direction) {
         target = findSpatialCandidate(groupItems.filter(i => items.includes(i)), current, direction);
     }
 
-    if (!target && groupName === 'app' && (direction === 'DOWN' || direction === 'UP')) {
-        const navigableApps = groups.apps.filter(i => items.includes(i));
-        const currentIdx = navigableApps.indexOf(current);
-        const currentTop = current.getBoundingClientRect().top;
-        if (direction === 'DOWN') {
-            target = navigableApps.slice(currentIdx + 1).find(a => a.getBoundingClientRect().top > currentTop + 10) || null;
-        } else {
-            const candidates = navigableApps.slice(0, currentIdx).filter(a => a.getBoundingClientRect().top < currentTop - 10);
-            target = candidates[candidates.length - 1] || null;
-        }
-    }
-
     if (!target) target = getGroupTransition(direction, groupName, groups, current);
 
-    if (!target && groupName === 'app') {
-        const appList = document.getElementById(groups.activeTab === 'view-media-apps' ? 'appListMedia' : 'appList');
-        if (appList) {
-            if (direction === 'UP' && appList.scrollTop > 0) { appList.scrollTop = Math.max(0, appList.scrollTop - 150); return; }
-            if (direction === 'DOWN') {
-                const maxScroll = appList.scrollHeight - appList.clientHeight;
-                if (appList.scrollTop < maxScroll - 2) { appList.scrollTop = Math.min(maxScroll, appList.scrollTop + 150); return; }
-            }
-        }
-    }
-
     if (!target) {
-        const skipWrap = groupName === 'app' && (direction === 'UP' || direction === 'DOWN');
-        if (!skipWrap) target = findWrapCandidate(groupItems.filter(i => items.includes(i)), current, direction);
+        if (groupName === 'emulator') target = findWrapCandidate(groupItems.filter(i => items.includes(i)), current, direction);
     }
 
     if (!target) target = current;
@@ -1263,8 +1292,8 @@ function moveFocus(direction) {
 
 function focusModalNavigationTarget(target, current) {
     if (!target || target === current) return;
-    target.focus();
-    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
     if (window._gpNavigating) window.DoorpiUiSound?.play('move');
     signalNavigation();
 }
@@ -1569,6 +1598,31 @@ document.addEventListener('keydown', e => {
         return;
     }
 
+    if (isModalOpen && !isEditModalOpen && !isCtxMenuOpen) {
+        if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+            const search = activeViewSearch();
+            if (search) {
+                e.preventDefault();
+                search.focus();
+                search.select();
+                return;
+            }
+        }
+        if (e.target?.matches?.('.add-name-search input')) {
+            if (e.isComposing) return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.target._doorpiVkbCallbacks.onEnter();
+                return;
+            }
+            if (e.key === 'Escape' && clearFocusedAppSearch()) {
+                e.preventDefault();
+                return;
+            }
+            if (!['ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return;
+        }
+    }
+
     // TODAS as setas do teclado / C# batem aqui
     const dirMap = { ArrowRight: 'RIGHT', ArrowLeft: 'LEFT', ArrowDown: 'DOWN', ArrowUp: 'UP' };
     if (dirMap[e.key]) {
@@ -1765,6 +1819,11 @@ function isDoorpiGameInputSuppressed() {
 }
 
 window.requestDoorpiBackAction = function () {
+    if (window.isDoorpiUpdatePromptOpen?.()) {
+        window.DoorpiUpdatePrompt.back();
+        return true;
+    }
+
     if (window.DoorpiScreenshotGallery?.back?.()) {
         window.DoorpiUiSound?.play('back');
         return true;
@@ -1914,6 +1973,7 @@ window.requestDoorpiBackAction = function () {
     }
 
     if (typeof isModalOpen !== 'undefined' && isModalOpen) {
+        if (clearFocusedAppSearch()) return true;
         closeModal?.();
         window.DoorpiUiSound?.play('back');
         return true;
@@ -2188,6 +2248,18 @@ window.addEventListener('blur', () => { window.isDoorpiFocused = false; });
         let gamepad = readAllGamepadInput();
         if (!gamepad) return;
 
+        if (window.isDoorpiUpdatePromptOpen?.()) {
+            _currentDirection = null;
+            _moveState = 0;
+            if (window._doorpiNativeDialogActive || isDoorpiActionQuarantineActive() || !document.hasFocus()) return;
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL))
+                window.DoorpiUpdatePrompt.back();
+            else if (primaryJustPressed(buttons, GAMEPAD))
+                window.DoorpiUpdatePrompt.confirm();
+            return;
+        }
+
         if (window.DoorpiControls?.isOpen?.() && !isVkbOpenForNavigation()) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
             if (window.DoorpiControls.isCapturing?.()) {
@@ -2221,6 +2293,13 @@ window.addEventListener('blur', () => { window.isDoorpiFocused = false; });
             });
         }
 
+        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation()) {
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            _currentDirection = null;
+            if (primaryJustPressed(buttons, GAMEPAD)) window.DoorpiSocialUi.activate();
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL)) window.DoorpiSocialUi.back();
+            return;
+        }
         const saveDialog = document.querySelector('#profileSaveDialog[open]');
         if (saveDialog) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
@@ -2675,6 +2754,16 @@ window.addEventListener('blur', () => { window.isDoorpiFocused = false; });
             if (window.isStoreSessionMenuOpen?.()) {
                 window.hideStoreSessionMenu?.();
                 if (typeof postToHost === 'function') postToHost({ action: 'closeStore' });
+            }
+            else if (isModalOpen && !isEditModalOpen && !isCtxMenuOpen) {
+                const search = activeViewSearch();
+                if (search) {
+                    markDoorpiControllerActivation();
+                    search.focus();
+                    window._vkbOpen(search);
+                    // X abre a pesquisa e só volta a apagar caracteres após ser solto.
+                    _cursorHoldState.sq = -1;
+                } else window.openFocusedEmulatorContextMenu?.();
             }
             else if (window.openFocusedEmulatorContextMenu?.()) { }
             else if (isEditModalOpen) window._editModalClose?.();

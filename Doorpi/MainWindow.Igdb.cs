@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Reflection;
+using Doorpi.Social;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -7,13 +8,42 @@ namespace Doorpi;
 
 public partial class MainWindow
 {
-    private sealed record IgdbGame(int Id, string Name, string? Cover, string[] Landscapes);
+    private static string? IgdbImage(string? id, string size) => IgdbBackground.Image(id, size);
 
-    private static string? IgdbImage(string? id, string size) =>
-        id != null && Regex.IsMatch(id, @"\A[a-zA-Z0-9_]{1,64}\z")
-            ? $"https://images.igdb.com/igdb/image/upload/t_{size}/{id}.jpg" : null;
+    private static readonly Dictionary<Uri,(DateTime Expires, List<IgdbGame> Games)> IgdbCache = new();
 
-    private static async Task<List<IgdbGame>> IgdbGamesAsync(string title)
+    private static async Task<IgdbGame?> MatchIgdbAsync(string title, string platform,
+        CancellationToken cancellation = default)
+    {
+        var candidates = await IgdbGamesAsync(title, cancellation).ConfigureAwait(false);
+        return IgdbRanking.Match(candidates, title, platform);
+    }
+
+    // A library identity belongs to the profile. No provider preference, image URL or artwork
+    // download is required to resolve it or to make it available to Social.
+    private async Task<IgdbGame?> IdentifyImportedGameAsync(GameModel game, string catalog, string owner, long generation)
+    {
+        bool Current() => IsCurrentSession(owner, generation);
+        bool missing = LegacyCatalog.NeedsImportCheck(game);
+        var directory = System.IO.Path.Combine(dataFolder, "users", owner);
+        var match = await LegacyCatalog.IdentifyAsync(directory, game, IgdbPlatform(catalog, game.EmulatorId.Length > 0),
+            title => IgdbGamesAsync(title), Current).ConfigureAwait(false);
+        if (missing && match != null && Current() && game.TotalPlaytimeMinutes > 0) ScheduleSocialSync(owner);
+        return match;
+    }
+
+    private static string ArtworkOrigin(string image, string source)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return "no-art";
+        bool local = image.StartsWith("https://data.local/", StringComparison.OrdinalIgnoreCase);
+        if (source.StartsWith("https://images.igdb.com/", StringComparison.OrdinalIgnoreCase))
+            return local ? "igdb-local" : "igdb";
+        if (Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+            uri.Host.EndsWith(".steamgriddb.com", StringComparison.OrdinalIgnoreCase)) return "steamgriddb";
+        return local ? "provider-local" : "provider";
+    }
+
+    private static async Task<List<IgdbGame>> IgdbGamesAsync(string title, CancellationToken cancellation = default, bool review = false)
     {
         string? endpoint = Environment.GetEnvironmentVariable("DOORPI_ARTWORK_SERVICE_URL") ??
             typeof(MainWindow).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -26,14 +56,40 @@ public partial class MainWindow
             !(uri.Scheme == "https" || uri.IsLoopback && uri.Scheme == "http")) return new();
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-            var json = await httpClient.GetStringAsync(new Uri(uri, "/v1/games?q=" + Uri.EscapeDataString(title)), timeout.Token);
-            var games = JsonSerializer.Deserialize<List<IgdbGame>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
-            return games.Where(g => !string.IsNullOrWhiteSpace(g.Name) && g.Landscapes != null)
-                .OrderByDescending(g => g.Name.Equals(title, StringComparison.OrdinalIgnoreCase)).ToList();
+            var address = new Uri(uri, "/v1/games?q=" + Uri.EscapeDataString(title));
+            lock (IgdbCache)
+                if (IgdbCache.TryGetValue(address, out var cached) && cached.Expires > DateTime.UtcNow)
+                    return cached.Games;
+            for (int attempt = 0; ; attempt++)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                using var response = await httpClient.GetAsync(address, timeout.Token).ConfigureAwait(false);
+                if (review && attempt == 0 && (int)response.StatusCode == 429)
+                {
+                    var delay = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2);
+                    if (delay > TimeSpan.Zero && delay <= TimeSpan.FromMinutes(1))
+                    {
+                        await Task.Delay(delay, cancellation).ConfigureAwait(false);
+                        continue;
+                    }
+                }
+                response.EnsureSuccessStatusCode();
+                var json = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                var games = JsonSerializer.Deserialize<List<IgdbGame>>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? new();
+                var matches = games.Where(g => g.Id > 0 && !string.IsNullOrWhiteSpace(g.Name) && g.Landscapes != null)
+                    .OrderByDescending(g => g.Name.Equals(title, StringComparison.OrdinalIgnoreCase)).ToList();
+                lock (IgdbCache)
+                {
+                    if (IgdbCache.Count >= 256) IgdbCache.Remove(IgdbCache.MinBy(pair => pair.Value.Expires).Key);
+                    IgdbCache[address] = (DateTime.UtcNow.AddMinutes(matches.Count == 0 ? 5 : 60), matches);
+                }
+                return matches;
+            }
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
         {
+            if (review) throw;
             System.Diagnostics.Debug.WriteLine("[IGDB] " + ex.GetType().Name);
             return new();
         }

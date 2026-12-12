@@ -7,7 +7,7 @@
 
         body.innerHTML = `
         <div class="nav-settings-subheader">
-            <button class="nav-back-btn" id="setBackSystem" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystem" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>${_t('navSetSystem', 'Sistema')}</h2>
         </div>
 
@@ -280,6 +280,13 @@
         _updateContentFocus();
     }
 
+    function _settingsActionHints() {
+        return `<div class="nav-settings-home-action" aria-hidden="true">
+            <span class="gp-hint-item"><span class="gp-face-btn gp-a">A</span>${_t('quickOpen', 'Abrir')}</span>
+            <span class="gp-hint-item"><span class="gp-face-btn gp-b">B</span>${_t('hintBack', 'Voltar')}</span>
+        </div>`;
+    }
+
     function _settingsDirectoryMarkup(backId, title, entries) {
         const rows = entries.map(entry => `
             <button class="nav-settings-directory-item" id="${entry.id}" tabindex="-1">
@@ -290,7 +297,7 @@
         const first = entries[0] || {};
         return `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="${backId}" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="${backId}" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${title}</h2>
             </div>
             <div class="nav-settings-directory">
@@ -298,12 +305,14 @@
                 <aside class="nav-settings-directory-preview" aria-live="polite">
                     <span class="settings-card-icon">${first.icon || ''}</span>
                     <h3>${first.title || ''}</h3><p>${first.description || ''}</p>
-                    <div class="nav-settings-home-action"><kbd>A</kbd><span>Abrir configuração</span></div>
+                    ${_settingsActionHints()}
                 </aside>
             </div>`;
     }
 
     function _wireSettingsDirectory(body, entries) {
+        // Back stays reachable above the list. Start on the action shown in the preview.
+        if (_contentIdx === 0 && entries.length) _contentIdx = 1;
         const preview = body.querySelector('.nav-settings-directory-preview');
         const show = entry => {
             if (!preview || !entry) return;
@@ -314,7 +323,6 @@
         entries.forEach(entry => {
             const button = body.querySelector(`#${entry.id}`);
             button?.addEventListener('focus', () => show(entry));
-            button?.addEventListener('mouseenter', () => show(entry));
         });
     }
 

@@ -54,6 +54,7 @@ namespace Doorpi
         public List<string> DiscPaths { get; init; } = new();
         public string TitleId { get; set; } = "";
         public string GridUrl { get; set; } = "";
+        public bool GridSelected { get; init; }
         public string HorizontalUrl { get; set; } = "";
         public string HeroUrl { get; set; } = "";
         public string LogoUrl { get; set; } = "";
@@ -68,7 +69,6 @@ namespace Doorpi
         private readonly ConcurrentDictionary<string, CancellationTokenSource> _emulatorPreviewRequests = new();
         private int _emulatorReconcileRunning;
         private int _emulatorReconcilePending;
-        private int _emulatorCoverDownloadRunning;
         private long _lastEmulatorReconcileUtcTicks;
         private readonly object _emulatorSuppressionLock = new();
 
@@ -118,12 +118,12 @@ namespace Doorpi
             {
                 if (!File.Exists(EmulatorConfigFile)) return new List<EmulatorConfigModel>();
                 return JsonSerializer.Deserialize<List<EmulatorConfigModel>>(File.ReadAllText(EmulatorConfigFile))
-                    ?? new List<EmulatorConfigModel>();
+                    ?? throw new InvalidDataException("Configuração de emuladores inválida.");
             }
             catch (Exception ex)
             {
                 Debug.WriteLine("[Emulators] Falha ao ler configurações: " + ex.Message);
-                return new List<EmulatorConfigModel>();
+                throw;
             }
         }
 
@@ -938,6 +938,14 @@ namespace Doorpi
             return "";
         }
 
+        private static bool RefreshEmulatorGameIcon(GameModel game, EmulatorConfigModel config, string? titleId = null)
+        {
+            if (titleId == null && config.CatalogId is "eden" or "yuzu" or "lichii" or "ryujinx")
+                titleId = TryReadSwitchTitleId(game.RomPath);
+            return Emulators.EmulatorGameIcon.Refresh(game, config.CatalogId, config.ExecutablePath, titleId ?? "",
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), TryReadIso9660File);
+        }
+
         private static string TryReadSwitchCachedTitle(string executablePath, string titleId)
         {
             if (string.IsNullOrWhiteSpace(titleId)) return "";
@@ -1308,21 +1316,23 @@ namespace Doorpi
                 .ToList();
         }
 
-        private async Task<string> FetchFirstEmulatorGridUrlAsync(string gameName)
+        private async Task<string> FetchFirstEmulatorGridUrlAsync(string gameName, bool useSteamGrid, string? catalog = null,
+            CancellationToken cancellation = default)
         {
-            var ids = await ResolveSteamGridGameIdsAsync(gameName).ConfigureAwait(false);
-            if (ids.Count == 0) return "";
-            return await GetFirstImageUrl($"grids/game/{ids[0]}?dimensions=600x900,342x482,660x930&types=static&sort=score&nsfw=false")
-                .ConfigureAwait(false) ?? "";
-        }
-
-        private async Task PopulateEmulatorArtworkUrlsAsync(EmulatorRomPreview game)
-        {
-            var assets = await FetchGameArtworkAsync(game.Name).ConfigureAwait(false);
-            game.GridUrl = assets.Item1 ?? "";
-            game.HorizontalUrl = assets.Item2 ?? "";
-            game.HeroUrl = assets.Item3 ?? "";
-            game.LogoUrl = assets.Item4 ?? "";
+            if (useSteamGrid)
+            {
+                var ids = await ResolveSteamGridGameIdsAsync(gameName).ConfigureAwait(false);
+                if (ids.Count > 0)
+                {
+                    var url = await GetFirstImageUrl($"grids/game/{ids[0]}?dimensions=600x900,342x482,660x930&types=static&sort=score&nsfw=false")
+                        .ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(url)) return url;
+                }
+            }
+            // Emulator applications are not games. Never assign a namesake game's cover to the emulator.
+            if (catalog == null) return "";
+            var match = await MatchIgdbAsync(gameName, IgdbPlatform(catalog, true), cancellation: cancellation).ConfigureAwait(false);
+            return IgdbImage(match?.Cover, "cover_big") ?? "";
         }
 
         private async Task PreviewEmulatorLibraryAsync(
@@ -1334,10 +1344,21 @@ namespace Doorpi
             List<string> extensions,
             CancellationToken token)
         {
+            string owner = currentUserId;
+            long generation = _themeProfileGeneration;
+            bool Current() => !token.IsCancellationRequested && IsCurrentSession(owner, generation);
+            void PostPreview(object payload)
+            {
+                if (!Current()) return;
+                var message = JsonSerializer.Serialize(payload);
+                Dispatcher.Invoke(() => { if (Current()) webView.CoreWebView2.PostWebMessageAsString(message); });
+            }
             try
             {
                 var games = await Task.Run(() => ScanEmulatorRoms(executablePath, catalogId, romFolders, extensions), token)
                     .ConfigureAwait(false);
+                if (!Current()) return;
+                bool useSteamGrid = LoadUserProfile().PreferredArtworkProvider == "steamgrid";
                 var configsById = LoadEmulatorConfigs()
                     .GroupBy(config => config.Id, StringComparer.OrdinalIgnoreCase)
                     .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
@@ -1356,68 +1377,36 @@ namespace Doorpi
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToList();
                 }
-                Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                {
-                    type = "emulatorLibraryDiscovered",
-                    requestId,
-                    games
-                })));
+                PostPreview(new { type = "emulatorLibraryDiscovered", requestId, games });
+                PostPreview(new { type = "emulatorLibraryScanComplete", requestId, total = games.Count });
 
-                Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                {
-                    type = "emulatorLibraryScanComplete",
-                    requestId,
-                    total = games.Count
-                })));
-
-                using var gate = new SemaphoreSlim(4);
                 int completed = 0;
-                var artworkTasks = games.Select(async game =>
+                var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = token };
+                await Parallel.ForEachAsync(games, options, async (game, cancellation) =>
                 {
-                    await gate.WaitAsync(token).ConfigureAwait(false);
+                    if (!Current()) return;
                     try
                     {
-                        game.GridUrl = await FetchFirstEmulatorGridUrlAsync(game.Name).ConfigureAwait(false);
+                        game.GridUrl = await FetchFirstEmulatorGridUrlAsync(game.Name, useSteamGrid, catalogId, cancellation).ConfigureAwait(false);
                     }
                     catch { game.GridUrl = ""; }
-                    finally { gate.Release(); }
-
-                    int current = Interlocked.Increment(ref completed);
-                    if (!token.IsCancellationRequested)
+                    PostPreview(new
                     {
-                        Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                        {
-                            type = "emulatorGameArtworkFound",
-                            requestId,
-                            gameId = game.Id,
-                            gridUrl = game.GridUrl,
-                            completed = current,
-                            total = games.Count
-                        })));
-                    }
-                });
-                await Task.WhenAll(artworkTasks).ConfigureAwait(false);
-
-                if (!token.IsCancellationRequested)
-                {
-                    Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                    {
-                        type = "emulatorLibraryArtworkComplete",
+                        type = "emulatorGameArtworkFound",
                         requestId,
+                        gameId = game.Id,
+                        gridUrl = game.GridUrl,
+                        completed = Interlocked.Increment(ref completed),
                         total = games.Count
-                    })));
-                }
+                    });
+                }).ConfigureAwait(false);
+                PostPreview(new { type = "emulatorLibraryArtworkComplete", requestId, total = games.Count });
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
                 Debug.WriteLine("[Emulators] Prévia falhou: " + ex.Message);
-                Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                {
-                    type = "emulatorLibraryPreviewFailed",
-                    requestId,
-                    message = ex.Message
-                })));
+                PostPreview(new { type = "emulatorLibraryPreviewFailed", requestId, message = ex.Message });
             }
             finally
             {
@@ -1440,6 +1429,7 @@ namespace Doorpi
         private async Task SaveEmulatorAndGamesAsync(JsonElement root)
         {
             string ownerAtStart = currentUserId;
+            long generation = _themeProfileGeneration;
             string configurationPath = EmulatorConfigFile;
             long configurationRevision = Doorpi.Storage.StateStorage.GetRevision(configurationPath);
             if (!root.TryGetProperty("config", out var configEl) || configEl.ValueKind != JsonValueKind.Object)
@@ -1527,6 +1517,7 @@ namespace Doorpi
                         DiscPaths = submittedDiscPaths,
                         TitleId = GetStr(item, "titleId").Trim(),
                         GridUrl = GetStr(item, "gridUrl").Trim(),
+                        GridSelected = item.TryGetProperty("gridSelected", out var selected) && selected.ValueKind == JsonValueKind.True,
                         HorizontalUrl = GetStr(item, "horizontalUrl").Trim(),
                         HeroUrl = GetStr(item, "heroUrl").Trim(),
                         LogoUrl = GetStr(item, "logoUrl").Trim()
@@ -1554,6 +1545,7 @@ namespace Doorpi
                 games.Remove(stale);
             }
             var addedIds = new List<string>();
+            var iconUpdates = new List<(GameModel Game, string TitleId)>();
             foreach (var preview in previewGames)
             {
                 string launchCommand = ExpandEmulatorLaunchTemplate(config, preview.RomPath, preview.LaunchValue);
@@ -1596,7 +1588,7 @@ namespace Doorpi
                     ? preview.DiscPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                     : new List<string> { preview.RomPath };
                 existing.LaunchCommand = launchCommand;
-                if (!string.IsNullOrWhiteSpace(preview.GridUrl))
+                if ((preview.GridSelected || string.IsNullOrWhiteSpace(existing.GridImage)) && !string.IsNullOrWhiteSpace(preview.GridUrl))
                 {
                     existing.GridImage = preview.GridUrl;
                     existing.GridStaticImage = "";
@@ -1621,9 +1613,18 @@ namespace Doorpi
                 }
                 existing.IsPendingArtwork = true;
                 existing.ArtworkSource = "pending";
+                iconUpdates.Add((existing, preview.TitleId));
                 if (newlyAdded) addedIds.Add(existing.Path);
             }
-            if (!string.Equals(ownerAtStart, currentUserId, StringComparison.OrdinalIgnoreCase))
+            await Task.Run(() =>
+            {
+                foreach (var item in iconUpdates)
+                {
+                    if (!IsCurrentSession(ownerAtStart, generation)) return;
+                    RefreshEmulatorGameIcon(item.Game, config, item.TitleId);
+                }
+            });
+            if (!IsCurrentSession(ownerAtStart, generation))
                 throw new OperationCanceledException("O perfil mudou antes de salvar o emulador.");
             SaveGames(games,
                 new Dictionary<string, string?> { [configurationPath] = JsonSerializer.Serialize(configs, IndentedJsonOptions) },
@@ -1647,148 +1648,20 @@ namespace Doorpi
                 SendEmulatorsToUi();
             });
 
-            string userAtStart = currentUserId;
-            _ = Task.Run(() => DownloadPendingEmulatorCoversAsync(userAtStart));
-            _ = Task.Run(() => EnsureEmulatorArtworkAsync(configId, userAtStart));
-            await Task.CompletedTask;
+            _ = Task.Run(() => ProcessImportArtworkAsync(ownerAtStart, generation));
+            _ = Task.Run(() => EnsureEmulatorArtworkAsync(configId, ownerAtStart, generation));
         }
 
-        private async Task DownloadPendingEmulatorCoversAsync(string userAtStart)
-        {
-            if (Interlocked.CompareExchange(ref _emulatorCoverDownloadRunning, 1, 0) != 0) return;
-            try
-            {
-                var pending = LoadGames()
-                    .Where(game => !string.IsNullOrWhiteSpace(game.EmulatorId) && game.IsPendingArtwork)
-                    .Select(game => new { game.EmulatorId, game.RomPath, game.Name })
-                    .ToList();
-                int completed = 0;
-                foreach (var cover in pending)
-                {
-                    if (!string.Equals(currentUserId, userAtStart, StringComparison.OrdinalIgnoreCase)) return;
-                    try
-                    {
-                        var currentGames = LoadGames();
-                        var game = currentGames.FirstOrDefault(item =>
-                            string.Equals(item.EmulatorId, cover.EmulatorId, StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(item.RomPath, cover.RomPath, StringComparison.OrdinalIgnoreCase));
-                        if (game != null)
-                        {
-                            string gridUrl = RemoteArtworkSource(game.GridSourceUrl, game.GridImage);
-                            string horizontalUrl = RemoteArtworkSource(game.GridHorizontalSourceUrl, game.GridHorizontalImage);
-                            string heroUrl = RemoteArtworkSource(game.HeroSourceUrl, game.HeroImage);
-                            string logoUrl = RemoteArtworkSource("", game.LogoImage);
-                            if (string.IsNullOrWhiteSpace(gridUrl) || string.IsNullOrWhiteSpace(horizontalUrl) ||
-                                string.IsNullOrWhiteSpace(heroUrl) || string.IsNullOrWhiteSpace(logoUrl))
-                            {
-                                var assets = await FetchGameArtworkAsync(game.Name).ConfigureAwait(false);
-                                gridUrl = string.IsNullOrWhiteSpace(gridUrl) ? assets.Item1 ?? "" : gridUrl;
-                                horizontalUrl = string.IsNullOrWhiteSpace(horizontalUrl) ? assets.Item2 ?? "" : horizontalUrl;
-                                heroUrl = string.IsNullOrWhiteSpace(heroUrl) ? assets.Item3 ?? "" : heroUrl;
-                                logoUrl = string.IsNullOrWhiteSpace(logoUrl) ? assets.Item4 ?? "" : logoUrl;
-                            }
 
-                            string safeName = "emu_" + EmulatorStableId(cover.EmulatorId + "|" + cover.RomPath);
-                            var gridTask = DownloadRemoteEmulatorArtworkAsync(gridUrl, gridFolder, safeName + "_grid", "grid");
-                            var horizontalTask = DownloadRemoteEmulatorArtworkAsync(horizontalUrl, gridHorizontalFolder, safeName + "_h", "grid-horizontal");
-                            var heroTask = DownloadRemoteEmulatorArtworkAsync(heroUrl, heroFolder, safeName + "_hero", "hero");
-                            var logoTask = DownloadRemoteEmulatorArtworkAsync(logoUrl, logoFolder, safeName + "_logo", "logo");
-                            await Task.WhenAll(gridTask, horizontalTask, heroTask, logoTask).ConfigureAwait(false);
-
-                            if (!string.IsNullOrWhiteSpace(gridTask.Result))
-                            {
-                                game.GridImage = gridTask.Result;
-                                game.GridStaticImage = "";
-                            }
-                            if (!string.IsNullOrWhiteSpace(horizontalTask.Result))
-                            {
-                                game.GridHorizontalImage = horizontalTask.Result;
-                                game.GridHorizontalStaticImage = "";
-                            }
-                            if (!string.IsNullOrWhiteSpace(heroTask.Result))
-                            {
-                                game.HeroImage = heroTask.Result;
-                                game.HeroStaticImage = "";
-                            }
-                            if (!string.IsNullOrWhiteSpace(logoTask.Result))
-                            {
-                                game.LogoImage = logoTask.Result;
-                                game.LogoStaticImage = "";
-                            }
-                            game.GridSourceUrl = gridUrl;
-                            game.GridHorizontalSourceUrl = horizontalUrl;
-                            game.HeroSourceUrl = heroUrl;
-                            game.IsPendingArtwork = false;
-                            game.ArtworkSource = !string.IsNullOrWhiteSpace(game.GridImage) ? "steamgriddb" : "no-art";
-                            SaveGameArtwork(currentGames, game);
-                            SendGameUpdateToUI(game);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine("[Emulators] Download de capa falhou: " + ex.Message);
-                        if (!string.Equals(currentUserId, userAtStart, StringComparison.OrdinalIgnoreCase)) return;
-                        try
-                        {
-                            var currentGames = LoadGames();
-                            var game = currentGames.FirstOrDefault(item =>
-                                string.Equals(item.EmulatorId, cover.EmulatorId, StringComparison.OrdinalIgnoreCase) &&
-                                string.Equals(item.RomPath, cover.RomPath, StringComparison.OrdinalIgnoreCase));
-                            if (game != null)
-                            {
-                                game.IsPendingArtwork = false;
-                                game.ArtworkSource = string.IsNullOrWhiteSpace(game.GridImage) ? "no-art" : game.ArtworkSource;
-                                SaveGameArtwork(currentGames, game);
-                                SendGameUpdateToUI(game);
-                            }
-                        }
-                        catch { }
-                    }
-                    int progress = ++completed;
-                    Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-                    {
-                        type = "emulatorArtworkDownloadProgress",
-                        completed = progress,
-                        total = pending.Count
-                    })));
-                }
-                if (pending.Count > 0) Dispatcher.Invoke(() =>
-                {
-                    ClearPreparingGameSkeletons();
-                });
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _emulatorCoverDownloadRunning, 0);
-                if (string.Equals(currentUserId, userAtStart, StringComparison.OrdinalIgnoreCase) &&
-                    LoadGames().Any(game => !string.IsNullOrWhiteSpace(game.EmulatorId) && game.IsPendingArtwork))
-                    _ = Task.Run(() => DownloadPendingEmulatorCoversAsync(userAtStart));
-            }
-        }
-
-        private static string RemoteArtworkSource(string preferred, string fallback)
-        {
-            foreach (string value in new[] { preferred, fallback })
-            {
-                if (Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
-                    !uri.Host.Equals("data.local", StringComparison.OrdinalIgnoreCase)) return value;
-            }
-            return "";
-        }
-
-        private async Task<string> DownloadRemoteEmulatorArtworkAsync(string url, string folder, string name, string urlFolder)
-        {
-            if (string.IsNullOrWhiteSpace(url)) return "";
-            string? local = await DownloadImageAsync(url, folder, name).ConfigureAwait(false);
-            return string.IsNullOrWhiteSpace(local) ? "" : $"https://data.local/images/{urlFolder}/{Path.GetFileName(local)}";
-        }
-
-        private async Task EnsureEmulatorArtworkAsync(string emulatorId, string userAtStart)
+        private async Task EnsureEmulatorArtworkAsync(string emulatorId, string userAtStart, long generation)
         {
             try
             {
-                var config = LoadEmulatorConfigs().FirstOrDefault(item => item.Id.Equals(emulatorId, StringComparison.OrdinalIgnoreCase));
+                if (!IsCurrentSession(userAtStart, generation)) return;
+                string path = EmulatorConfigFile;
+                long revision = Doorpi.Storage.StateStorage.GetRevision(path);
+                var configs = LoadEmulatorConfigs();
+                var config = configs.FirstOrDefault(item => item.Id.Equals(emulatorId, StringComparison.OrdinalIgnoreCase));
                 if (config == null) return;
                 string artworkQuery = config.CatalogId.Equals("eden", StringComparison.OrdinalIgnoreCase)
                     ? "Eden emulator"
@@ -1799,22 +1672,22 @@ namespace Doorpi
                     string.IsNullOrWhiteSpace(RemoteArtworkSource("", config.GridImage));
                 if (alreadyStoredLocally && !mustMigrateEdenQuery) return;
                 string source = mustMigrateEdenQuery ? "" : RemoteArtworkSource(config.GridSourceUrl, config.GridImage);
-                if (string.IsNullOrWhiteSpace(source)) source = await FetchFirstEmulatorGridUrlAsync(artworkQuery).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(source)) source = await FetchFirstEmulatorGridUrlAsync(
+                    artworkQuery, LoadUserProfile().PreferredArtworkProvider == "steamgrid").ConfigureAwait(false);
                 if (string.IsNullOrWhiteSpace(source) || !string.Equals(currentUserId, userAtStart, StringComparison.OrdinalIgnoreCase)) return;
-                string local = await DownloadRemoteEmulatorArtworkAsync(
+                string local = await DownloadImportArtworkAsync(
                     source,
                     gridFolder,
                     "emulator_" + EmulatorStableId(config.Id + "|" + source),
                     "grid").ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(local)) return;
-                var configs = LoadEmulatorConfigs();
-                config = configs.FirstOrDefault(item => item.Id.Equals(emulatorId, StringComparison.OrdinalIgnoreCase));
-                if (config == null) return;
+                if (string.IsNullOrWhiteSpace(local) || !IsCurrentSession(userAtStart, generation)) return;
                 config.GridSourceUrl = source;
                 config.GridImage = local;
                 config.ArtworkQuery = artworkQuery;
-                SaveEmulatorConfigs(configs);
-                Dispatcher.Invoke(SendEmulatorsToUi);
+                Doorpi.Storage.StateStorage.WriteBatchIfRevision(
+                    new Dictionary<string, string?> { [path] = JsonSerializer.Serialize(configs, IndentedJsonOptions) },
+                    new Dictionary<string, long> { [path] = revision });
+                Dispatcher.Invoke(() => { if (IsCurrentSession(userAtStart, generation)) SendEmulatorsToUi(); });
             }
             catch (Exception ex) { Debug.WriteLine("[Emulators] Arte do emulador falhou: " + ex.Message); }
         }
@@ -1860,6 +1733,7 @@ namespace Doorpi
         private async Task ReconcileEmulatorLibrariesAsync()
         {
             string userAtStart = currentUserId;
+            long generation = _themeProfileGeneration;
             try
             {
                 var configs = LoadEmulatorConfigs();
@@ -1880,7 +1754,7 @@ namespace Doorpi
                     completeByConfig[config.Id] = scanStatus.Complete;
                 }
 
-                if (!string.Equals(currentUserId, userAtStart, StringComparison.OrdinalIgnoreCase)) return;
+                if (!IsCurrentSession(userAtStart, generation)) return;
                 var games = LoadGames();
                 int removed = 0;
                 int updated = 0;
@@ -1920,7 +1794,8 @@ namespace Doorpi
                                 ? preview.DiscPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                                 : new List<string> { preview.RomPath };
                             existing.LaunchCommand = ExpandEmulatorLaunchTemplate(config, preview.RomPath, preview.LaunchValue);
-                            if (!oldName.Equals(existing.Name, StringComparison.Ordinal) ||
+                            bool iconChanged = RefreshEmulatorGameIcon(existing, config, preview.TitleId);
+                            if (iconChanged || !oldName.Equals(existing.Name, StringComparison.Ordinal) ||
                                 !oldDetectedName.Equals(existing.EmulatorDetectedName, StringComparison.Ordinal) ||
                                 !oldCommand.Equals(existing.LaunchCommand, StringComparison.Ordinal) ||
                                 !oldDiscPaths.Equals(string.Join("|", existing.EmulatorDiscPaths), StringComparison.OrdinalIgnoreCase)) updated++;
@@ -1932,7 +1807,7 @@ namespace Doorpi
                             continue;
                         if ((preview.DiscPaths.Count > 0 ? preview.DiscPaths : new List<string> { preview.RomPath })
                             .Any(path => IsEmulatorGameSuppressed(config.Id, path))) continue;
-                        games.Add(new GameModel
+                        var addedGame = new GameModel
                         {
                             Name = preview.Name,
                             EmulatorDetectedName = preview.Name,
@@ -1948,13 +1823,16 @@ namespace Doorpi
                             LastPlayed = DateTime.MinValue,
                             IsPendingArtwork = true,
                             ArtworkSource = "pending"
-                        });
+                        };
+                        RefreshEmulatorGameIcon(addedGame, config, preview.TitleId);
+                        games.Add(addedGame);
                         added.Add((config, preview));
                     }
                 }
 
                 if (removed > 0 || added.Count > 0 || updated > 0)
                 {
+                    if (!IsCurrentSession(userAtStart, generation)) return;
                     SaveGames(games);
                     foreach (var stale in removedArtwork) DeleteGameImages(stale);
                     Dispatcher.Invoke(() =>
@@ -1974,7 +1852,8 @@ namespace Doorpi
                     });
                 }
 
-                _ = Task.Run(() => DownloadPendingEmulatorCoversAsync(userAtStart));
+                if (games.Any(g => g.IsPendingArtwork && g.EmulatorId.Length > 0))
+                    _ = Task.Run(() => ProcessImportArtworkAsync(userAtStart, generation));
             }
             catch (Exception ex)
             {
@@ -1995,12 +1874,13 @@ namespace Doorpi
                 UpgradeKnownEmulatorTemplates();
                 SendEmulatorsToUi();
                 string userAtStart = currentUserId;
+                long generation = _themeProfileGeneration;
                 foreach (var config in LoadEmulatorConfigs().Where(item =>
                     string.IsNullOrWhiteSpace(item.GridImage) ||
                     !string.IsNullOrWhiteSpace(RemoteArtworkSource("", item.GridImage)) ||
                     (item.CatalogId.Equals("eden", StringComparison.OrdinalIgnoreCase) &&
                      !item.ArtworkQuery.Equals("Eden emulator", StringComparison.OrdinalIgnoreCase))))
-                    _ = Task.Run(() => EnsureEmulatorArtworkAsync(config.Id, userAtStart));
+                    _ = Task.Run(() => EnsureEmulatorArtworkAsync(config.Id, userAtStart, generation));
                 ScheduleEmulatorLibraryReconcile(force: true);
                 return true;
             }
@@ -2059,19 +1939,21 @@ namespace Doorpi
             }
             if (action == "searchEmulatorArtwork")
             {
+                string owner = currentUserId;
+                long generation = _themeProfileGeneration;
                 string requestId = GetStr(root, "requestId");
                 string gameId = GetStr(root, "gameId");
                 string query = GetStr(root, "query");
                 _ = Task.Run(async () =>
                 {
-                    string gridUrl = await FetchFirstEmulatorGridUrlAsync(query).ConfigureAwait(false);
-                    Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
+                    if (!IsCurrentSession(owner, generation)) return;
+                    string gridUrl = await FetchFirstEmulatorGridUrlAsync(query,
+                        LoadUserProfile().PreferredArtworkProvider == "steamgrid", "").ConfigureAwait(false);
+                    Dispatcher.Invoke(() =>
                     {
-                        type = "emulatorArtworkSearchResult",
-                        requestId,
-                        gameId,
-                        gridUrl
-                    })));
+                        if (IsCurrentSession(owner, generation)) webView.CoreWebView2.PostWebMessageAsString(
+                            JsonSerializer.Serialize(new { type = "emulatorArtworkSearchResult", requestId, gameId, gridUrl }));
+                    });
                 });
                 return true;
             }

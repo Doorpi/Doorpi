@@ -366,16 +366,14 @@ namespace Doorpi
 
             if (action == "doorpiFileBrowserKeyboardOpen" && session.HostedInBrowser)
             {
-                double bottom = root.TryGetProperty("bottom", out var bottomElement) &&
-                                bottomElement.TryGetDouble(out double parsedBottom)
-                    ? parsedBottom
-                    : System.Windows.SystemParameters.PrimaryScreenHeight * 0.55;
-                int targetY = (int)Math.Round(
-                    _doorpiFileBrowserOverlayView?.PointToScreen(new System.Windows.Point(0, bottom)).Y ?? bottom);
-                OpenGenericBrowserKeyboard(
-                    GenericBrowserKeyboardTarget.WebInput,
-                    targetY,
-                    _doorpiFileBrowserOverlayView);
+                static double Coordinate(JsonElement data, string key) =>
+                    data.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+                    value.TryGetDouble(out double number) ? number : 0;
+                var view = _doorpiFileBrowserOverlayView;
+                var field = view == null ? null : GenericBrowserFieldToScreen(view,
+                    Coordinate(root, "left"), Coordinate(root, "top"),
+                    Coordinate(root, "right"), Coordinate(root, "bottom"));
+                OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget.WebInput, field, view);
                 return true;
             }
 

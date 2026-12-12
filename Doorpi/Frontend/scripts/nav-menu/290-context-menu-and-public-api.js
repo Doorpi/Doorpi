@@ -199,7 +199,7 @@
         _settingsReturnToRoot = false;
         document.querySelectorAll('.nav-cat-item').forEach((el, i) => el.classList.toggle('active', i === _catIdx));
         _updateTopbarFocusVisual();
-        _contentIdx = 0;
+        _contentIdx = 1;
 
         const titleEl = document.getElementById('navContentTitle');
         const subEl = document.getElementById('navContentSub');
@@ -213,6 +213,7 @@
     };
 
     window._navMenuOpenAccountSharing = async function (appId = '') {
+        if (appId) _sharingSubView = 'apps';
         _settingsReturnToRoot = false;
         if (!window.isNavMenuOpen) {
             _catIdx = 2;

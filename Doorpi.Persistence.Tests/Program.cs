@@ -85,6 +85,55 @@ Check(!app.HistoryCheckpointCurrent(), "An independent history write failed to i
 app.CheckpointHistory();
 StateStorage.WriteAllText(Path.Combine(Path.GetDirectoryName(app.GamesPath)!, "local-steam-catalogs.json"), "{}");
 Check(!app.HistoryCheckpointCurrent(), "A Steam catalog update failed to invalidate the history checkpoint.");
+app.SelectUser("unconfirmed-owner");
+app.Save(new() {
+    new() { Id = "played", Name = "Shared name", Path = "first.exe", TotalPlaytimeMinutes = 42 },
+    new() { Id = "unplayed", Name = "Shared name", Path = "second.exe" }
+});
+Check(app.Load().Single(g => g.Id == "unplayed").TotalPlaytimeMinutes == 0, "A new homonym must not inherit hours before confirmation.");
+app.SelectUser("catalog-owner");
+app.Save(new() {
+    new() { Id = "local-original", Name = "Same title", Path = "original.exe", IgdbId = 101, TotalPlaytimeMinutes = 70 },
+    new() { Id = "local-remake", Name = "Same title", Path = "remake.exe", IgdbId = 202, TotalPlaytimeMinutes = 5 }
+});
+app.Save(app.Load());
+Check(app.History().Count == 2 && app.Load().Single(g => g.IgdbId == 202).TotalPlaytimeMinutes == 5,
+    "Same display name must not merge playtime across confirmed catalog IDs.");
+var corrected = app.Load();
+string originalHistoryId = app.History().Single(h => h.IgdbId == 101).Id;
+corrected.Single(g => g.Id == "local-original").IgdbId = 303;
+app.Save(corrected);
+Check(app.History().Count == 2 && app.History().Single(h => h.IgdbId == 303).TotalPlaytimeMinutes == 70,
+    "A corrected catalog identity must retain its own local history.");
+app.Save(app.Load());
+Check(app.History().Single(h => h.IgdbId == 303).Id == originalHistoryId &&
+    app.History().Single(h => h.IgdbId == 202).TotalPlaytimeMinutes == 5,
+    "Reconciliation must preserve the corrected history key and the homonym's time.");
+var split = app.Load();
+split.Single(g => g.Id == "local-original").IgdbId = 404;
+split.Add(new() { Id = "other", Name = "Same title", Path = "other.exe", IgdbId = 303 });
+app.Save(split);
+Check(app.History().Single(h => h.IgdbId == 303).Id == originalHistoryId,
+    "A catalog ID still present in the library cannot lose its history to a reassignment.");
+app.SelectUser("rom-icons");
+app.Save(new() { new() { Name = "ROM", Path = "game.nsp", RomPath = "game.nsp", EmulatorId = "eden",
+    Source = "emulator", IconBase64 = "generic", LogoImage = "manual.png", IgdbId = 991, TotalPlaytimeMinutes = 14 } });
+var roms = app.Load();
+Check(roms.Single().DisplayIcon == "" && app.History().Single().IconBase64 == "",
+    "Older shell icons must not reach the Home or history.");
+roms.Single().EmulatorIconKey = "verified";
+roms.Single().IconBase64 = "game-icon";
+app.Save(roms);
+app.SelectUser("alice");
+app.SelectUser("rom-icons");
+Check(app.Load().Single().DisplayIcon == "game-icon" && app.History().Single().IconBase64 == "game-icon",
+    "Verified emulator icon survives a profile switch and SQLite reload.");
+var withoutIcon = app.Load();
+withoutIcon.Single().EmulatorIconKey = null;
+withoutIcon.Single().IconBase64 = "";
+app.Save(withoutIcon);
+Check(app.Load().Single() is { DisplayIcon: "", IgdbId: 991, LogoImage: "manual.png", TotalPlaytimeMinutes: 14 } &&
+    app.History().Single().IconBase64 == "", "Removing an unavailable icon preserves art, ID and time.");
 Console.WriteLine($"PASS: {checks} checks of production library/history consumers; WPF and network boundaries are stubbed.");
 
 namespace Doorpi

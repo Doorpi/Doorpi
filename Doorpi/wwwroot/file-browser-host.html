@@ -23,6 +23,8 @@
                 const rect = input.getBoundingClientRect();
                 post({
                     action: 'doorpiFileBrowserKeyboardOpen',
+                    left: rect.left,
+                    right: rect.right,
                     top: rect.top,
                     bottom: rect.bottom
                 });

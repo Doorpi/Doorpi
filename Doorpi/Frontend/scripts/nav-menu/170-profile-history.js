@@ -56,7 +56,7 @@
         body.innerHTML = `
             <div class="nav-profile-history-view">
                 <div class="nav-profile-history-head">
-                    <button class="nav-back-btn" id="profileHistoryBack" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                    <button class="nav-back-btn" id="profileHistoryBack" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                     <div>
                         <h2>${_t('navGameHistoryTitle', 'Minha jornada')}</h2>
                         <p>${_t('navGameHistorySub', 'Todos os jogos registrados neste perfil')}</p>

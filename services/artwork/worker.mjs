@@ -1,8 +1,14 @@
-const fields = 'fields name,cover.image_id,artworks.image_id,screenshots.image_id;';
-const imageId = value => /^[a-zA-Z0-9_]{1,64}$/.test(value || '');
+import { imageId, bestBackground } from './background.mjs';
+
+const fields = 'fields name,first_release_date,platforms.name,cover.image_id,' +
+    'artworks.image_id,artworks.width,artworks.height,screenshots.image_id,screenshots.width,screenshots.height;';
 function images(rows) {
     return rows.map(game => ({
-        id: game.id, name: game.name, cover: imageId(game.cover?.image_id) ? game.cover.image_id : null,
+        id: game.id, name: game.name,
+        year: game.first_release_date ? new Date(game.first_release_date * 1000).getUTCFullYear() : 0,
+        platforms: (game.platforms || []).map(platform => platform.name).filter(Boolean),
+        cover: imageId(game.cover?.image_id) ? game.cover.image_id : null,
+        background: bestBackground(game),
         landscapes: [...new Set([...(game.artworks || []), ...(game.screenshots || [])]
             .map(image => image.image_id).filter(imageId))].slice(0, 32)
     }));
@@ -47,9 +53,9 @@ export class ArtworkCatalog {
         const normalized = title.toLowerCase();
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
         // Fixed capacity; a collision evicts the older entry and never matches another title.
-        const key = 'game:' + (new DataView(digest).getUint16(0) % 8192);
+        const key = 'catalog-v2:' + (new DataView(digest).getUint16(0) % 8192);
         const cached = await this.storage.get(key);
-        if (cached?.title === normalized && cached.until > Date.now()) return Response.json(cached.data);
+        if (cached?.version === 3 && cached.title === normalized && cached.until > Date.now()) return Response.json(cached.data);
         if (this.pending >= 8) return new Response(null, {status:429, headers:{'Retry-After':'2'}});
         this.pending++;
         try {
@@ -71,7 +77,7 @@ export class ArtworkCatalog {
                 return new Response(null, { status: response.status === 429 ? 429 : 502 });
             }
             const data = images(await response.json());
-            await this.storage.put(key, { title: normalized, until: Date.now() + (data.length ? 86400000 : 900000), data });
+            await this.storage.put(key, { version: 3, title: normalized, until: Date.now() + (data.length ? 86400000 : 900000), data });
             return Response.json(data);
         } catch {
             return new Response(null, { status: 503 });

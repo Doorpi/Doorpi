@@ -218,19 +218,6 @@
     color: rgba(255,255,255,0.92);
 }
 
-.context-menu {
-    background: radial-gradient(ellipse at 72% 0%, rgba(104,132,210,.16), transparent 46%), linear-gradient(135deg, rgba(40,44,66,.97), rgba(20,23,38,.95)) !important;
-}
-
-.ctx-game-name {
-    color: rgba(255,255,255,0.60) !important;
-}
-
-.ctx-item {
-    min-height: 48px !important;
-    font-size: 14.5px !important;
-}
-
 .edit-modal-overlay {
     background: radial-gradient(ellipse at 68% 15%, rgba(115,150,235,0.24), transparent 46%), rgba(9,11,22,0.62) !important;
 }

@@ -125,21 +125,19 @@
                     align-items: center;
                     justify-content: center;
                     padding: clamp(28px, 6vw, 92px);
-                    background: radial-gradient(circle at 50% 45%, rgba(32,52,92,.26), transparent 42%), rgba(0,0,8,.74);
-                    backdrop-filter: blur(14px) brightness(.72);
-                    -webkit-backdrop-filter: blur(14px) brightness(.72);
+                    background: rgb(5 7 17 / .92);
                     color: #fff;
                     text-align: center;
                 }
                 .doorpi-first-run-tutorial.visible { display: flex; }
                 .first-run-panel {
-                    width: min(920px, 90vw);
+                    width: min(calc(1080 * var(--doorpi-shell-unit)), 90vw);
                     display: grid;
                     gap: clamp(16px, 2.1vh, 30px);
-                    animation: firstRunIn .36s cubic-bezier(.2,.9,.2,1) both;
+                    animation: firstRunIn var(--doorpi-shell-motion-panel) cubic-bezier(.2,.9,.2,1) both;
                 }
                 @keyframes firstRunIn {
-                    from { opacity: 0; transform: translateY(18px) scale(.985); }
+                    from { opacity: 0; transform: translateY(6px); }
                     to { opacity: 1; transform: none; }
                 }
                 .first-run-title {
@@ -154,9 +152,9 @@
                     display: grid;
                     gap: clamp(10px, 1.35vh, 17px);
                     margin: 0 auto;
-                    max-width: 780px;
+                    max-width: 40em;
                     color: rgba(255,255,255,.82);
-                    font-size: clamp(1rem, 1.28vw, 1.58rem);
+                    font-size: max(19px, calc(26 * var(--doorpi-shell-unit)));
                     line-height: 1.34;
                     font-weight: 340;
                 }
@@ -172,7 +170,7 @@
                     background: rgba(255,255,255,.88);
                     color: #050711;
                     font: inherit;
-                    font-size: clamp(.9rem, 1.02vw, 1.18rem);
+                    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
                     font-weight: 760;
                     letter-spacing: .02em;
                     outline: none;
@@ -180,17 +178,10 @@
                     box-shadow: 0 20px 60px rgba(0,0,0,.42), 0 0 34px rgba(125,203,255,.16);
                     transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
                 }
-                .first-run-action:focus,
-                .first-run-action:hover {
-                    transform: translateY(-2px) scale(1.03);
-                    background: #fff;
-                    box-shadow: 0 24px 70px rgba(0,0,0,.52), 0 0 0 5px rgba(255,255,255,.16), 0 0 44px rgba(125,203,255,.26);
-                }
-                .first-run-hint {
-                    color: rgba(255,255,255,.48);
-                    font-size: clamp(.84rem, 1vw, 1.12rem);
-                    letter-spacing: .12em;
-                    text-transform: uppercase;
+                .first-run-action:focus { background: var(--doorpi-shell-focus); outline: 2px solid transparent; }
+                .first-run-action .gp-face-btn { margin-right: .4em; background: #111422; color: white; }
+                @media (prefers-reduced-motion: reduce) {
+                    .first-run-panel { animation: none; }
                 }
                 .doorpi-shortcut-combo {
                     display: inline-flex;
@@ -323,15 +314,8 @@
             const shortcutToken = '__DOORPI_RETURN_SHORTCUT__';
             const closeToken = '__DOORPI_CLOSE_BUTTON__';
             return [
-                [
-                    typeof t === 'function' ? t('firstRunPage1', shortcutToken, closeToken) : `Para sair de qualquer jogo ou aplicativo, pressione ${shortcutToken} a qualquer momento para retornar ao Doorpi. Você pode fechar qualquer aplicativo pelas opções pressionando ${closeToken}.`
-                ],
-                [
-                    typeof t === 'function' ? t('firstRunPage2a') : 'O Doorpi permite multitarefas, você é livre para ouvir YouTube, usar Discord e jogar tudo ao mesmo tempo!',
-                    typeof t === 'function' ? t('firstRunPage2b', shortcutToken) : `Pressione ${shortcutToken} para minimizar e abrir outra aplicação quando quiser.`,
-                    typeof t === 'function' ? t('firstRunPage2c') : 'Esta é uma versão beta. Caso encontre algum problema, reporte no GitHub do projeto.',
-                    typeof t === 'function' ? t('firstRunPage2d') : 'Divirta-se!'
-                ]
+                [t('firstRunPage1', shortcutToken), t('firstRunClose', closeToken)],
+                [t('firstRunPage2a'), t('firstRunPage2b', shortcutToken), t('firstRunPage2c')]
             ];
         }
 
@@ -343,15 +327,14 @@
             const copy = allPages[Math.min(page, allPages.length - 1)] || [];
             const isLast = page >= allPages.length - 1;
             overlay.innerHTML = `
-                <section class="first-run-panel" aria-live="polite">
-                    <h1 class="first-run-title">${tr('firstRunTitle')}</h1>
+                <section class="first-run-panel" aria-live="polite" role="dialog" aria-modal="true" aria-labelledby="firstRunHeading">
+                    <h1 id="firstRunHeading" class="first-run-title">${tr(isLast ? 'firstRunAppsTitle' : 'firstRunTitle')}</h1>
                     <div class="first-run-copy">
                         ${copy.map(text => `<p>${formatTutorialText(text)}</p>`).join('')}
                     </div>
                     <button class="first-run-action" type="button" tabindex="0">
-                        ${isLast ? tr('firstRunFinish') : tr('firstRunNext')}
+                        <span class="gp-face-btn gp-a" aria-hidden="true">A</span> ${isLast ? tr('firstRunFinish') : tr('firstRunNext')}
                     </button>
-                    <div class="first-run-hint">${tr('firstRunHint')}</div>
                 </section>
             `;
             overlay.querySelector('.first-run-action')?.addEventListener('click', confirm);
@@ -3540,6 +3523,7 @@
         let latestStatus = null;
         let retryTimer = 0;
         let isVisible = false;
+        let returnFocus = null;
 
         function esc(value) {
             return String(value ?? '')
@@ -3636,7 +3620,7 @@
             badge.id = 'doorpiUpdateBadge';
             badge.className = 'doorpi-update-badge';
             badge.type = 'button';
-            badge.tabIndex = 0;
+            badge.tabIndex = -1;
             badge.innerHTML = `
                 <span class="doorpi-update-badge-dot"></span>
                 <span class="doorpi-update-badge-text">${t('updateBadgeText')}</span>
@@ -3671,6 +3655,8 @@
             prompt.setAttribute('role', 'dialog');
             prompt.setAttribute('aria-modal', 'true');
             prompt.setAttribute('aria-labelledby', 'doorpiUpdatePromptTitle');
+            prompt.setAttribute('aria-describedby', 'doorpiUpdatePromptSubtitle');
+            prompt.inert = true;
             prompt.innerHTML = `
                 <div class="doorpi-update-shell">
                     <div class="doorpi-update-header">
@@ -3703,26 +3689,6 @@
                 hide(true);
             });
 
-            prompt.addEventListener('keydown', (e) => {
-                if (!isVisible) return;
-                const buttons = Array.from(prompt.querySelectorAll('button'))
-                    .filter(btn => !btn.hidden && !btn.disabled);
-                const current = buttons.indexOf(document.activeElement);
-                if (e.key === 'Escape' || e.key === 'Backspace') {
-                    e.preventDefault();
-                    if (latestStatus?.forceUpdate) return;
-                    dismissCurrentTarget();
-                    hide(true);
-                    return;
-                }
-                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-                    e.preventDefault();
-                    const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-                    const next = buttons[(Math.max(0, current) + dir + buttons.length) % buttons.length];
-                    next?.focus();
-                }
-            });
-
             return prompt;
         }
 
@@ -3734,7 +3700,7 @@
         function focusPromptPrimary() {
             const prompt = ensurePrompt();
             const active = document.activeElement;
-            if (prompt.contains(active)) return;
+            if (!isVisible || (prompt.contains(active) && !active.disabled && !active.hidden)) return;
             prompt.querySelector('#doorpiUpdateStartBtn')?.focus({ preventScroll: true });
         }
 
@@ -3749,6 +3715,7 @@
             e.preventDefault();
             e.stopImmediatePropagation();
 
+            if (e.repeat && ['Escape', 'Backspace', 'Enter', ' '].includes(e.key)) return true;
             if (e.key === 'Escape' || e.key === 'Backspace') {
                 if (latestStatus?.forceUpdate) {
                     focusPromptPrimary();
@@ -3759,10 +3726,14 @@
                 return true;
             }
 
+            if (e.key === 'Tab') {
+                buttons[(current + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+                return true;
+            }
             if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
                 const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
                 const idx = current >= 0 ? current : 0;
-                buttons[(idx + dir + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+                buttons[Math.max(0, Math.min(buttons.length - 1, idx + dir))]?.focus();
                 return true;
             }
 
@@ -3821,10 +3792,10 @@
 
             if (versions) {
                 const doorpi = status.doorpiUpdateAvailable
-                    ? `<span>Doorpi ${esc(status.localDoorpiVersion || '--')} -> ${esc(status.remoteDoorpiVersion || '--')}</span>`
+                    ? `<span>Doorpi ${esc(status.localDoorpiVersion || '--')} → ${esc(status.remoteDoorpiVersion || '--')}</span>`
                     : '';
                 const updater = status.updaterUpdateAvailable
-                    ? `<span>Updater ${esc(status.localUpdaterVersion || '--')} -> ${esc(status.remoteUpdaterVersion || '--')}</span>`
+                    ? `<span>Updater ${esc(status.localUpdaterVersion || '--')} → ${esc(status.remoteUpdaterVersion || '--')}</span>`
                     : '';
                 versions.innerHTML = [doorpi, updater].filter(Boolean).join('');
             }
@@ -3844,6 +3815,8 @@
             window.DoorpiProfileSync?.deferConflictForUpdate?.();
             renderPrompt();
             const prompt = ensurePrompt();
+            if (!isVisible) returnFocus = document.activeElement;
+            prompt.inert = false;
             isVisible = true;
             prompt.classList.add('is-visible');
             document.body.classList.add('doorpi-update-modal-open');
@@ -3857,17 +3830,25 @@
 
         function hide(refocus = false, resumeProfileConflict = true) {
             const prompt = document.getElementById('doorpiUpdatePrompt');
+            const origin = returnFocus;
+            returnFocus = null;
             isVisible = false;
+            if (prompt) prompt.inert = true;
             prompt?.classList.remove('is-visible');
             document.body.classList.remove('doorpi-update-modal-open');
             window.updateDoorpiQuickMenuAvailability?.();
-            if (refocus) setTimeout(() => recoverGlobalFocus?.(), 60);
+            if (refocus) {
+                if (origin?.isConnected && origin.offsetWidth && origin !== document.body)
+                    origin.focus({ preventScroll: true });
+                if (document.activeElement === document.body || prompt?.contains(document.activeElement))
+                    recoverGlobalFocus?.();
+            }
             if (resumeProfileConflict) window.DoorpiProfileSync?.resumePendingConflict?.();
         }
 
         function evaluate() {
             if (!hasUpdate(latestStatus)) {
-                hide(false);
+                hide(isVisible);
                 return;
             }
             updateBadge();
@@ -3959,168 +3940,84 @@
                     pointer-events: auto;
                 }
                 .doorpi-update-shell {
-                    position: relative;
-                    width: min(760px, 92vw);
-                    overflow: hidden;
-                    padding: 30px 36px 28px;
-                    border: 1px solid rgba(255,255,255,0.14);
-                    border-radius: 8px;
-                    background:
-                        linear-gradient(90deg, rgba(255,255,255,0.16), rgba(255,255,255,0.04) 42%, transparent 78%) 0 0 / 100% 2px no-repeat,
-                        linear-gradient(180deg, rgba(24,27,36,0.94), rgba(11,13,20,0.94));
-                    box-shadow: 0 34px 86px rgba(0,0,0,0.66), inset 0 1px 0 rgba(255,255,255,0.08);
-                    color: rgba(255,255,255,0.94);
-                    transform: translateY(14px) scale(.99);
-                    transition: transform .22s ease;
+                    width: min(92vw, 39em);
+                    max-height: 88vh;
+                    overflow: auto;
+                    padding: 1.75em;
+                    border: 1px solid var(--doorpi-shell-edge);
+                    border-radius: var(--doorpi-shell-radius);
+                    background: var(--doorpi-shell-surface);
+                    box-shadow: 0 24px 76px rgb(0 0 0 / .44);
+                    color: var(--doorpi-shell-ink);
+                    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+                    transform: translateY(8px);
+                    transition: transform var(--doorpi-shell-motion-panel) ease;
                 }
-                .doorpi-update-shell::before {
-                    content: '';
-                    position: absolute;
-                    inset: 0;
-                    background:
-                        linear-gradient(90deg, rgba(255,255,255,0.035), transparent 22%, transparent 82%, rgba(255,255,255,0.025)),
-                        radial-gradient(ellipse at 86% -18%, rgba(255,255,255,0.055), transparent 36%);
-                    pointer-events: none;
-                }
-                .doorpi-update-shell::after {
-                    content: '';
-                    position: absolute;
-                    left: 0;
-                    top: 32px;
-                    bottom: 32px;
-                    width: 3px;
-                    border-radius: 0 4px 4px 0;
-                    background: linear-gradient(180deg, transparent, rgba(255,255,255,0.18), transparent);
-                    pointer-events: none;
-                }
-                .doorpi-update-prompt.is-visible .doorpi-update-shell {
-                    transform: translateY(0) scale(1);
-                }
-                .doorpi-update-prompt.is-force .doorpi-update-shell {
-                    border-color: rgba(255,255,255,0.18);
-                    background:
-                        linear-gradient(90deg, rgba(255,110,110,0.42), rgba(255,255,255,0.04) 44%, transparent 78%) 0 0 / 100% 2px no-repeat,
-                        linear-gradient(180deg, rgba(25,27,36,0.95), rgba(11,13,20,0.95));
-                }
-                .doorpi-update-header {
-                    position: relative;
-                    display: flex;
-                    align-items: flex-start;
-                    justify-content: space-between;
-                    gap: 22px;
-                }
+                .doorpi-update-prompt.is-visible .doorpi-update-shell { transform: none; }
                 .doorpi-update-kicker {
-                    position: relative;
-                    display: block;
-                    margin: 0 0 12px;
-                    color: rgba(255,255,255,0.50);
-                    font-size: 12px;
-                    font-weight: 800;
-                    letter-spacing: 0.14em;
-                    text-transform: uppercase;
+                    margin-bottom: .6em;
+                    color: var(--doorpi-shell-muted);
+                    font-weight: 550;
+                    font-size: .87em;
                 }
+                .doorpi-update-prompt.is-force .doorpi-update-kicker { color: #ffb9b9; }
                 .doorpi-update-shell h2 {
-                    position: relative;
                     margin: 0;
-                    font-size: clamp(30px, 2.8vw, 42px);
-                    line-height: 1.08;
-                    font-weight: 760;
-                    letter-spacing: 0;
-                }
-                .doorpi-update-subtitle {
-                    position: relative;
-                    margin: 18px 0 0;
-                    max-width: 620px;
-                    color: rgba(255,255,255,0.62);
-                    font-size: 15px;
-                    line-height: 1.42;
+                    font-size: 1.75em;
+                    line-height: 1.12;
+                    font-weight: 620;
                 }
                 .doorpi-update-version-row {
-                    position: relative;
                     display: flex;
                     flex-wrap: wrap;
-                    gap: 10px;
-                    margin: 18px 0 0;
+                    gap: .45em 1.5em;
+                    margin-top: 1.1em;
+                    font-size: .9em;
+                    color: var(--doorpi-shell-muted);
+                    font-variant-numeric: tabular-nums;
+                    overflow-wrap: anywhere;
                 }
-                .doorpi-update-version-row span {
-                    padding: 7px 10px;
-                    border-radius: 6px;
-                    border: 1px solid rgba(255,255,255,0.13);
-                    background: rgba(255,255,255,0.07);
-                    color: rgba(255,255,255,0.74);
-                    font-size: 12px;
-                    font-weight: 700;
+                .doorpi-update-subtitle {
+                    border-top: 1px solid var(--doorpi-shell-edge);
+                    margin: 1.2em 0 .3em;
+                    padding-top: 1em;
+                    line-height: 1.42;
                 }
-                .doorpi-update-warning {
-                    position: relative;
-                    margin: 20px 0 0;
-                    padding-top: 13px;
-                    border-top: 1px solid rgba(255,255,255,0.09);
-                    color: rgba(255,255,255,0.52);
-                    font-size: 12px;
-                }
+                .doorpi-update-warning { color: var(--doorpi-shell-muted); font-size: .88em; }
                 .doorpi-update-actions {
-                    position: relative;
                     display: flex;
                     justify-content: flex-end;
-                    gap: 14px;
-                    margin-top: 24px;
+                    gap: .65em;
+                    margin-top: 1.6em;
                 }
                 .doorpi-update-actions button {
-                    min-width: 190px;
-                    height: 42px;
-                    border-radius: 8px;
-                    border: 1px solid rgba(255,255,255,0.16);
-                    color: #fff;
-                    font-size: 15px;
-                    font-weight: 800;
+                    min-width: 9em;
+                    min-height: 2.75em;
+                    padding: .55em 1em;
+                    border-radius: .34em;
+                    border: 1px solid transparent;
+                    color: inherit;
+                    font: inherit;
+                    font-weight: 550;
+                    background: rgb(255 255 255 / .075);
                     cursor: pointer;
-                    outline: none;
-                    transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
                 }
-                .doorpi-update-primary {
-                    background: rgba(255,255,255,0.90);
-                    color: #080c16;
-                    box-shadow: 0 12px 28px rgba(0,0,0,0.28);
-                }
-                .doorpi-update-secondary {
-                    background: rgba(255,255,255,0.075);
-                }
-                .doorpi-update-actions button:focus,
-                .doorpi-update-actions button.nav-focused-el,
-                .doorpi-update-actions button:hover {
-                    transform: translateY(-1px) scale(1.015);
-                    border-color: rgba(70,155,255,0.96);
-                    box-shadow:
-                        0 0 0 3px rgba(70,155,255,0.32),
-                        0 0 0 7px rgba(70,155,255,0.10),
-                        0 16px 32px rgba(0,0,0,0.32);
-                }
-                .doorpi-update-actions .doorpi-update-primary,
-                .doorpi-update-actions .doorpi-update-primary:focus,
-                .doorpi-update-actions .doorpi-update-primary:hover,
-                .doorpi-update-actions .doorpi-update-primary.nav-focused-el {
-                    background: #fff;
-                    color: #080c16;
-                    border-color: rgba(70,155,255,0.96);
-                }
-                .doorpi-update-actions .doorpi-update-secondary:focus,
-                .doorpi-update-actions .doorpi-update-secondary:hover,
-                .doorpi-update-actions .doorpi-update-secondary.nav-focused-el {
-                    background: rgba(70,155,255,0.12);
-                    color: #fff;
+                .doorpi-update-actions button:hover { background: var(--doorpi-shell-focus-fill); }
+                .doorpi-update-actions button:focus {
+                    background: var(--doorpi-shell-focus);
+                    color: #10111d;
+                    outline: 2px solid transparent;
                 }
                 @media (max-width: 720px) {
                     .doorpi-update-prompt { padding: 18px; }
-                    .doorpi-update-shell { padding: 28px; }
+                    .doorpi-update-shell { padding: 1.25em; }
                     .doorpi-update-actions { flex-direction: column; }
-                    .doorpi-update-actions button { width: 100%; }
-                    .doorpi-update-badge {
-                        top: clamp(76px, 9vh, 98px);
-                        left: clamp(24px, 4vw, 60px);
-                    }
+                    .doorpi-update-badge { top: clamp(76px, 9vh, 98px); left: clamp(24px, 4vw, 60px); }
                 }
-            `;
+                @media (prefers-reduced-motion: reduce) {
+                    .doorpi-update-prompt, .doorpi-update-shell { transition: none; }
+                }
+`;
             document.head.appendChild(style);
         }
 
@@ -4142,6 +4039,17 @@
             setStatus,
             evaluate,
             show: () => show(true),
+            back() {
+                if (!isVisible || latestStatus?.forceUpdate) return;
+                dismissCurrentTarget();
+                hide(true);
+            },
+            confirm() {
+                if (!isVisible) return;
+                const button = ensurePrompt().querySelector('button:focus:not(:disabled):not([hidden])');
+                if (button) button.click();
+                else focusPromptPrimary();
+            },
             hide: () => hide(true),
             hasPendingUpdate: () => hasUpdate(latestStatus) && (
                 !!latestStatus?.forceUpdate || targetKey(latestStatus) !== dismissedTarget()
@@ -5034,6 +4942,7 @@
                         const input = document.getElementById('webAppUrlInput');
                         if (input) {
                             input.value = data.text.trim();
+                            input.dispatchEvent(new Event('input', { bubbles: true }));
                             setTimeout(() => document.getElementById('btnAddWebApp')?.focus(), 80);
                         }
                     }
@@ -7135,7 +7044,12 @@ function showUserPicker(users, requireSelection = false) {
                     display: none;
                     align-items: stretch;
                     justify-content: flex-start;
-                    --dq-sidebar-width: calc(480 * var(--doorpi-shell-unit));
+                    --dq-sidebar-width: clamp(347px, 26vw, calc(486 * var(--doorpi-shell-unit)));
+                    --dq-title-size: calc(38 * var(--doorpi-shell-unit));
+                    --dq-label-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+                    --dq-body-size: max(16px, calc(20 * var(--doorpi-shell-unit)));
+                    --dq-detail-size: max(14px, calc(17 * var(--doorpi-shell-unit)));
+                    --dq-row-inset: calc(18 * var(--doorpi-shell-unit));
                     background: var(--doorpi-shell-background);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
@@ -7151,27 +7065,26 @@ function showUserPicker(users, requireSelection = false) {
                     animation: none;
                 }
                 .doorpi-quick-panel.is-menu-only {
-                    background: rgba(3,5,10,.62);
+                    background: linear-gradient(90deg, rgba(3,5,10,.8), rgba(3,5,10,.42) 78%);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
-                    pointer-events: none;
                 }
                 .dq-sidebar {
                     width: var(--dq-sidebar-width);
                     flex: 0 0 var(--dq-sidebar-width);
                     max-width: 48vw;
                     min-width: 0;
-                    padding: clamp(18px, 2.6vh, 40px) calc(26 * var(--doorpi-shell-unit));
-                    margin:clamp(16px, 2vh, 48px);
+                    padding: clamp(16px, 2.4vh, 48px) calc(22 * var(--doorpi-shell-unit));
+                    margin:clamp(16px, 2.5vh, 54px);
                     border: 1px solid var(--doorpi-shell-edge);
                     border-radius:12px;
-                    background: linear-gradient(165deg, #181b24, #11141c 70%);
+                    background: linear-gradient(165deg, #25283c, #141622 56%, #10121d);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
                     box-shadow: 18px 0 56px rgba(0,0,0,.24);
                     display: flex;
                     flex-direction: column;
-                    gap: clamp(7px, 1.2vh, 22px);
+                    gap: clamp(7px, 1.65vh, 32px);
                     overflow-y: auto;
                     scroll-padding-block: 6px;
                     transform-origin: left center;
@@ -7182,25 +7095,35 @@ function showUserPicker(users, requireSelection = false) {
                     from { opacity: 0; transform: translateX(-24px); }
                     to { opacity: 1; transform: translateX(0); }
                 }
-                .dq-brand { display:grid; gap:6px; padding:0 .85rem clamp(6px, 1vh, 16px); }
-                .dq-brand-name { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:500; letter-spacing:.22em; }
-                .dq-title { margin:0; font-size:calc(28 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.02em; }
-                .dq-menu { display:flex; flex-direction:column; gap:2px; margin:0; flex-shrink:0; }
+                .dq-brand {
+                    display:flex;
+                    gap:calc(13 * var(--doorpi-shell-unit));
+                    align-items:center;
+                    padding:.45vh var(--dq-row-inset) 1.15vh;
+                }
+                .dq-brand::before {
+                    content:"";
+                    width:calc(27 * var(--doorpi-shell-unit));
+                    height:calc(32 * var(--doorpi-shell-unit));
+                    background: url("native-assets/doorpi-mark.png") center / contain no-repeat;
+                }
+                .dq-title { margin:0; font-size:calc(32 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.025em; }
+                .dq-menu { display:flex; flex-direction:column; gap:clamp(2px,.28vh,6px); margin:0; flex-shrink:0; }
                 .dq-menu + .dq-menu { padding-top:clamp(6px, 1.1vh, 16px); border-top:1px solid var(--doorpi-shell-edge); }
                 .dq-sidebar-bottom { margin-top:auto; }
                 .dq-menu-group-title {
-                    margin:0 0 2px;
-                    padding-inline:.85rem;
-                    color:var(--doorpi-shell-muted);
-                    font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px);
+                    margin:0 0 .55vh;
+                    padding-inline:var(--dq-row-inset);
+                    color:var(--doorpi-shell-accent);
+                    font-size:var(--dq-detail-size);
                     font-weight:600;
-                    letter-spacing:.06em;
+                    letter-spacing:.025em;
                     line-height:1.25;
                 }
                 .dq-menu-btn {
-                    min-height: clamp(42px, 5.1vh, 84px);
+                    min-height: clamp(42px, 5.96vh, 128px);
                     border: 1px solid transparent;
-                    border-radius: 4px;
+                    border-radius: calc(7 * var(--doorpi-shell-unit));
                     background: transparent;
                     color: var(--doorpi-shell-ink);
                     font: inherit;
@@ -7209,20 +7132,20 @@ function showUserPicker(users, requireSelection = false) {
                     align-items: center;
                     justify-content: space-between;
                     gap: 8px;
-                    padding: 5px .85rem;
+                    padding: 5px var(--dq-row-inset);
                     outline: none;
                     cursor: pointer;
                 }
-                .dq-menu-btn.active { background:#2b2c3c; color:var(--doorpi-shell-ink); border-color:var(--doorpi-shell-edge); box-shadow:inset 2px 0 0 var(--doorpi-shell-accent); }
+                .dq-menu-btn.active { background:rgba(255,255,255,.06); box-shadow:inset 3px 0 0 var(--doorpi-shell-accent); }
                 .dq-menu-btn.nav-focused-el, .dq-menu-btn:focus {
-                    background: var(--doorpi-shell-focus-fill);
-                    color: var(--doorpi-shell-ink);
+                    background: var(--doorpi-shell-focus);
+                    color: var(--doorpi-shell-surface);
                     border-color: var(--doorpi-shell-focus);
-                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
+                    box-shadow:none;
                 }
-                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:max(18px, calc(21 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
+                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:var(--dq-label-size); font-weight:500; line-height:1.2; }
                 .dq-menu-trailing, .dq-menu-open { display:flex; align-items:center; gap:.45em; flex:none; }
-                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px); font-weight:600; }
+                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:var(--dq-detail-size); font-weight:600; }
                 .dq-menu-btn:focus .dq-menu-open { visibility:visible; }
                 .dq-menu-open .gp-face-btn {
                     transition:none;
@@ -7244,6 +7167,8 @@ function showUserPicker(users, requireSelection = false) {
                     padding: clamp(42px, 5vh, 72px) clamp(38px, 4.5vw, 86px);
                     display: flex;
                     flex-direction: column;
+                    font-size:var(--dq-body-size);
+                    scroll-padding-block:3vh;
                     gap: 18px;
                     overflow-x: hidden;
                     overflow-y: auto;
@@ -7253,13 +7178,14 @@ function showUserPicker(users, requireSelection = false) {
                 .dq-content::-webkit-scrollbar { display:none; }
                 @keyframes dqContentIn { from { opacity:.35; transform:translateX(-10px); } to { opacity:1; transform:none; } }
                 .dq-kicker { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:600; letter-spacing:.14em; text-transform:uppercase; }
-                .dq-heading { margin:0; font-size:calc(36 * var(--doorpi-shell-unit)); line-height:1.12; font-weight:400; letter-spacing:-.02em; }
+                .dq-heading { margin:0; font-size:var(--dq-title-size); line-height:1.12; font-weight:450; letter-spacing:-.02em; }
+                .dq-heading:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:5px; }
                 .dq-sub { margin:0; max-width:48ch; color:var(--doorpi-shell-muted); line-height:1.45; font-size:max(17px, calc(18 * var(--doorpi-shell-unit))); }
                 .dq-grid { display:grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap:16px; width:100%; max-width:980px; margin-top:12px; }
                 .dq-grid.connectivity-grid {
-                    grid-template-columns: minmax(0, 360px);
-                    width: min(100%, 380px);
-                    max-width: 380px;
+                    grid-template-columns: minmax(0,1fr);
+                    width: 100%;
+                    max-width: calc(900 * var(--doorpi-shell-unit));
                     justify-content: start;
                 }
                 .dq-card, .dq-action {
@@ -7275,13 +7201,17 @@ function showUserPicker(users, requireSelection = false) {
                 }
                 .dq-card { min-height:178px; padding:22px; display:flex; flex-direction:column-reverse; justify-content:space-between; gap:22px; }
                 .dq-grid.connectivity-grid .dq-card {
-                    flex-direction: column;
-                    justify-content: flex-start;
-                    min-height: 150px;
+                    display:grid;
+                    grid-template-columns:auto minmax(0,1fr) auto;
+                    align-items:center;
+                    min-height:calc(124 * var(--doorpi-shell-unit));
+                    padding:var(--dq-row-inset);
+                    transform:none;
                 }
+                .connectivity-grid .dq-card svg { width:1.5em; stroke-width:1.7; }
+                .connectivity-grid .dq-card p { max-width:none; }
                 .dq-action { min-height:60px; padding:0 18px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
                 .dq-card.nav-focused-el, .dq-action.nav-focused-el, .dq-card:focus, .dq-action:focus {
-                    transform:translateY(-2px);
                     background:var(--doorpi-shell-focus-fill);
                     border-color:var(--doorpi-shell-focus);
                     box-shadow:0 0 0 2px var(--doorpi-shell-focus), inset 0 1px 0 #ffffff24;
@@ -7521,14 +7451,16 @@ function showUserPicker(users, requireSelection = false) {
                 .dq-content.dq-storage-page { height:100vh; max-height:100vh; min-height:0; overflow:hidden; }
                 .dq-storage-page .dq-heading { flex:0 0 auto; }
                 .dq-storage-page .dq-sub { flex:0 0 auto; max-width:880px; }
-                .dq-storage-overview-console { width:min(100%,1680px); min-height:0; flex:1; display:grid; grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); gap:12px; }
-                .dq-storage-overview-console .dq-storage-capacity-panel { min-height:0; padding:clamp(16px,1.6vw,25px); display:grid; grid-template-columns:minmax(300px,.72fr) minmax(520px,1.28fr); grid-template-rows:auto auto auto auto; column-gap:clamp(28px,3vw,52px); row-gap:12px; align-items:center; }
+                .dq-storage-overview-console { width:min(100%,1680px); min-height:0; flex:1; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); gap:12px; }
+                .dq-storage-overview-console .dq-storage-capacity-panel { min-height:0; padding:clamp(16px,1.6vw,25px); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); grid-template-rows:auto auto auto auto; column-gap:2vw; row-gap:10px; align-items:center; }
+                .dq-storage-overview-console .dq-storage-summary { grid-template-columns:repeat(3,minmax(0,1fr)); }
+                .dq-storage-overview-console .dq-storage-stat { border:0; background:none; padding:0; }
                 .dq-storage-drive-strip { grid-column:1 / -1; grid-row:1; min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:clamp(14px,1.5vw,24px); padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.08); }
                 .dq-storage-drive-strip-title { display:grid; gap:4px; min-width:max-content; }
                 .dq-storage-drive-strip-title span { color:rgba(255,255,255,.44); font-size:.68rem; font-weight:720; letter-spacing:.11em; text-transform:uppercase; }
                 .dq-storage-drive-strip-title strong { font-size:1rem; font-weight:590; }
                 .dq-storage-drive-strip .dq-drive-tabs { width:auto; }
-                .dq-storage-drive-strip .dq-drive-tab { flex:0 0 max(240px,calc((100% - 20px)/3)); scroll-snap-align:start; }
+                .dq-storage-drive-strip .dq-drive-tab { flex:0 0 min(100%,max(260px,calc((100% - 20px)/3))); scroll-snap-align:start; }
                 .dq-storage-drive-strip [data-action="refresh-storage"] { min-width:clamp(190px,15vw,250px); min-height:56px; padding-inline:18px; }
                 .dq-storage-overview-console .dq-storage-capacity-main { grid-column:1; grid-row:2 / 4; }
                 .dq-storage-overview-console .dq-storage-capacity-main strong { font-size:clamp(3.2rem,5vw,6rem); white-space:nowrap; }
@@ -7573,7 +7505,7 @@ function showUserPicker(users, requireSelection = false) {
                 .dq-storage-category-detail-head>strong { font-size:clamp(1.4rem,2vw,2.25rem); font-weight:420; }
                 .dq-storage-vertical-list { min-height:0; flex:1; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:7px; padding:1px 7px 8px 1px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.28) transparent; }
                 .dq-storage-vertical-list::-webkit-scrollbar { width:5px; }.dq-storage-vertical-list::-webkit-scrollbar-thumb { background:rgba(255,255,255,.28); border-radius:5px; }
-                .dq-storage-vertical-list[data-storage-detail-scroll]:focus { outline:none; }
+                .dq-storage-vertical-list[data-storage-detail-scroll]:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:3px; }
                 .dq-storage-programs-page .dq-storage-category-detail-panel { padding-right:clamp(18px,2vw,28px); }
                 .dq-storage-programs-page .dq-program-list { width:100%; }
                 .dq-storage-program-search { width:min(100%,420px); min-height:46px; flex:0 0 auto; box-sizing:border-box; padding:0 14px; border:1px solid rgba(255,255,255,.16); border-radius:7px; background:rgba(255,255,255,.05); color:#fff; color-scheme:dark; font:inherit; }
@@ -7582,7 +7514,7 @@ function showUserPicker(users, requireSelection = false) {
                 .dq-program-inline-copy { min-width:0; display:grid; gap:7px; align-content:start; }
                 .dq-program-inline-facts { display:flex; flex-wrap:wrap; gap:7px 18px; color:rgba(255,255,255,.55); font-size:.72rem; }
                 .dq-program-inline-note { margin:0; color:rgba(255,255,255,.47); font-size:.7rem; line-height:1.45; }
-                .dq-program-inline-detail .dq-storage-program-actions { width:auto; min-width:330px; margin:0; align-self:center; }
+                .dq-program-inline-detail .dq-storage-program-actions { width:auto; min-width:0; margin:0; align-self:center; }
                 .dq-program-inline-detail .dq-program-action { min-height:54px; padding:0 20px; font-size:.88rem; font-weight:680; transition:background-color .12s ease,color .12s ease,border-color .12s ease,transform .12s ease; }
                 .dq-program-inline-detail .dq-program-action:focus { background:#fff; color:#0b1020; border-color:#fff; outline:3px solid rgba(255,255,255,.42); outline-offset:3px; box-shadow:0 12px 26px rgba(0,0,0,.3); transform:translateY(-2px); }
                 .dq-program-inline-detail .dq-program-action.danger:focus { background:#fff; color:#0b1020; border-color:#fff; }
@@ -7667,9 +7599,10 @@ function showUserPicker(users, requireSelection = false) {
                 }
 
 /* Use the same quiet surfaces for system tasks; reserve contrast for navigation. */
-.doorpi-quick-panel .dq-power-list { gap:0; max-width:min(36rem,100%); }
+.doorpi-quick-panel .dq-power-list { gap:2px; max-width:min(34em,100%); }
 .doorpi-quick-panel .dq-power-list .dq-action {
-    justify-content:flex-start; min-height:clamp(44px,5.4vh,78px); border:0; border-radius:2px;
+    justify-content:flex-start; min-height:max(52px,6.4vh); border:0; border-radius:4px;
+    font-size:var(--dq-label-size);
     background:transparent; color:var(--doorpi-shell-ink); box-shadow:none;
 }
 .doorpi-quick-panel .dq-power-list .dq-action:nth-child(4) { margin-top:1rem; border-top:1px solid var(--doorpi-shell-edge); }
@@ -7690,7 +7623,6 @@ function showUserPicker(users, requireSelection = false) {
 .doorpi-quick-panel :is(.dq-power-list .dq-action,.dq-storage-console-row,.bt-device-card):is(:focus-visible,.nav-focused-el) :is(span,strong,small,svg) { color:inherit; }
 
 /* Update sources share one navigation strip; the current task precedes its details. */
-.dq-updates-page .dq-heading { font-size:clamp(1.65rem,2.4vw,3rem); }
 .dq-updates-page > :is(.dq-update-tabs,.dq-panel,.dq-list,.dq-actions,.dq-release-notes,.dq-app-grid) { width:min(100%,64rem); }
 .dq-updates-page .dq-update-tabs { gap:clamp(14px,2vw,36px); margin:0; }
 .dq-updates-page .dq-tab { padding-inline:.4rem; }
@@ -7711,7 +7643,7 @@ function showUserPicker(users, requireSelection = false) {
 .dq-update-index .dq-update-entry { grid-template-columns:minmax(0,1fr) auto 1rem; align-items:center; justify-items:start; width:100%; padding:1.15rem 1rem; border:0; border-bottom:1px solid var(--doorpi-shell-edge); border-radius:2px; text-align:left; box-shadow:none; background:transparent; }
 .dq-update-index .dq-update-entry:is(:focus,.nav-focused-el) { transform:none; outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; background:var(--doorpi-shell-focus-fill); }
 .dq-update-heading { display:grid; justify-items:start; gap:.8rem; }
-.dq-update-back { font:inherit; color:var(--doorpi-shell-muted); background:none; border:0; padding:.35rem .5rem; }
+.dq-update-back { font:inherit; color:var(--doorpi-shell-muted); background:none; border:0; padding:.45em .6em; min-height:44px; }
 .dq-update-back:focus { outline:2px solid var(--doorpi-shell-focus); }
 .dq-updates-page > :is(.dq-release-notes,.dq-list,.dq-panel,.dq-actions) { width:min(100%,76rem); }
 .dq-updates-page .dq-app-grid { display:grid; width:min(100%,76rem); grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr)); gap:clamp(14px,1.4vw,22px); }
@@ -7723,6 +7655,78 @@ function showUserPicker(users, requireSelection = false) {
 .dq-updates-page .dq-app-add { grid-column:1 / -1; grid-template-columns:88px minmax(0,1fr); grid-template-rows:1fr; align-items:center; min-height:0; padding:12px 16px; }
 .dq-updates-page .dq-app-add .dq-app-art { width:88px; aspect-ratio:1; min-height:0; border-radius:6px; }
 .dq-updates-page .dq-app-add .dq-app-copy { padding:0 clamp(8px,1vw,16px); }
+
+/* Use the sidebar scale inside the embedded tools, independent of the Home rem scale. */
+.dq-update-entry h3, .dq-storage-category-title strong, .doorpi-quick-panel .shot-empty strong { font-size:var(--dq-label-size); }
+.dq-update-entry p, .dq-updates-page :is(.dq-meta,.dq-release-entry ul,.dq-app-meta,.dq-gpu-guidance p),
+.dq-program-inline-facts, .dq-program-inline-note, .dq-program-intent small, .dq-program-meta,
+.dq-storage-capacity-main small, .dq-storage-capacity-main span, .dq-storage-message, .dq-storage-stat span, .dq-storage-drive-copy small,
+.dq-storage-node-item, .dq-storage-console-copy small, .dq-storage-drive-strip-title span,
+.doorpi-quick-panel :is(.sound-eyebrow,.sound-section-head p,.sound-current-copy span,.sound-device-copy span,
+    .sound-mixer-group-copy small,.sound-drawer-title small,.bt-toggle-row small,.bt-device-section h3,
+    .bt-device-copy span,.bt-detail-data span,.bt-hint,.bt-empty,.shot-storage-label,.shot-empty p) {
+    font-size:var(--dq-detail-size); color:var(--doorpi-shell-muted);
+}
+.dq-update-entry .dq-pill { align-self:center; padding:0; box-shadow:none; text-transform:none; letter-spacing:normal; font-size:var(--dq-detail-size); font-weight:500; }
+.dq-updates-page :is(.dq-release-title,.dq-app-name,.dq-action), .dq-storage-page .dq-action.compact,
+.dq-storage-console-copy strong, .dq-storage-console-value strong, .dq-storage-remove-programs strong, .dq-storage-drive-copy strong,
+.dq-program-inline-detail .dq-program-action, .dq-program-row .dq-storage-value, .dq-storage-stat strong,
+.doorpi-quick-panel :is(.sound-volume-copy,.sound-current-copy strong,.sound-inline-action,.sound-mixer-group-copy strong,
+    .sound-device-copy strong,.sound-drawer-close,.bt-device-copy strong,.bt-toggle-row strong,.shot-storage-path) {
+    font-size:var(--dq-body-size);
+}
+.doorpi-quick-panel .shot-gallery h1 { font-size:var(--dq-title-size); }
+.dq-drive-tab.compact { flex-basis:min(100%,max(265px,16em)); }
+.dq-storage-drive-copy small { white-space:normal; }
+.dq-storage-console-value { display:flex; align-items:center; gap:.75em; }
+.dq-storage-console-value small { font-size:1.2em; }
+.dq-storage-program-search::placeholder { color:var(--doorpi-shell-muted); }
+.doorpi-quick-panel .shot-empty:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; }
+.doorpi-quick-panel .bt-toolbar { grid-template-columns:minmax(0,1fr) minmax(0,.7fr); }
+.doorpi-quick-panel .bt-toggle-row > span:first-child { min-width:0; }
+.doorpi-quick-panel .bt-toggle { flex:none; }
+.doorpi-quick-panel .bt-toggle-row:disabled { opacity:.72; }
+.doorpi-quick-panel .bt-button.primary:not(:focus) { background:var(--doorpi-shell-surface); color:var(--doorpi-shell-ink); }
+.doorpi-quick-panel :is(.bt-toggle-row,.bt-device-menu,.dq-program-main,.sound-volume-card):focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; }
+.doorpi-quick-panel .sound-current-device.empty [data-sound-current-device-volume],
+.doorpi-quick-panel .sound-mixer-heading p { display:none; }
+.doorpi-quick-panel .sound-current-copy strong { white-space:normal; overflow-wrap:anywhere; }
+.doorpi-quick-panel .sound-volume-card.disabled:focus { opacity:.85; }
+.doorpi-quick-panel .sound-volume-copy { color:var(--doorpi-shell-ink); }
+.doorpi-quick-panel .sound-volume-card:focus:not(.disabled) {
+    background:var(--doorpi-shell-focus);
+    box-shadow:none;
+}
+.doorpi-quick-panel .sound-volume-card:focus:not(.disabled) :is(.sound-volume-copy,.sound-volume-copy strong,.sound-volume-label > i) {
+    color:var(--doorpi-shell-surface);
+}
+.doorpi-quick-panel .sound-volume-card:focus .sound-slider-rail { background:#bdc1d4; }
+.doorpi-quick-panel .sound-slider-rail { height:max(6px,.7vh); box-shadow:none; }
+.doorpi-quick-panel .sound-slider-rail i { background:var(--doorpi-shell-accent); box-shadow:none; }
+.doorpi-quick-panel .sound-volume-card:focus .sound-slider-rail i { background:#454d82; }
+.doorpi-quick-panel .sound-mixer-volume:not(:focus):not(.editing) {
+    background:transparent;
+    border-color:transparent;
+    box-shadow:none;
+}
+.doorpi-quick-panel .sound-mixer-volume:not(:focus):hover { background:rgba(255,255,255,.065); }
+.doorpi-quick-panel .sound-mixer-volume { gap:2px; min-height:0; padding:8px 12px; }
+.doorpi-quick-panel .sound-mixer-panel { background:none; padding:6px 0; }
+.doorpi-quick-panel .sound-mixer { gap:10px; }
+/* The input map moves horizontally between the two mixer groups. */
+.doorpi-quick-panel :is(.sound-system-list,.sound-overview) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.doorpi-quick-panel .sound-mixer-group.control { padding:0; border:0; }
+@media (max-height:800px), (max-width:1150px) {
+    .doorpi-quick-panel .sound-panel { gap:7px; padding:12px; }
+    .doorpi-quick-panel .sound-mixer-panel { padding:0; }
+    .doorpi-quick-panel .sound-mixer-heading { padding-bottom:6px; }
+    .doorpi-quick-panel .sound-mixer-group { gap:6px; }
+    .doorpi-quick-panel .sound-current-device { padding:6px; min-height:56px; }
+    .doorpi-quick-panel .sound-mixer-group-copy small { display:none; }
+    .dq-program-inline-detail { padding-inline:12px; gap:10px; }
+    .dq-program-inline-detail .dq-program-action { padding-inline:12px; }
+    .dq-storage-stat span { letter-spacing:normal; text-transform:none; }
+}
 `;
             document.head.appendChild(s);
         }
@@ -7745,6 +7749,20 @@ function showUserPicker(users, requireSelection = false) {
             overlay = document.createElement('div');
             overlay.id = 'doorpiQuickPanel';
             overlay.className = 'doorpi-quick-panel doorpi-manager-overlay';
+            overlay.setAttribute('role', 'dialog');
+            overlay.setAttribute('aria-modal', 'true');
+            overlay.setAttribute('aria-labelledby', 'dq-panel-title');
+            overlay.addEventListener('keydown', event => {
+                if (event.key !== 'Tab' || event.defaultPrevented) return;
+                const scope = event.target.closest('[aria-modal="true"]') || overlay;
+                const items = [...scope.querySelectorAll('button,input,select,[tabindex="0"]')]
+                    .filter(el => el.tabIndex >= 0 && !el.disabled && el.offsetWidth && el.offsetHeight && !el.closest('[inert]'));
+                const index = items.indexOf(document.activeElement);
+                if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
+                    event.preventDefault();
+                    (event.shiftKey ? items.at(-1) : items[0])?.focus();
+                }
+            });
             overlay.dataset.required = 'false';
             overlay.addEventListener('click', (e) => {
                 if (e.target !== overlay) return;
@@ -7895,7 +7913,7 @@ function showUserPicker(users, requireSelection = false) {
                 ]]
             ];
             const row = ([id, label]) => `
-                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
+                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" aria-current="${section === id}" tabindex="0">
                     <span class="dq-menu-label">${t(label)}</span>
                     <span class="dq-menu-trailing" aria-hidden="true">
                         ${id === 'updates' ? updateDot : ''}
@@ -7904,7 +7922,7 @@ function showUserPicker(users, requireSelection = false) {
                 </button>`;
             return `
                 <aside class="dq-sidebar">
-                    <header class="dq-brand"><h2 class="dq-title">${t('quickPanel')}</h2></header>
+                    <header class="dq-brand"><h2 class="dq-title" id="dq-panel-title">${t('quickPanel')}</h2></header>
                     ${groups.map(([title, entries]) => `
                         <section class="dq-menu" aria-labelledby="dq-group-${title}">
                             <h3 class="dq-menu-group-title" id="dq-group-${title}">${t(title)}</h3>
@@ -7974,7 +7992,6 @@ function showUserPicker(users, requireSelection = false) {
         function soundContent() {
             return `
                 <section class="dq-content">
-                    <div class="dq-kicker">${t('quickPanel')}</div>
                     <h1 class="dq-heading">${t('soundTitle')}</h1>
                     ${window.DoorpiSoundUI?.render?.('quick') || ''}
                 </section>
@@ -7984,11 +8001,13 @@ function showUserPicker(users, requireSelection = false) {
         function connectivityHub() {
             return `
                 <section class="dq-content">
-                    <div class="dq-kicker">${t('quickPanel')}</div>
                     <h1 class="dq-heading">${t('navSetConnectivity')}</h1>
-                    <p class="dq-sub">${t('quickConnectivityDesc')}</p>
                     <div class="dq-grid connectivity-grid">
-                        <button class="dq-card" data-connectivity-view="bluetooth" tabindex="0"><div><h3>Bluetooth</h3><p>${t('bluetoothSettingsDesc')}</p></div></button>
+                        <button class="dq-card" data-connectivity-view="bluetooth" tabindex="0">
+                            ${iconSvg('connectivity')}
+                            <div><h3>Bluetooth</h3><p>${t('bluetoothSettingsDesc')}</p></div>
+                            ${iconSvg('arrowRight')}
+                        </button>
                     </div>
                 </section>`;
         }
@@ -8389,7 +8408,7 @@ function showUserPicker(users, requireSelection = false) {
             });
             requestAnimationFrame(() => {
                 const target = opening && focusAction
-                    ? overlay.querySelector(`[data-confirm-uninstall="${CSS.escape(id)}"]`)
+                    ? overlay.querySelector(`[data-cancel-storage-program="${CSS.escape(id)}"]`)
                     : overlay.querySelector(`[data-storage-program="${CSS.escape(id)}"]`);
                 target?.focus();
             });
@@ -8443,9 +8462,7 @@ function showUserPicker(users, requireSelection = false) {
                 selectedStorageProgramId = '';
             const knownProgramBytes = programs.reduce((sum, program) => sum + Math.max(0, Number(program.sizeBytes || 0)), 0);
             return `<section class="dq-content dq-storage-page dq-storage-programs-page">
-                <div class="dq-kicker">Armazenamento</div>
                 <h1 class="dq-heading">${t('quickRemovePrograms')}</h1>
-                <p class="dq-sub">Software registrado no Windows. Selecione um item para ver seus detalhes e opções.</p>
                 <div class="dq-storage-level-toolbar"><button class="dq-storage-back" data-storage-view="overview" tabindex="0">‹ Uso do disco</button><div class="dq-drive-tabs">${drives.map(item => storageDriveTabMarkup(item, drive, true)).join('')}</div><button class="dq-action compact" data-action="refresh-programs" tabindex="0"><span class="dq-action-label">Atualizar</span><span class="dq-action-ico">${iconSvg('refresh')}</span></button></div>
                 <section class="dq-storage-category-detail-panel"><header class="dq-storage-category-detail-head"><div><span class="dq-storage-kicker">Nesta unidade</span><h2 data-storage-program-count aria-live="polite">${programs.length} ${programs.length === 1 ? 'programa' : 'programas'}</h2></div><strong data-storage-program-total>${esc(storageSizeText(knownProgramBytes, 'Tamanho não informado'))}</strong></header>
                     <input class="dq-storage-program-search" data-storage-program-search type="search" autocomplete="off" spellcheck="false" aria-label="${esc(t('storageSearchPrograms'))}" placeholder="${esc(t('storageSearchPrograms'))}" value="${esc(storageProgramQuery)}" />
@@ -8552,11 +8569,14 @@ function showUserPicker(users, requireSelection = false) {
             const el = document.activeElement;
             if (!el?.closest?.('#doorpiQuickPanel')) return null;
             if (el.matches('.dq-release-notes')) return '.dq-release-notes';
+            if (el.dataset?.updaterId) return `[data-action="${el.dataset.action}"][data-updater-id="${CSS.escape(el.dataset.updaterId)}"]`;
             if (el.dataset?.action) return `[data-action="${el.dataset.action}"]`;
             if (el.dataset?.updateView) return `[data-update-view="${el.dataset.updateView}"]`;
             if (el.dataset?.storageView) return `[data-storage-view="${el.dataset.storageView}"]`;
             if (el.dataset?.storageRoot) return `[data-storage-root="${CSS.escape(el.dataset.storageRoot)}"]`;
             if (el.dataset?.storageCategory) return `[data-storage-category="${CSS.escape(el.dataset.storageCategory)}"]`;
+            if (el.dataset?.storageOpenCategory) return `[data-storage-open-category="${CSS.escape(el.dataset.storageOpenCategory)}"]`;
+            if (el.matches('[data-storage-open-programs]')) return '[data-storage-open-programs]';
             if (el.matches('[data-storage-program-search]')) return '[data-storage-program-search]';
             if (el.dataset?.storageProgram) return `[data-storage-program="${CSS.escape(el.dataset.storageProgram)}"]`;
             if (el.dataset?.cancelStorageProgram) return `[data-cancel-storage-program="${CSS.escape(el.dataset.cancelStorageProgram)}"]`;
@@ -8642,6 +8662,7 @@ function showUserPicker(users, requireSelection = false) {
                 window.DoorpiControls?.open?.();
                 return;
             }
+            if (section === 'storage' && !sameSection) storageView = 'overview';
             if (section === 'connectivity' && !sameSection) connectivityView = 'hub';
             if (section === 'updates' && !sameSection) updateView = 'hub';
             if (section === 'screenshots') {
@@ -8651,8 +8672,9 @@ function showUserPicker(users, requireSelection = false) {
                 return;
             }
             depth = 'content';
-            if (sameSection && depth === 'content') {
-                const target = document.getElementById('doorpiQuickPanel')?.querySelector(contentFocusFor(section));
+            if (sameSection) {
+                const overlay = document.getElementById('doorpiQuickPanel');
+                const target = contentTarget(overlay.querySelector('.dq-content'), overlay.dataset.returnFocus);
                 if (target) {
                     target.focus();
                     return;
@@ -8662,8 +8684,21 @@ function showUserPicker(users, requireSelection = false) {
             requestSectionStatusAfterPaint(section);
         }
 
+        function contentTarget(root, selector) {
+            if (!root) return null;
+            const enabled = query => query && [...root.querySelectorAll(query)]
+                .find(el => !el.disabled && !el.hidden && !el.closest('[hidden],[inert]') && el.tabIndex >= 0);
+            const action = enabled(selector) || enabled(contentFocusFor(section));
+            if (action) return action;
+            // Keep focus inside loading or unavailable pages until a control becomes ready.
+            const heading = root.querySelector('h1');
+            if (heading) heading.tabIndex = -1;
+            return heading;
+        }
+
         function render(focusSelector) {
             const overlay = ensure();
+            delete overlay.dataset.returnFocus;
             overlay.classList.toggle('is-menu-only', !section);
             const previousNotes = overlay.querySelector('.dq-release-notes');
             const notesOffset = previousNotes?.scrollTop || 0;
@@ -8676,12 +8711,14 @@ function showUserPicker(users, requireSelection = false) {
                 sidebarEl.addEventListener('animationend', () => overlay.classList.add('has-opened'), { once: true });
             }
             const requested = focusSelector ? overlay.querySelector(focusSelector) : null;
-            const target = requested && !requested.disabled && !requested.hidden ? requested :
-                overlay.querySelector('.dq-tab.active, .dq-menu-btn.active') || overlay.querySelector('button');
+            const target = requested?.matches('.dq-menu-btn') ? requested :
+                contentTarget(overlay.querySelector('.dq-content'), focusSelector) || overlay.querySelector('button');
             requestAnimationFrame(() => {
                 const executionLockOpen = document.getElementById('gameLaunchOverlay')
                     ?.classList.contains('execution-lock-visible');
-                if (!window.isSessionConflictPopupOpen?.() && !executionLockOpen) target?.focus();
+                if (!api.isOpen() || window.isSessionConflictPopupOpen?.() || executionLockOpen) return;
+                if (target?.isConnected) target.focus();
+                else if (document.activeElement === document.body) contentTarget(overlay.querySelector('.dq-content'), focusSelector)?.focus();
             });
         }
 
@@ -8700,20 +8737,24 @@ function showUserPicker(users, requireSelection = false) {
             window.DoorpiSoundUI?.bind?.(root, 'quick', focusSelector => render(focusSelector));
         }
 
-        function patchBluetoothContent() {
+        function replaceDeviceContent(markup, bind) {
             const overlay = document.getElementById('doorpiQuickPanel');
             const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'connectivity' || connectivityView !== 'bluetooth') return;
+            if (!current || !api.isOpen()) return;
+            const restore = current.contains(document.activeElement);
             const focusSelector = currentFocusSelector();
             const template = document.createElement('template');
-            template.innerHTML = bluetoothContent().trim();
+            template.innerHTML = markup().trim();
             const next = template.content.firstElementChild;
             current.replaceWith(next);
-            wireBluetooth(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.bluetooth-focus');
-                target?.focus();
-            });
+            bind(next);
+            // A status refresh must not pull the cursor back from the sidebar or a modal.
+            if (restore && document.activeElement === document.body) contentTarget(next, focusSelector)?.focus();
+        }
+
+        function patchBluetoothContent() {
+            if (section === 'connectivity' && connectivityView === 'bluetooth')
+                replaceDeviceContent(bluetoothContent, wireBluetooth);
         }
 
         function scheduleBluetoothContentPatch(immediate = false) {
@@ -8732,35 +8773,12 @@ function showUserPicker(users, requireSelection = false) {
         }
 
         function patchWifiContent() {
-            const overlay = document.getElementById('doorpiQuickPanel');
-            const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'connectivity' || connectivityView !== 'wifi') return;
-            const focusSelector = currentFocusSelector();
-            const template = document.createElement('template');
-            template.innerHTML = wifiContent().trim();
-            const next = template.content.firstElementChild;
-            current.replaceWith(next);
-            wireWifi(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.wifi-focus');
-                target?.focus();
-            });
+            if (section === 'connectivity' && connectivityView === 'wifi')
+                replaceDeviceContent(wifiContent, wireWifi);
         }
 
         function patchSoundContent() {
-            const overlay = document.getElementById('doorpiQuickPanel');
-            const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'sound') return;
-            const focusSelector = currentFocusSelector();
-            const template = document.createElement('template');
-            template.innerHTML = soundContent().trim();
-            const next = template.content.firstElementChild;
-            current.replaceWith(next);
-            wireSound(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.sound-focus');
-                target?.focus();
-            });
+            if (section === 'sound') replaceDeviceContent(soundContent, wireSound);
         }
 
         function wireStorageCategoryButtons(root) {
@@ -8826,6 +8844,9 @@ function showUserPicker(users, requireSelection = false) {
             const categories = Array.isArray(drive.categories) ? drive.categories : [];
             const consoleList = contentEl.querySelector('.dq-storage-console-list');
             if (consoleList) {
+                const previous = consoleList.querySelectorAll('[data-storage-overview-category]');
+                if (previous.length !== categories.length || categories.some((item, i) => item.key !== previous[i].dataset.storageOverviewCategory))
+                    return false;
                 const categoryMap = new Map(categories.map(category => [category?.key || '', category]));
                 consoleList.querySelectorAll('[data-storage-overview-category]').forEach(row => {
                     const category = categoryMap.get(row.dataset.storageOverviewCategory || '');
@@ -8918,16 +8939,20 @@ function showUserPicker(users, requireSelection = false) {
             const total = contentEl.querySelector('[data-storage-program-total]');
             if (count) count.textContent = `${programs.length} ${programs.length === 1 ? 'programa' : 'programas'}`;
             if (total) total.textContent = storageSizeText(bytes, 'Tamanho não informado');
-            const focusedId = document.activeElement?.closest?.('.dq-program-row')?.querySelector('[data-storage-program]')?.dataset.storageProgram || '';
+            const focusedRow = document.activeElement?.closest?.('.dq-program-row');
+            const focusedId = focusedRow?.querySelector('[data-storage-program]')?.dataset.storageProgram || '';
+            const focusedIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
+            const selector = focusedRow && currentFocusSelector();
             const scrollTop = resetScroll ? 0 : list.scrollTop;
             list.innerHTML = storageProgramListMarkup(programs);
             list.scrollTop = scrollTop;
-            if (focusedId) requestAnimationFrame(() => {
-                const next = list.querySelector(`[data-storage-program="${CSS.escape(focusedId)}"]`)
-                    || list.querySelector('[data-storage-program]')
+            if (focusedId && document.activeElement === document.body) {
+                const next = (selector && list.querySelector(selector + ':not(:disabled)'))
+                    || list.querySelector(`[data-storage-program="${CSS.escape(focusedId)}"]`)
+                    || list.children[Math.min(focusedIndex, programs.length - 1)]?.querySelector('[data-storage-program]')
                     || contentEl.querySelector('[data-storage-program-search]');
                 next?.focus();
-            });
+            }
             return true;
         }
 
@@ -8939,7 +8964,6 @@ function showUserPicker(users, requireSelection = false) {
             if (icon) icon.innerHTML = iconSvg('refresh', 'dq-spin');
             const sub = document.getElementById('doorpiQuickPanel')?.querySelector('.dq-sub');
             if (sub && message) sub.textContent = message;
-            btn.focus();
         }
 
         function patchCheckingStatus(kind, status) {
@@ -9004,6 +9028,40 @@ function showUserPicker(users, requireSelection = false) {
             return best;
         }
 
+        function handleQuickFocus(event) {
+            const overlay = event.currentTarget;
+            const target = event.target;
+            if (!(target instanceof HTMLElement)) return;
+            if (target.closest('.dq-sidebar')) {
+                depth = 'menu';
+                return;
+            }
+            if (!target.closest('.dq-content')) return;
+            depth = 'content';
+            overlay.dataset.returnFocus = currentFocusSelector() || '';
+            requestAnimationFrame(() => {
+                if (target !== document.activeElement) return;
+                const programList = target.closest('.dq-storage-vertical-list');
+                if (programList) {
+                    const row = target.closest('.dq-program-row');
+                    const itemRect = (row && row.offsetHeight <= programList.clientHeight ? row : target).getBoundingClientRect();
+                    const listRect = programList.getBoundingClientRect();
+                    const maxScroll = Math.max(0, programList.scrollHeight - programList.clientHeight);
+                    const top = Math.max(0, Math.min(maxScroll,
+                        programList.scrollTop + itemRect.top - listRect.top
+                        - (programList.clientHeight - itemRect.height) / 2));
+                    programList.scrollTop = top;
+                    return;
+                }
+                const screenshotCard = target.closest('.shot-game-card, .shot-photo-card, [data-shot-back-games], [data-shot-folder]');
+                if (screenshotCard) {
+                    window.DoorpiScreenshotGallery?.revealFocus?.(screenshotCard);
+                    return;
+                }
+                target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            });
+        }
+
         function wire(overlay) {
             window.DoorpiScreenshotGallery?.wire?.(overlay.querySelector('.dq-screenshot-shell'), 'quick');
             wireBluetooth(overlay.querySelector('.dq-content'));
@@ -9018,29 +9076,7 @@ function showUserPicker(users, requireSelection = false) {
                     patchStorageProgramsList(true);
                 });
             }
-            overlay.onfocusin = event => {
-                const target = event.target;
-                if (!(target instanceof HTMLElement) || !target.closest('.dq-content')) return;
-                requestAnimationFrame(() => {
-                    const programList = target.closest('.dq-storage-vertical-list');
-                    if (programList) {
-                        const itemRect = target.getBoundingClientRect();
-                        const listRect = programList.getBoundingClientRect();
-                        const maxScroll = Math.max(0, programList.scrollHeight - programList.clientHeight);
-                        const top = Math.max(0, Math.min(maxScroll,
-                            programList.scrollTop + itemRect.top - listRect.top
-                            - (programList.clientHeight - itemRect.height) / 2));
-                        programList.scrollTop = top;
-                        return;
-                    }
-                    const screenshotCard = target.closest('.shot-game-card, .shot-photo-card, [data-shot-back-games], [data-shot-folder]');
-                    if (screenshotCard) {
-                        window.DoorpiScreenshotGallery?.revealFocus?.(screenshotCard);
-                        return;
-                    }
-                    target.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-                });
-            };
+            overlay.addEventListener('focusin', handleQuickFocus);
             overlay.querySelectorAll('[data-section]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     enterSection(btn.dataset.section || 'updates');
@@ -9202,6 +9238,7 @@ function showUserPicker(users, requireSelection = false) {
                 ? initialSection
                 : null;
             section = requestedSection;
+            storageView = 'overview';
             updateView = 'hub';
             connectivityView = 'hub';
             depth = requestedSection ? 'content' : 'menu';
@@ -9267,6 +9304,11 @@ function showUserPicker(users, requireSelection = false) {
                 return true;
             }
             if (section === 'storage' && storageView === 'programs') {
+                const expanded = document.querySelector('#doorpiQuickPanel [data-storage-program-detail]');
+                if (expanded && !storageUninstallerIsActive(selectedStorageProgramId)) {
+                    toggleStorageProgramExpansion(document.getElementById('doorpiQuickPanel'), selectedStorageProgramId, false);
+                    return true;
+                }
                 storageView = 'overview';
                 pendingUninstallId = '';
                 render('[data-storage-open-programs]');
@@ -9298,9 +9340,10 @@ function showUserPicker(users, requireSelection = false) {
                 return true;
             }
             if (section === 'connectivity' && connectivityView !== 'hub') {
+                const previous = connectivityView;
                 connectivityView = 'hub';
                 depth = 'content';
-                render('.dq-card');
+                render(`[data-connectivity-view="${previous}"]`);
                 return true;
             }
             if (depth === 'content') {
@@ -9337,6 +9380,15 @@ function showUserPicker(users, requireSelection = false) {
                 }
             }
             if (section === 'screenshots') return window.DoorpiScreenshotGallery?.moveGalleryFocus?.(direction) === true;
+            // The output action sits below the master slider, but belongs to the right column.
+            if (section === 'sound' && active?.closest('.sound-overview')) {
+                if (direction === 'UP') return true;
+                if (direction === 'DOWN') {
+                    const group = active.closest('.sound-master-panel') ? 'space' : 'control';
+                    active.closest('.sound-main')?.querySelector(`[data-sound-mixer-group="${group}"] .sound-volume-card`)?.focus();
+                    return true;
+                }
+            }
             if (section === 'sound' && window.DoorpiSoundUI?.handleDirection?.('quick', direction)) return true;
             if (section === 'updates' && active?.matches('.dq-release-notes') && (direction === 'DOWN' || direction === 'UP')) {
                 const down = direction === 'DOWN';
@@ -9399,7 +9451,7 @@ function showUserPicker(users, requireSelection = false) {
                 const refresh = panel?.querySelector('[data-action="refresh-storage"]');
                 const drives = Array.from(panel?.querySelectorAll('.dq-drive-tab') || []);
                 const activeDrive = panel?.querySelector('.dq-drive-tab.active');
-                const firstCategory = panel?.querySelector('.dq-storage-console-row');
+                const firstCategory = panel?.querySelector('.dq-storage-console-row, .dq-storage-remove-programs');
                 const focusDrive = target => {
                     if (!target) return;
                     target.focus();
@@ -9444,7 +9496,7 @@ function showUserPicker(users, requireSelection = false) {
             }
             if (section === 'storage' && active?.classList?.contains('dq-storage-remove-programs') && direction === 'UP') {
                 const rows = Array.from(document.querySelectorAll('#doorpiQuickPanel .dq-storage-console-row'));
-                rows[rows.length - 1]?.focus();
+                (rows.at(-1) || document.querySelector('#doorpiQuickPanel .dq-drive-tab.active'))?.focus();
                 return true;
             }
             if (section === 'storage' && active?.closest?.('.dq-storage-program-manager')) {
@@ -9485,7 +9537,7 @@ function showUserPicker(users, requireSelection = false) {
                 }
                 if (direction === 'RIGHT') {
                     const contentItems = getQuickPanelContentItems();
-                    const target = findContentTargetToRight(active, contentItems) || contentItems[0];
+                    const target = findContentTargetToRight(active, contentItems);
                     target?.focus();
                     return true;
                 }
@@ -9555,7 +9607,7 @@ function showUserPicker(users, requireSelection = false) {
                         : storageView === 'category'
                             ? patchStorageCategoryDetail()
                             : true;
-                    if (!patched) render('.dq-drive-tab.active');
+                    if (!patched) render(currentFocusSelector() || contentFocusFor(section));
                 }
             },
             setStoragePrograms(status) {
@@ -9702,25 +9754,23 @@ function showUserPicker(users, requireSelection = false) {
         const overlay = document.createElement('div');
         overlay.id = 'emulatorDiscSelector';
         overlay.className = 'doorpi-manager-overlay';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;background:rgba(5,7,17,.82);backdrop-filter:blur(14px);padding:36px;';
         const artwork = item.staticVertical || item.vertical || '';
         overlay.innerHTML = `
-            <section role="dialog" aria-modal="true" aria-labelledby="emulatorDiscSelectorTitle" style="width:min(760px,92vw);max-height:min(760px,88vh);display:grid;grid-template-columns:${artwork ? '190px minmax(0,1fr)' : 'minmax(0,1fr)'};gap:28px;padding:28px;border:1px solid rgba(255,255,255,.18);border-radius:18px;background:linear-gradient(145deg,rgba(34,39,59,.98),rgba(15,19,34,.98));box-shadow:0 28px 80px rgba(0,0,0,.5);color:#fff;">
-                ${artwork ? `<img src="${_escapeDiscSelectorText(artwork)}" alt="" style="width:190px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;background:rgba(255,255,255,.06);">` : ''}
-                <div style="min-width:0;display:flex;flex-direction:column;">
-                    <div style="font-size:14px;letter-spacing:.09em;text-transform:uppercase;color:rgba(255,255,255,.6);">Selecione o disco</div>
-                    <h2 id="emulatorDiscSelectorTitle" style="margin:7px 0 6px;font-size:28px;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escapeDiscSelectorText(item.name || 'Jogo')}</h2>
-                    <p style="margin:0 0 20px;color:rgba(255,255,255,.66);">Qual disco deseja iniciar?</p>
-                    <div style="display:flex;flex-direction:column;gap:10px;overflow-y:auto;padding:3px;">
+            <section role="dialog" aria-modal="true" aria-labelledby="emulatorDiscSelectorTitle" class="disc-picker">
+                ${artwork ? `<img src="${_escapeDiscSelectorText(artwork)}" alt="">` : ''}
+                <div class="disc-picker-body">
+                    ${item.name ? `<span>${t('emulatorDiscPicker')}</span>` : ''}
+                    <h2 id="emulatorDiscSelectorTitle">${_escapeDiscSelectorText(item.name || t('emulatorDiscPicker'))}</h2>
+                    <div class="disc-picker-list">
                         ${discPaths.map((path, index) => {
-                            const fileName = String(path).split(/[\\/]/).pop() || path;
-                            return `<button type="button" class="emulator-disc-option" data-disc-index="${index}" tabindex="0" style="display:flex;align-items:center;gap:16px;width:100%;padding:14px 16px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.055);color:#fff;text-align:left;cursor:pointer;">
-                                <strong style="flex:0 0 auto;font-size:16px;">Disco ${index + 1}</strong>
-                                <span title="${_escapeDiscSelectorText(fileName)}" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,.58);font-size:13px;">${_escapeDiscSelectorText(fileName)}</span>
+                            const fileName = _escapeDiscSelectorText(String(path).split(/[\\/]/).pop() || path);
+                            return `<button type="button" class="emulator-disc-option" data-disc-index="${index}">
+                                <strong>${t('emulatorDiscLabel', index + 1)}</strong>
+                                <span title="${fileName}">${fileName}</span>
                             </button>`;
                         }).join('')}
                     </div>
-                    <button type="button" id="emulatorDiscSelectorCancel" tabindex="0" data-gamepad-hint="cancel" style="align-self:flex-end;margin-top:20px;padding:10px 18px;border:0;border-bottom:2px solid rgba(255,255,255,.3);background:transparent;color:#fff;font-weight:700;cursor:pointer;">Voltar</button>
+                    <button type="button" id="emulatorDiscSelectorCancel" data-gamepad-hint="cancel">${t('btnBackLabel')}</button>
                 </div>
             </section>`;
 
@@ -9737,6 +9787,18 @@ function showUserPicker(users, requireSelection = false) {
         });
         overlay.querySelector('#emulatorDiscSelectorCancel')?.addEventListener('click', () => window.closeEmulatorDiscSelector(true));
         overlay.addEventListener('keydown', event => {
+            if (event.key === 'Tab' || event.key.startsWith('Arrow')) {
+                event.preventDefault();
+                event.stopPropagation();
+                const buttons = [...overlay.querySelectorAll('button')];
+                const current = buttons.indexOf(document.activeElement);
+                const delta = event.key === 'Tab' ? (event.shiftKey ? -1 : 1)
+                    : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+                const next = event.key === 'Tab' ? (current + delta + buttons.length) % buttons.length
+                    : Math.max(0, Math.min(buttons.length - 1, current + delta));
+                buttons[next].focus();
+                return;
+            }
             if (event.key !== 'Escape' && event.key !== 'Backspace' && event.key !== 'BrowserBack') return;
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -9944,28 +10006,16 @@ function showUserPicker(users, requireSelection = false) {
 
     const _TAB_MAP = { 'apps': 0, 'media-apps': 1, 'stores': 2, 'emulators': 3, 'folders': 4 };
     const _VIEW_MAP = { 'apps': 'view-apps', 'media-apps': 'view-media-apps', 'stores': 'view-stores', 'emulators': 'view-emulators', 'folders': 'view-folders' };
-    let _pendingAddModalContentFocus = '';
-    let _addModalUserInteracted = false;
-
-    function focusAddModalContent(tabId, options = {}) {
+    // Only an explicit tab change enters the content. Background refreshes restore their own target.
+    function focusAddModalContent(tabId) {
         if (!isModalOpen) return false;
-        const modal = document.getElementById('addGameContainer');
-        // A abertura pode posicionar o foco uma única vez. Depois que o usuário ou
-        // a navegação por controle já entrou no modal, uma resposta de cache nunca
-        // pode roubar esse foco e mandá-lo para o primeiro card.
-        if (modal?.contains(document.activeElement)) {
-            _pendingAddModalContentFocus = '';
-            return false;
-        }
         const activeView = document.querySelector('.view-section.active')?.id;
-        const allowFallback = options.allowFallback === true;
-        const scrollBehavior = options.behavior || 'instant';
         let target = null;
 
         if (tabId === 'apps' && activeView === 'view-apps') {
-            target = document.querySelector('#appList .app-item:not(.already-added)');
-            if (!target && allowFallback) {
-                target = document.querySelector('.filter-bar .filter-btn.active')
+            target = document.querySelector('#appList .app-item:not(.already-added):not([hidden])');
+            if (!target) {
+                target = document.getElementById('gameNameSearch')
                     || document.querySelector('.filter-bar .filter-btn')
                     || document.querySelector('#view-apps .action-buttons button');
             }
@@ -9975,8 +10025,8 @@ function showUserPicker(users, requireSelection = false) {
                     || document.getElementById('webAppUrlInput')
                     || document.querySelector('#mediaAppSubtabs .subtab.active');
             } else {
-                target = document.querySelector('#appListMedia .app-item:not(.already-added)')
-                    || document.getElementById('btnSearchMedia')
+                target = document.querySelector('#appListMedia .app-item:not(.already-added):not([hidden])')
+                    || document.getElementById('exeNameSearch')
                     || document.querySelector('#mediaAppSubtabs .subtab.active');
             }
         } else if (tabId === 'stores' && activeView === 'view-stores') {
@@ -9992,8 +10042,7 @@ function showUserPicker(users, requireSelection = false) {
 
         if (!target) return false;
         target.focus({ preventScroll: true });
-        target.scrollIntoView?.({ behavior: scrollBehavior, block: 'nearest', inline: 'nearest' });
-        _pendingAddModalContentFocus = '';
+        target.scrollIntoView?.({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
         return true;
     }
 
@@ -10006,20 +10055,11 @@ function showUserPicker(users, requireSelection = false) {
         });
     }
 
-    function queueAddModalContentFocus(tabId) {
-        _pendingAddModalContentFocus = tabId;
-        requestAnimationFrame(() => {
-            if (!_addModalUserInteracted) focusAddModalContent(tabId);
-        });
-        window.setTimeout(() => {
-            if (!_addModalUserInteracted) focusAddModalContent(tabId, { allowFallback: true });
-        }, 160);
-    }
-
     function switchTab(tabId) {
         document.querySelectorAll('.menu-tab').forEach((btn, i) => {
             const id = Object.keys(_TAB_MAP)[i];
             btn.classList.toggle('active', id === tabId);
+            btn.setAttribute('aria-current', String(id === tabId));
         });
         document.querySelectorAll('.view-section').forEach(v => {
             v.classList.remove('active');
@@ -10067,7 +10107,9 @@ function showUserPicker(users, requireSelection = false) {
             if (mediaAppActions) mediaAppActions.style.display = 'none';
             window.openEmulatorsView?.();
         }
-        queueAddModalContentFocus(tabId);
+        if (!focusAddModalContent(tabId)) {
+            document.querySelector('#addGameContainer .menu-tab.active')?.focus({ preventScroll: true });
+        }
     }
     /* Seção: Filtros e barra de filtros */
     currentSourceFilter = ['all'];
@@ -10089,6 +10131,10 @@ window.setInlineScanStatus = function (isScanning, text) {
             statusEl.classList.remove('visible');
         }
     }
+    if (!isScanning && isModalOpen) {
+        const list = document.querySelector('.view-section.active .app-scan-empty')?.parentElement;
+        if (list) _renderEmptyInstalledAppsList(list);
+    }
 };
 
 function buildFilterBar(apps) {
@@ -10105,12 +10151,15 @@ function buildFilterBar(apps) {
         return appPool.filter(a => sources.includes(a.Source || a.source)).length;
     };
 
+    currentSourceFilter = currentSourceFilter.filter(key => keys.includes(key));
+    if (!currentSourceFilter.length) currentSourceFilter = ['all'];
+
     let html = keys.map(k => {
         const isActive = currentSourceFilter.includes(k);
         const label = typeof t === 'function' ? t('filterLabels.' + k) : k;
         const count = sourceCount(k);
         return `
-                <button class="filter-btn ${isActive ? 'active' : ''}" tabindex="0" data-source="${escapeHtml(k)}" aria-label="${escapeHtml(label)}: ${count}">
+                <button class="filter-btn ${isActive ? 'active' : ''}" tabindex="0" aria-pressed="${isActive}" data-source="${escapeHtml(k)}" aria-label="${escapeHtml(label)}: ${count}">
                     <span class="filter-label">${escapeHtml(label)}</span>
                     <span class="filter-count">${count}</span>
                 </button>
@@ -10145,30 +10194,57 @@ function buildFilterBar(apps) {
                 if (currentSourceFilter.length === 0) currentSourceFilter = ['all'];
             }
 
-            applyFilterAndRender();
-
-            setTimeout(() => {
-                const alvo = document.querySelector(`.filter-bar .filter-btn[data-source="${clicked}"]`);
-                if (alvo) alvo.focus();
-                else document.querySelector('.filter-bar .filter-btn')?.focus();
-            }, 10);
+            for (const filter of bar.querySelectorAll('.filter-btn')) {
+                const active = currentSourceFilter.includes(filter.dataset.source);
+                filter.classList.toggle('active', active);
+                filter.setAttribute('aria-pressed', String(active));
+            }
+            _filterInstalledRows(document.getElementById('appList'), true);
+            btn.focus({ preventScroll: true });
         })
     );
 }
 
-    function applyFilterAndRender() {
-        let filtered;
+    function _normalizeInstalledName(value) {
+        return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+    }
 
-        if (currentSourceFilter.includes('all')) {
-            filtered = allInstalledApps;
-        } else {
-            const allowedPlatforms = currentSourceFilter.flatMap(f => FILTER_SOURCES[f]);
-            filtered = allInstalledApps.filter(a => allowedPlatforms.includes(a.Source || a.source));
+    // A busca e as lojas alteram a visibilidade. A seleção pertence à lista inteira.
+    function _filterInstalledRows(list, resetScroll = false) {
+        const games = list.id === 'appList';
+        const input = document.getElementById(games ? 'gameNameSearch' : 'exeNameSearch');
+        const query = _normalizeInstalledName(input.value);
+        const sources = games && !currentSourceFilter.includes('all')
+            ? new Set(currentSourceFilter.flatMap(key => FILTER_SOURCES[key] || [])) : null;
+        let matches = 0;
+        for (const row of list.querySelectorAll('.app-item')) {
+            const hidden = (sources && !sources.has(row.dataset.source)) ||
+                !row.dataset.searchName.includes(query);
+            if (row.hidden !== hidden) row.hidden = hidden;
+            if (!hidden) matches++;
         }
+        let empty = list.querySelector('.app-search-empty');
+        if (!matches && !empty) {
+            empty = document.createElement('div');
+            empty.className = 'app-search-empty';
+            empty.setAttribute('role', 'status');
+            empty.textContent = t('noInstalledMatch');
+            list.appendChild(empty);
+        } else if (matches) empty?.remove();
+        if (resetScroll) list.scrollTop = 0;
+    }
 
-        filtered = filtered.filter(a => (a.AddedTo || a.addedTo) !== 'media');
-
-        populateAppModal(filtered);
+    for (const input of document.querySelectorAll('.add-name-search input')) {
+        const list = document.getElementById(input.getAttribute('aria-controls'));
+        const enterResults = () => {
+            const first = list.querySelector('.app-item:not(.already-added):not([hidden])');
+            if (first) focusModalNavigationTarget(first, input);
+            else input.focus();
+        };
+        input.addEventListener('input', () => {
+            if (list.querySelector('.app-item')) _filterInstalledRows(list, true);
+        });
+        input._doorpiVkbCallbacks = { onEnter: enterResults, onCancel: () => input.focus() };
     }
 
     function refreshInstalledAppsView() {
@@ -10188,7 +10264,7 @@ function buildFilterBar(apps) {
             return;
         }
 
-        applyFilterAndRender();
+        populateAppModal(allInstalledApps.filter(app => (app.AddedTo || app.addedTo) !== 'media'));
         _restoreInstalledAppsModalFocus(focusSnapshot);
     }
 
@@ -10209,14 +10285,18 @@ function buildFilterBar(apps) {
     }
 
     function _renderEmptyInstalledAppsList(appList) {
+        const scanning = window.isBackgroundScanning;
         appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
+            <div class="app-scan-empty" role="status">
+                ${scanning ? '<div class="app-scan-pulse"></div>' : ''}
                 <div>
-                    <strong>Procurando jogos e aplicativos</strong>
-                    <span>Os primeiros resultados aparecem aqui assim que forem encontrados.</span>
+                    <strong>${scanning ? t(appList.id === 'appListMedia' ? 'inlineScanSearchingApps' : 'inlineScanSearchingGames') : t('noAppsDetected')}</strong>
+                    <span>${t('noAppsDetectedHint')}</span>
                 </div>
             </div>`;
+        const media = appList.id === 'appListMedia';
+        _updateModalSelectionCounter(appList, media ? 'selectionCounterMedia' : 'selectionCounter',
+            media ? 'selectionCounterMediaText' : 'selectionCounterText');
     }
 
     // Respostas da checagem leve não são uma troca de tela. Mantemos o DOM, o scroll
@@ -10226,6 +10306,10 @@ function buildFilterBar(apps) {
         const appList = document.getElementById('appList');
         if (!modal || modal.style.display === 'none' || !appList) return;
 
+        if (!document.getElementById('view-apps')?.classList.contains('active')) {
+            if (document.querySelector('#view-media-apps.active #subview-exe.active')) refreshInstalledAppsView();
+            return;
+        }
         const focusSnapshot = _captureInstalledAppsModalFocus();
         const nextFilterSignature = _filterBarSignature(allInstalledApps);
         const currentFilterSignature = Array.from(document.querySelectorAll('#filterBar .filter-btn'))
@@ -10236,12 +10320,7 @@ function buildFilterBar(apps) {
             buildFilterBar(allInstalledApps);
         }
 
-        const filtered = currentSourceFilter.includes('all')
-            ? allInstalledApps
-            : allInstalledApps.filter(app => currentSourceFilter
-                .flatMap(filter => FILTER_SOURCES[filter] || [])
-                .includes(app.Source || app.source));
-        const visibleApps = filtered.filter(app => (app.AddedTo || app.addedTo) !== 'media');
+        const visibleApps = allInstalledApps.filter(app => (app.AddedTo || app.addedTo) !== 'media');
 
         if (visibleApps.length === 0) {
             _renderEmptyInstalledAppsList(appList);
@@ -10265,7 +10344,6 @@ function openAddModal(kind) {
     isModalOpen = true;
     window.updateDoorpiQuickMenuAvailability?.();
     _modalReady = false;
-    _addModalUserInteracted = false;
 
     const modal = document.getElementById('addGameContainer');
     const modalActions = document.getElementById('modalActions');
@@ -10277,14 +10355,13 @@ function openAddModal(kind) {
     if (mediaActions) mediaActions.style.display = 'none';
     document.getElementById('gameGrid').style.overflowX = 'hidden';
     modal.classList.remove('is-closing');
+    for (const input of modal.querySelectorAll('.add-name-search input')) {
+        input.value = '';
+        input.placeholder = t('searchInstalledByName');
+        input.setAttribute('aria-label', input.placeholder);
+    }
     resetAddModalScrollPosition();
     modal.style.display = 'flex';
-    if (!modal.dataset.interactionTrackerBound) {
-        modal.dataset.interactionTrackerBound = 'true';
-        ['pointerdown', 'keydown'].forEach(type => {
-            modal.addEventListener(type, () => { _addModalUserInteracted = true; }, true);
-        });
-    }
     requestAnimationFrame(() => {
         if (transitionId === _modalTransitionId) modal.classList.add('is-open');
     });
@@ -10362,14 +10439,17 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         const count = list?.querySelectorAll('.app-item.selected')?.length || 0;
         const counter = document.getElementById(counterId);
         const text = document.getElementById(textId);
-        if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
+        const media = list?.id === 'appListMedia';
+        if (text) text.innerText = media ? t('appsSelected', count) : count === 1 ? t('selectedOne') : t('selectedMany', count);
+        const add = document.getElementById(media ? 'btnConfirmAddMedia' : 'btnConfirmAdd');
+        if (add) add.disabled = !count;
         counter?.classList.toggle('visible', count > 0);
     }
 
     function _bindModalAppSelection(item, options = {}) {
         item.onclick = function () {
             if (this.classList.contains('already-added') || this.classList.contains('admin-locked')) return;
-            this.classList.toggle('selected');
+            this.setAttribute('aria-checked', String(this.classList.toggle('selected')));
             _updateModalSelectionCounter(
                 this.parentElement,
                 options.counterId || 'selectionCounter',
@@ -10390,11 +10470,15 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         const isAdminLocked = !isMedia && (app.IsAdminLocked === true || app.isAdminLocked === true);
         const addState = app.AddState || app.addState || '';
         const isPreparing = !isMedia && (addState === 'preparing' || (app.AddedTo || app.addedTo) === 'preparing-game');
-        const stateLabel = isMedia ? '' : (isPreparing ? 'Preparando capa' : (isAdded ? 'Já adicionado' : ''));
+        const stateLabel = isPreparing ? t('appPreparing') : (isAdded ? t('appAdded') : '');
         const disabled = isAdded || isAdminLocked;
         const wasSelected = item.classList.contains('selected') && !disabled;
 
         item.className = `app-item ${isAdded ? 'already-added' : ''} ${isAdminLocked ? 'already-added admin-locked' : ''} ${isPreparing ? 'preparing-artwork' : ''}`.trim();
+        item.setAttribute('role', 'checkbox');
+        item.setAttribute('aria-checked', String(wasSelected));
+        item.setAttribute('aria-disabled', String(disabled));
+        item.title = name;
         if (disabled) item.removeAttribute('tabindex');
         else item.setAttribute('tabindex', '0');
 
@@ -10402,6 +10486,7 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         item.dataset.path = path;
         item.dataset.launch = launch;
         item.dataset.name = name;
+        item.dataset.searchName = _normalizeInstalledName(name);
         item.dataset.source = source || '';
         item.dataset.iconBase64 = icon || '';
         item.dataset.emulatorId = app.EmulatorId || app.emulatorId || '';
@@ -10411,10 +10496,11 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         item.dataset.emulatorDiscPaths = JSON.stringify(app.EmulatorDiscPaths || app.emulatorDiscPaths || []);
 
         item.innerHTML = `
-            ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
+            ${icon ? `<img class="app-icon" alt="" src="data:image/png;base64,${icon}" />` : `<span class="app-icon" aria-hidden="true">${_modalEscapeHtml(Array.from(name.trim())[0]?.toLocaleUpperCase() || '–')}</span>`}
             <div class="app-item-info">
                 <span class="app-name">${_modalEscapeHtml(name)}</span>
-                ${!isMedia && size ? `<span class="size">${formatBytes(size)}</span>` : ''}
+                ${isMedia && !stateLabel && path && !launch ? `<span class="size">${_modalEscapeHtml(path.split(/[\\/]/).pop())}</span>` : ''}
+                ${!isMedia && !stateLabel && size ? `<span class="size">${formatBytes(size)}</span>` : ''}
                 ${stateLabel ? `<span class="app-state">${_modalEscapeHtml(stateLabel)}</span>` : ''}
             </div>
             ${getPlatformBadge(source)}`;
@@ -10468,7 +10554,8 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         if (!modal || !active || !modal.contains(active)) return null;
 
         const item = active.closest?.('.app-item[data-app-key]');
-        if (item) return { type: 'app', key: item.dataset.appKey || '' };
+        if (item) return { type: 'app', key: item.dataset.appKey, list: item.parentElement,
+            index: Array.prototype.indexOf.call(item.parentElement.children, item) };
 
         if (active.matches?.('.filter-btn[data-source]')) {
             return { type: 'filter', source: active.dataset.source || '' };
@@ -10482,23 +10569,27 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
 
         let target = null;
         if (snapshot.type === 'app' && snapshot.key) {
-            target = document.querySelector(`.app-item[data-app-key="${CSS.escape(snapshot.key)}"]`);
+            const items = Array.from(snapshot.list.querySelectorAll('.app-item:not(.already-added):not([hidden])'));
+            target = items.find(item => item.dataset.appKey === snapshot.key)
+                || items[Math.min(snapshot.index, items.length - 1)]
+                || document.getElementById(snapshot.list.id === 'appListMedia' ? 'exeNameSearch' : 'gameNameSearch');
         } else if (snapshot.type === 'filter' && snapshot.source) {
             target = document.querySelector(`.filter-btn[data-source="${CSS.escape(snapshot.source)}"]`);
         } else if (snapshot.type === 'id' && snapshot.id) {
             target = document.getElementById(snapshot.id);
         }
 
+        if (snapshot.type === 'filter') target ||= document.querySelector('#filterBar .filter-btn');
+        if (target?.disabled) target = target.parentElement.querySelector('button:not(:disabled)');
         if (target && !target.disabled && target.offsetWidth > 0 && target.offsetHeight > 0) {
             target.focus({ preventScroll: true });
+            target.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
         }
     }
 
     function _syncModalAppList(appList, apps, options = {}) {
         if (!appList) return;
 
-        const active = document.activeElement;
-        const activeKey = appList.contains(active) ? active?.dataset?.appKey || '' : '';
         const uniqueApps = _dedupeModalApps(apps);
         const selectedKeys = new Set(
             Array.from(appList.querySelectorAll('.app-item.selected[data-app-key]'))
@@ -10536,6 +10627,7 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         appList.querySelectorAll('.app-scan-empty').forEach(el => el.remove());
         appList.appendChild(fragment);
         existing.forEach(el => el.remove());
+        _filterInstalledRows(appList);
 
         _updateModalSelectionCounter(
             appList,
@@ -10543,19 +10635,10 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
             options.textId || 'selectionCounterText'
         );
 
-        if (activeKey) {
-            const stillFocused = document.activeElement?.dataset?.appKey === activeKey;
-            if (!stillFocused) {
-                appList.querySelector(`.app-item[data-app-key="${CSS.escape(activeKey)}"]`)
-                    ?.focus({ preventScroll: true });
-            }
-        }
     }
 
     function populateAppModal(apps) {
-        const titleEl = document.getElementById('modalTitle');
-        titleEl.innerText = currentSourceFilter.includes('all') ? t('selectApps') : t('showingStore', currentSourceFilter);
-
+        document.getElementById('modalTitle').textContent = t('selectApps');
         const rebind = (id, fn) => {
             const btn = document.getElementById(id);
             if (!btn) return;
@@ -10608,14 +10691,7 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
 
         const appList = document.getElementById('appList');
         if (!apps || apps.length === 0) {
-            appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
-                <div>
-                    <strong>Procurando jogos e aplicativos</strong>
-                    <span>Os primeiros resultados aparecem aqui assim que forem encontrados.</span>
-                </div>
-            </div>`;
+            _renderEmptyInstalledAppsList(appList);
             document.getElementById('modalActions').style.display = 'flex';
             document.getElementById('selectionCounter')?.classList.remove('visible');
             rebindActionButtons();
@@ -10630,49 +10706,6 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
             textId: 'selectionCounterText'
         });
         document.getElementById('modalActions').style.display = 'flex';
-        if (false) {
-        appList.innerHTML = apps.map(app => {
-            const isAdded = app.IsAdded === true || app.isAdded === true;
-            const icon = app.IconBase64 || app.iconBase64;
-            const name = app.Name || app.name;
-            const path = app.Path || app.path;
-            const size = app.Size ?? app.size;
-            const launch = app.LaunchUrl || app.launchUrl || '';
-            const source = app.Source || app.source;
-            const isAdminLocked = app.IsAdminLocked === true || app.isAdminLocked === true;
-            const addState = app.AddState || app.addState || '';
-            const isPreparing = addState === 'preparing' || (app.AddedTo || app.addedTo) === 'preparing-game';
-            const stateLabel = isPreparing ? 'Preparando capa' : (isAdded ? 'Já adicionado' : '');
-
-            return `
-            <div class="app-item ${isAdded ? 'already-added' : ''} ${isAdminLocked ? 'already-added admin-locked' : ''} ${isPreparing ? 'preparing-artwork' : ''}" ${isAdded || isAdminLocked ? '' : 'tabindex="0"'}
-                 data-path="${path.replace(/\\/g, '\\\\')}" data-launch="${launch}"
-                 data-name="${name.replace(/"/g, '&quot;')}" data-source="${source || ''}" data-icon-base64="${icon || ''}">
-                ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
-                <div class="app-item-info">
-                    <span class="app-name">${name}</span>
-                    ${size ? `<span class="size">${formatBytes(size)}</span>` : ''}
-                    ${stateLabel ? `<span class="app-state">${stateLabel}</span>` : ''}
-                </div>
-                ${getPlatformBadge(source)}
-            </div>`;
-        }).join('');
-
-        document.getElementById('modalActions').style.display = 'flex';
-        document.getElementById('selectionCounter')?.classList.remove('visible');
-
-        appList.querySelectorAll('.app-item:not(.already-added)').forEach(item =>
-            item.addEventListener('click', function () {
-                this.classList.toggle('selected');
-                const count = appList.querySelectorAll('.app-item.selected').length;
-                const counter = document.getElementById('selectionCounter');
-                const text = document.getElementById('selectionCounterText');
-                if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
-                counter?.classList.toggle('visible', count > 0);
-            })
-        );
-        }
-
         function rebindAction(id, fn) {
             const btn = document.getElementById(id);
             if (!btn) return;
@@ -10729,6 +10762,7 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
         const list = document.getElementById('storeInstallList');
         if (!list) return;
 
+        const active = list.contains(document.activeElement) ? document.activeElement.dataset.storeId : '';
         const stores = supportedStores || [];
         if (!stores.length) {
             list.innerHTML = `
@@ -10790,11 +10824,13 @@ document.getElementById('btnAddStore')?.addEventListener('click', () => openAddM
             });
         });
 
-        requestAnimationFrame(() => {
-            _modalReady = true;
-            (list.querySelector('.store-install-card:not(.installed):not([aria-disabled="true"])')
-                || document.querySelector('#view-stores .action-buttons button'))?.focus();
-        });
+        _modalReady = true;
+        if (active) {
+            const restored = Array.from(list.querySelectorAll('.store-install-card[tabindex="0"]'))
+                .find(item => item.dataset.storeId === active);
+            if (restored) restored.focus();
+            else focusAddModalContent('stores');
+        }
     }
 
     window.setSupportedStoresForModal = function (stores) {
@@ -10811,6 +10847,8 @@ function renderFolderList(folders) {
     const list = document.getElementById('folderList');
     const totalBar = document.getElementById('folderTotalTime');
     if (!list) return;
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const oldIndex = focused ? Array.from(list.querySelectorAll('.folder-item')).indexOf(focused.closest('.folder-item')) : -1;
 
     // Oculta a barra de tempo total que existia no design antigo
     if (totalBar) totalBar.style.display = 'none';
@@ -10822,13 +10860,14 @@ function renderFolderList(folders) {
                     <div class="folder-empty-text">${t('foldersEmpty')}</div>
                     <div class="folder-empty-hint">${t('foldersEmptyHint')}</div>
                 </div>`;
+        if (focused) document.getElementById('btnScanFolder')?.focus();
         return;
     }
 
     list.innerHTML = folders.map(folder => {
         const isAnalyzing = folder.EstimatedMs === -1;
         const folderPath = folder.Path || folder.path || '';
-        const pSafe = folderPath.replace(/\\/g, '\\\\').replace(/"/g, '&quot;');
+        const pSafe = escapeHtml(folderPath.replace(/\\/g, '\\\\'));
 
         // Se ainda estiver na fase de engate, mostra uma opacidade leve para indicar que está sendo lido
         const analyzingClass = isAnalyzing ? 'is-analyzing' : '';
@@ -10838,7 +10877,7 @@ function renderFolderList(folders) {
                 <div class="folder-item-header">
                     <div class="folder-info">
                         <span class="folder-icon">◫</span>
-                        <span class="folder-path" title="${folderPath}">${folderPath}</span>
+                        <span class="folder-path" title="${escapeHtml(folderPath)}">${escapeHtml(folderPath)}</span>
                     </div>
                     <div class="folder-actions">
                         <button class="icon-btn edit-btn" tabindex="0" data-path="${pSafe}">${t('btnEditLabel')}</button>
@@ -10847,6 +10886,13 @@ function renderFolderList(folders) {
                 </div>
             </div>`;
     }).join('');
+
+    if (focused) {
+        const rows = Array.from(list.querySelectorAll('.folder-item'));
+        const same = rows.find(row => row.dataset.path === focused.dataset.path);
+        const row = same || rows[Math.min(oldIndex, rows.length - 1)];
+        row?.querySelector(same && focused.classList.contains('delete-btn') ? '.delete-btn' : '.edit-btn')?.focus();
+    }
 
     list.querySelectorAll('.edit-btn').forEach(btn =>
         btn.addEventListener('click', e => {
@@ -10992,11 +11038,57 @@ function renderFolderList(folders) {
         });
     }
 
+    // Fundos Full HD podem preencher até 4K. Artes menores mantêm os limites anteriores.
+    const HERO_1080P_UPSCALE = 2;
+    const HERO_FULL_UPSCALE = 1.5;
+    const HERO_BANNER_UPSCALE = 1.25;
+    function updateHeroFrame(el, image = el) {
+        const { naturalWidth: width, naturalHeight: height } = image;
+        if (!width || !height) return;
+        const igdb = el.dataset.heroKind === 'igdb' || image.src.includes('_igdb.')
+            || image.src.startsWith('https://images.igdb.com/');
+        const wide = el.dataset.heroKind === 'game' && Math.abs(width / height - 16 / 9) <= .025;
+        // object-fit: cover usa o maior fator dos dois eixos, em pixels físicos.
+        const density = window.devicePixelRatio || 1;
+        const coverScale = Math.max(window.innerWidth / width, window.innerHeight / height) * density;
+        const limit = width >= 1920 && height >= 1080 ? HERO_1080P_UPSCALE :
+            width >= 1600 && height >= 900 ? HERO_FULL_UPSCALE : HERO_BANNER_UPSCALE;
+        if (!(igdb || wide) || coverScale <= limit) {
+            el.style.removeProperty('--hero-frame-width');
+            el.style.removeProperty('--hero-frame-height');
+            if (igdb || wide) el.dataset.heroFrame = 'full';
+            else delete el.dataset.heroFrame;
+            return;
+        }
+        const maxWidth = width * HERO_BANNER_UPSCALE / density;
+        const maxHeight = height * HERO_BANNER_UPSCALE / density;
+        el.style.setProperty('--hero-frame-width', maxWidth + 'px');
+        el.style.setProperty('--hero-frame-height', maxHeight + 'px');
+        el.dataset.heroFrame = maxWidth < window.innerWidth * .55 && maxHeight < window.innerHeight * .55
+            ? 'inset' : 'banner';
+    }
+
+    function refreshHeroFrame() {
+        const el = document.getElementById('heroImage');
+        if (el?.complete && el.naturalWidth) updateHeroFrame(el);
+    }
+    // A troca de monitor pode alterar apenas o DPI, sem redimensionar a janela.
+    function watchHeroDensity() {
+        window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => {
+            watchHeroDensity();
+            refreshHeroFrame();
+        }, { once: true });
+    }
+    watchHeroDensity();
+    window.addEventListener('resize', refreshHeroFrame);
+    window.addEventListener('doorpi:layout-scale-changed', refreshHeroFrame);
+    document.getElementById('heroImage')?.addEventListener('load', refreshHeroFrame);
+
     async function crossfadeBanner(el, newSrc, reqId, gameBanner, igdb) {
         if (!el || !newSrc) return;
         const setFrame = image => {
-            const wide = gameBanner && image.naturalHeight > 0 && Math.abs(image.naturalWidth / image.naturalHeight - 16 / 9) <= .025;
-            el.toggleAttribute('data-wide-banner', !!(wide || igdb));
+            el.dataset.heroKind = igdb ? 'igdb' : gameBanner ? 'game' : 'other';
+            updateHeroFrame(el, image);
         };
         if (el.src === newSrc) {
             setFrame(el);
@@ -11414,6 +11506,13 @@ function renderFolderList(folders) {
         text-transform: uppercase;
     }
     #navHintDown.visible { opacity: 1; }
+    #navHintDown:not(.nav-open) {
+        left: var(--grid-pad-side, 5vw);
+        padding: 0;
+        bottom: max(10px, 1.4vh);
+        height: clamp(30px, 4vh, 50px);
+        transform: none;
+    }
     #navHintDown.nav-open { bottom: auto; top: 2rem; padding: 0; height: 24px; }
     #navHintDown.nav-open svg { transform: rotate(180deg); }
     .nav-hint-chip {
@@ -11438,72 +11537,64 @@ function renderFolderList(folders) {
             z-index: 26000;
             display: none;
             flex-direction: column;
-            background: linear-gradient(135deg, rgba(18,21,38,.94), rgba(8,9,18,.92));
-            border: 1px solid rgba(255,255,255,0.12);
-            border-radius: 10px;
-            padding: 7px;
-            min-width: 242px;
-            box-shadow: 0 22px 64px rgba(0,0,0,0.58), inset 0 1px 0 rgba(255,255,255,.06);
-            backdrop-filter: blur(22px) saturate(1.12);
+            width: min(90vw, max(302px, calc(346 * var(--doorpi-menu-unit))));
+            max-height: 78vh;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            background: var(--doorpi-shell-surface);
+            border: 1px solid var(--doorpi-shell-edge);
+            border-radius: var(--doorpi-shell-radius);
+            padding: .55em;
+            box-shadow: 0 16px 48px rgb(0 0 0 / .44);
+            font-size: max(17px, calc(20 * var(--doorpi-menu-unit)));
             opacity: 0;
-            transform: scale(0.93) translateY(-5px);
-            transition: opacity 0.13s ease, transform 0.13s ease;
+            transform: translateY(5px);
+            transition: opacity var(--doorpi-shell-motion-feedback) ease, transform var(--doorpi-shell-motion-feedback) ease;
             pointer-events: none;
         }
         .context-menu.screenshot-context { z-index: 91000; }
-        .context-menu.visible {
-            opacity: 1; transform: scale(1) translateY(0); pointer-events: all;
-        }
-        .context-menu.gpu-updater-context,
-        .context-menu.bluetooth-device-context {
-            min-width: 280px;
-            padding: 8px;
-            background: rgba(8,9,18,.98);
-            border-color: rgba(255,255,255,.15);
-        }
-        .context-menu.gpu-updater-context .ctx-game-name,
-        .context-menu.bluetooth-device-context .ctx-game-name {
-            padding: 9px 12px 8px;
-            max-width: 260px;
-            color: rgba(255,255,255,.48);
-        }
-        .context-menu.gpu-updater-context .ctx-item,
-        .context-menu.bluetooth-device-context .ctx-item {
-            min-height: 46px;
-            padding: 0 12px;
-        }
+        .context-menu.visible { opacity: 1; transform: none; pointer-events: auto; }
         .ctx-game-name {
-            padding: 10px 12px 7px;
-            font-size: 10.5px;
-            color: rgba(255,255,255,0.32);
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.09em;
-            white-space: nowrap;
+            flex: none;
+            margin: .35em .8em .6em;
+            font-size: .88em;
+            line-height: 1.3;
+            color: var(--doorpi-shell-muted);
+            font-weight: 550;
+            display: -webkit-box;
+            -webkit-line-clamp: 1;
+            -webkit-box-orient: vertical;
+            overflow-wrap: anywhere;
             overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 230px;
         }
-        .ctx-separator { height: 1px; background: rgba(255,255,255,0.07); margin: 6px 2px; }
+        .ctx-game-name:empty { display: none; }
+        .ctx-separator { flex: none; height: 1px; background: var(--doorpi-shell-edge); margin: .3em .7em; }
         .ctx-item {
-            display: flex; align-items: center; gap: 10px;
-            padding: 9px 12px;
-            min-height: 44px;
-            border: 1px solid transparent; background: none;
-            color: rgba(255,255,255,0.82);
-            font-size: 13.5px; font-family: inherit; font-weight: 450;
-            border-radius: 6px; cursor: pointer;
-            text-align: left; width: 100%;
-            transition: background 0.1s, color 0.1s, border-color 0.1s, box-shadow 0.1s;
+            flex: none; display: flex; align-items: center; gap: .6em;
+            padding: .55em .7em;
+            min-height: max(44px, 2.5em);
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--doorpi-shell-ink);
+            font: inherit;
+            line-height: 1.24;
+            font-weight: 500;
+            border-radius: .3em; cursor: pointer;
+            text-align: start; width: 100%;
+            overflow-wrap: anywhere;
+            scroll-margin-block: .4em;
         }
-        .ctx-item:hover, .ctx-item:focus {
-            background: linear-gradient(90deg, rgba(255,255,255,.14), rgba(255,255,255,.055));
-            color: #fff;
-            border-color: rgba(255,255,255,0.42);
-            box-shadow: 0 0 0 2px rgba(255,255,255,0.10), 0 10px 20px rgba(0,0,0,.2);
-            outline: none;
+        .ctx-item.ctx-danger { color: #ffb9b9; }
+        .ctx-item:hover { background: var(--doorpi-shell-focus-fill); }
+        .context-menu .ctx-item:focus {
+            background: var(--doorpi-shell-focus);
+            color: #10111d;
+            outline: 2px solid transparent;
         }
-        .ctx-item.ctx-danger:hover, .ctx-item.ctx-danger:focus { background: rgba(220,50,50,0.18); color: #ff6e6e; }
+        .context-menu .ctx-danger:focus { color: #831d29; }
+        @media (prefers-reduced-motion: reduce) {
+            .context-menu { transition: none; }
+        }
         .ctx-item .ctx-icon { width: 16px; text-align: center; opacity: 0.6; font-size: 15px; flex-shrink: 0; }
         .ctx-item.ctx-toggle-item { justify-content: space-between; gap: 16px; min-height: 50px; }
         .ctx-item.ctx-toggle-item span:not(.ctx-icon) {
@@ -11554,15 +11645,34 @@ function renderFolderList(folders) {
             animation: editOverlayIn 0.2s ease;
             transition: align-items 0.3s ease, padding-top 0.3s ease;
         }
-        .media-history-confirm-overlay { position: fixed; inset: 0; z-index: 10040; display: flex; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; background: rgba(3,4,10,.68); backdrop-filter: blur(16px) saturate(1.12); animation: editOverlayIn .18s ease; }
-        .media-history-confirm { width: min(520px, 94vw); box-sizing: border-box; padding: 28px; border: 1px solid rgba(255,255,255,.15); border-radius: 14px; background: linear-gradient(145deg, rgba(22,24,39,.98), rgba(9,10,18,.98)); box-shadow: 0 28px 80px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,255,255,.06); color: #fff; }
-        .media-history-confirm h2 { margin: 0 0 14px; font-size: clamp(1.15rem, 2vw, 1.45rem); font-weight: 620; }
-        .media-history-confirm p { margin: 0; color: rgba(255,255,255,.72); font-size: 15px; line-height: 1.55; }
-        .media-history-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
-        .media-history-confirm-btn { min-height: 48px; padding: 0 18px; border: 1px solid rgba(255,255,255,.17); border-radius: 8px; background: rgba(255,255,255,.07); color: #fff; font: inherit; font-weight: 600; cursor: pointer; outline: none; }
-        .media-history-confirm-btn.is-danger { border-color: rgba(255,107,107,.34); background: rgba(190,45,55,.22); color: #ffdede; }
-        .media-history-confirm-btn:focus, .media-history-confirm-btn:hover { border-color: rgba(255,255,255,.82); background: rgba(255,255,255,.16); box-shadow: 0 0 0 3px rgba(255,255,255,.13); }
-        .media-history-confirm-btn.is-danger:focus, .media-history-confirm-btn.is-danger:hover { border-color: #ff9090; background: rgba(190,45,55,.42); }
+        .media-history-confirm-overlay {
+            position: fixed; inset: 0; z-index: 91001;
+            display: grid; place-items: center;
+            background: rgb(4 6 11 / .72);
+        }
+        .media-history-confirm {
+            width: min(90vw, calc(740 * var(--doorpi-shell-unit)));
+            max-height: 88vh; overflow: auto;
+            padding: 1.7em;
+            border: 1px solid var(--doorpi-shell-edge);
+            border-radius: var(--doorpi-shell-radius);
+            background: var(--doorpi-shell-surface);
+            color: var(--doorpi-shell-ink);
+            box-shadow: 0 20px 65px rgb(0 0 0 / .36);
+            font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+        }
+        .media-history-confirm h2 { margin: 0 0 .5em; font-size: 1.55em; font-weight: 620; }
+        .media-history-confirm p { margin: 0; color: var(--doorpi-shell-muted); line-height: 1.45; }
+        .media-history-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .7em; margin-top: 1.6em; }
+        .media-history-confirm-btn {
+            font: inherit; font-weight: 550; padding: .65em 1em; min-height: 48px;
+            border: 1px solid transparent; border-radius: .34em; cursor: pointer;
+            color: inherit; background: rgb(255 255 255 / .07);
+        }
+        .media-history-confirm-btn.is-danger { color: #ffb9b9; }
+        .media-history-confirm-btn:hover { background: var(--doorpi-shell-focus-fill); }
+        .media-history-confirm-btn:focus { background: var(--doorpi-shell-focus); color: #10111d; outline: 2px solid transparent; }
+        .media-history-confirm-btn.is-danger:focus { background: #ffd8d8; color: #73101f; }
         .edit-modal-overlay.vkb-active { align-items: center; padding-top: 0; }
         .edit-modal {
             background: linear-gradient(135deg, rgba(18,20,34,0.95), rgba(9,10,19,0.88));
@@ -11596,7 +11706,13 @@ function renderFolderList(folders) {
             display: flex; flex-direction: column; gap: 20px;
             max-height: 60vh; overflow-y: auto;
         }
-        .edit-artwork-actions { display: flex; flex-direction: column; gap: 10px; }
+        .edit-modal .edit-artwork-actions, .edit-modal .edit-shortcuts-grid {
+            display: grid;
+            grid-auto-flow: column;
+            grid-auto-columns: minmax(0,1fr);
+            gap: 7px;
+            margin: 0;
+        }
         .edit-artwork-btn {
             border: 1px solid rgba(255,255,255,0.10); background: linear-gradient(90deg, rgba(255,255,255,0.075), rgba(255,255,255,0.025));
             color: #fff; border-radius: 8px; min-height: 54px; padding: 0 16px;
@@ -11604,22 +11720,62 @@ function renderFolderList(folders) {
             display: flex; align-items: center; justify-content: space-between;
             transition: background .16s ease, border-color .16s ease, transform .16s ease;
         }
-        .edit-artwork-btn::after { content: '›'; color: rgba(255,255,255,.58); font-size: 1.45rem; font-weight: 300; }
-        .edit-artwork-btn:focus, .edit-artwork-btn:hover, .edit-artwork-btn.nav-focused-el { border-color: rgba(255,255,255,0.72); background: rgba(255,255,255,0.13); box-shadow: 0 0 0 3px rgba(255,255,255,.12), 0 12px 24px rgba(0,0,0,.22); transform: translateX(3px); }
-        .edit-trailer-summary { min-height: 54px; display: grid; grid-template-columns: 42px minmax(0,1fr); align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid rgba(255,255,255,.09); border-radius: 9px; background: rgba(255,255,255,.035); }
-        .edit-trailer-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 7px; background: rgba(255,255,255,.075); color: rgba(255,255,255,.72); }
-        .edit-trailer-icon svg { width: 23px; height: 23px; }
-        .edit-trailer-summary > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-        .edit-trailer-summary strong { overflow: hidden; color: rgba(255,255,255,.9); font-size: 13px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
-        .edit-trailer-summary small { color: rgba(255,255,255,.38); font-size: 11px; }
-        .edit-trailer-url-row[hidden] { display: none; }
-        .edit-trailer-url-row { margin-top: 4px; }
-        .edit-trailer-actions { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; }
-        .edit-trailer-actions .edit-artwork-btn { min-height: 46px; }
-        .edit-trailer-actions .edit-artwork-btn::after { display: none; }
-        .edit-trailer-actions .edit-artwork-btn.is-primary { grid-column: 1 / -1; justify-content: center; min-height: 52px; background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.24); font-weight: 650; }
-        .edit-trailer-actions .edit-artwork-btn.is-danger { color: rgba(255,175,175,.82); }
-        .edit-trailer-actions .edit-artwork-btn:disabled { opacity: .3; pointer-events: none; }
+        .edit-modal :is(.edit-artwork-btn, .edit-shortcut-card, .edit-command-browse) {
+            display: flex;
+            justify-content: flex-start;
+            align-items: center;
+            gap: .55em;
+            min-width: 0;
+            padding: .36em .65em;
+            border: 1px solid rgb(255 255 255 / 12%);
+            font-family: inherit;
+            line-height: 1.2;
+            font-weight: 500;
+            border-radius: var(--doorpi-shell-radius);
+            color: var(--doorpi-shell-ink);
+            background: rgb(255 255 255 / 5%);
+            transition: background-color .12s, color .12s;
+        }
+        .edit-modal :is(.edit-artwork-btn, .edit-shortcut-card, .edit-command-browse):hover:not(:focus) {
+            background: rgb(255 255 255 / 11%);
+            box-shadow: none;
+        }
+        .edit-trailer-summary {
+            display: flex;
+            gap: 1em;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+        #editTrailerStatus {
+            overflow: hidden;
+            font-size: var(--edit-detail);
+            color: var(--doorpi-shell-muted);
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .edit-modal .edit-trailer-actions:has(#editTrailerRemoveBtn:not([hidden])) {
+            grid-template-columns: repeat(3, minmax(0,1fr)) var(--edit-control);
+        }
+        .edit-modal #editTrailerRemoveBtn {
+            color: #ffb9b9;
+            justify-content: center;
+            padding: 0;
+        }
+        .edit-modal #editTrailerRemoveBtn:focus { color: #831d29 !important; }
+        .edit-modal [hidden] { display: none !important; }
+        .edit-modal .edit-shortcuts-grid {
+            padding-top: calc(12 * var(--doorpi-menu-unit));
+            border-top: 1px solid var(--doorpi-shell-edge);
+        }
+        .edit-modal .edit-shortcut-card::after {
+            content: "";
+            width: .38em;
+            height: .38em;
+            margin: 0 .2em 0 auto;
+            border: solid currentColor;
+            border-width: .1em .1em 0 0;
+            transform: rotate(45deg);
+        }
         .artwork-wizard-overlay { position: fixed; inset: 0; z-index: 10020; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.62); backdrop-filter: blur(18px); }
         .artwork-wizard { width: min(1280px, 96vw); height: min(880px, 92vh); background: rgba(12,12,18,0.99); border: 1px solid rgba(255,255,255,0.11); border-radius: 22px; box-shadow: 0 30px 80px rgba(0,0,0,.82); display: flex; flex-direction: column; overflow: hidden; }
         .artwork-wizard.history-artwork-source-dialog { width: min(920px, 92vw); height: auto; border-radius: 8px; background: #10131d; }
@@ -11688,7 +11844,7 @@ function renderFolderList(folders) {
         @keyframes artwork-progress-pulse { 0%, 100% { opacity: .52; transform: scale(.92); } 50% { opacity: 1; transform: scale(1.04); } }
         .edit-modal-field { display: flex; flex-direction: column; gap: 6px; }
         .edit-modal-label {
-            font-size: 10px; text-transform: uppercase; letter-spacing: 0.10em;
+            font-size: 10px; letter-spacing: .01em;
             color: rgba(255,255,255,0.32); font-weight: 600;
         }
         .edit-modal-input {
@@ -11729,244 +11885,6 @@ function renderFolderList(folders) {
         }
 
         .edit-modal-actions [hidden] { display:none !important; }
-
-        .vkb-overlay {
-            position: fixed;
-            bottom: 0; left: 0; right: 0;
-            z-index: 30000;
-            padding: 0 clamp(24px, 4vw, 80px) clamp(24px, 3vh, 48px);
-            background: linear-gradient(to top, rgba(18,22,38,0.94) 62%, rgba(18,22,38,0.76) 86%, transparent 100%);
-            transform: translateY(100%);
-            transition: transform 0.32s cubic-bezier(0.25,0.46,0.45,0.94);
-            user-select: none;
-        }
-        .vkb-overlay.visible { transform: translateY(0); }
-
-        .vkb-preview-wrap {
-            display: flex; align-items: center; gap: 12px;
-            margin-bottom: clamp(12px, 2vh, 22px);
-            padding: 0 2px;
-        }
-        .vkb-preview-label {
-            font-size: clamp(10px, 1.1vw, 14px);
-            font-weight: 600; text-transform: uppercase;
-            letter-spacing: 0.09em; color: rgba(255,255,255,0.3);
-            white-space: nowrap; flex-shrink: 0;
-        }
-        .vkb-preview-text {
-            flex: 1;
-            font-size: clamp(16px, 1.8vw, 26px);
-            font-weight: 500; color: #fff;
-            padding: clamp(7px, 1vh, 12px) clamp(12px, 1.4vw, 18px);
-            background: rgba(255,255,255,0.06);
-            border: 1px solid rgba(255,255,255,0.12);
-            border-radius: 10px;
-            min-height: clamp(38px, 5vh, 56px);
-            display: flex; align-items: center;
-            white-space: nowrap; overflow: hidden;
-        }
-        .vkb-cursor {
-            display: inline-block; width: 2px;
-            height: 1.1em; background: rgba(255,255,255,0.9);
-            margin-left: 2px; vertical-align: middle;
-            animation: vkbBlink 1s step-end infinite;
-        }
-        @keyframes vkbBlink { 0%,100%{opacity:1} 50%{opacity:0} }
-
-        .vkb-grid {
-            display: grid;
-            grid-template-columns: repeat(10, clamp(42px, 3.8vw, 95px));
-            gap: clamp(4px, 0.5vh, 7px) clamp(4px, 0.38vw, 6px);
-            width: fit-content;
-            margin: 0 auto;
-        }
-        .vkb-overlay.numeric .vkb-grid {
-            grid-template-columns: repeat(3, clamp(64px, 5.6vw, 120px));
-        }
-        .vkb-overlay.numeric .vkb-key {
-            width: clamp(64px, 5.6vw, 120px);
-            height: clamp(54px, 5.2vw, 86px);
-            font-size: clamp(18px, 1.8vw, 28px);
-            font-weight: 650;
-        }
-        .vkb-overlay.numeric .vkb-key[data-key="cancel"],
-        .vkb-overlay.numeric .vkb-key[data-key="ok"] {
-            grid-column: span 1;
-            width: clamp(64px, 5.6vw, 120px);
-            height: clamp(54px, 5.2vw, 86px);
-            font-size: clamp(12px, 1.1vw, 16px);
-        }
-
-        .vkb-key {
-            width: clamp(42px, 3.8vw, 90px);
-            height: clamp(42px, 3.8vw, 75px);
-            padding: 0;
-            background: rgba(255,255,255,0.08);
-            border: 1px solid rgba(255,255,255,0.11);
-            border-bottom: 0;
-            border-radius: clamp(7px, 0.6vw, 10px);
-            color: rgba(255,255,255,0.88);
-            font-size: clamp(13px, 1.2vw, 18px);
-            font-weight: 500; font-family: inherit;
-            display: flex; align-items: center; justify-content: center;
-            cursor: pointer;
-            contain: layout paint style;
-            transition: background-color 0.05s, border-color 0.05s, color 0.05s;
-            outline: none;
-            min-width: 0;
-            box-sizing: border-box;
-        }
-        .vkb-key:hover { background: rgba(255,255,255,0.13); color: #fff; }
-        .vkb-key:focus {
-            background: rgba(255,255,255,0.97);
-            color: #080810;
-            border-color: transparent;
-            border-bottom-color: rgba(0,0,0,0.25);
-            outline: 2px solid rgba(255,255,255,0.72);
-            outline-offset: 1px;
-            z-index: 1;
-            position: relative;
-        }
-        .vkb-key:active { background: rgba(255,255,255,0.82); }
-
-        .vkb-key[data-key="space"] {
-            grid-column: span 5;
-            height: clamp(52px, 4.8vw, 70px);
-            font-size: clamp(12px, 1.2vw, 16px);
-            letter-spacing: 0.08em;
-            color: rgba(255,255,255,0.45);
-            width: 100%;
-        }
-        .vkb-key[data-key="space"]:focus { color: rgba(0,0,0,0.65); }
-        .vkb-key[data-key="cancel"] {
-            grid-column: span 2;
-            height: clamp(52px, 4.8vw, 70px);
-            color: rgba(255,255,255,0.6);
-            font-size: clamp(12px, 1.2vw, 16px);
-            font-weight: 500;
-            width: 100%;
-        }
-        .vkb-key[data-key="ok"] {
-            grid-column: span 2;
-            height: clamp(52px, 4.8vw, 70px);
-            background: rgba(50,110,255,0.32);
-            border-color: rgba(50,110,255,0.55);
-            color: rgba(170,205,255,0.95);
-            font-weight: 650;
-            font-size: clamp(12px, 1.2vw, 16px);
-            width: 100%;
-        }
-        .vkb-key[data-key="ok"]:focus {
-            background: rgb(50,110,255); color: #fff;
-            border-color: transparent;
-            outline-color: rgba(115,165,255,0.9);
-        }
-        .vkb-overlay.numeric .vkb-key[data-key="cancel"],
-        .vkb-overlay.numeric .vkb-key[data-key="ok"] {
-            grid-column: span 1 !important;
-            width: clamp(64px, 5.6vw, 120px) !important;
-            height: clamp(54px, 5.2vw, 86px) !important;
-        }
-        .vkb-key[data-key="⌫"]     { color: rgba(255,110,110,0.85); font-size: clamp(16px,1.7vw,23px); }
-        .vkb-key[data-key="⌫"]:focus { color: #b00; }
-        .vkb-key[data-key="shift"]  { font-size: clamp(15px,1.6vw,22px); }
-        .vkb-key[data-key="shift"].shifted {
-            background: rgba(255,255,255,0.2);
-            border-color: rgba(255,255,255,0.3);
-            color: #fff;
-        }
-        .vkb-key[data-key="shift"].shifted:focus { background: rgba(255,255,255,0.97); color: #080810; }
-
-        .vkb-overlay {
-            top: 50%; left: 50%; right: auto; bottom: auto;
-            z-index: 30000;
-            display: none;
-            padding: clamp(10px, 1.2vh, 16px);
-            background:
-                radial-gradient(ellipse at 78% 0%, rgba(112,146,235,0.10), transparent 42%),
-                linear-gradient(135deg, rgba(36,40,60,0.96), rgba(17,20,34,0.94));
-            border: 1px solid rgba(255,255,255,0.17);
-            border-radius: clamp(14px, 1.1vw, 20px);
-            box-shadow: 0 18px 42px rgba(0,0,0,0.42), inset 0 1px 0 rgba(255,255,255,0.10);
-            contain: layout paint style;
-            isolation: isolate;
-            opacity: 0;
-            transform: translate(-50%, 10px) scale(0.985);
-            transition: opacity 0.16s ease, transform 0.16s ease;
-        }
-        .vkb-overlay.visible { opacity: 1; transform: translate(-50%, 0) scale(1); }
-        .vkb-preview-wrap { gap: clamp(8px, 0.8vw, 14px); margin-bottom: clamp(8px, 1vh, 14px); }
-        .vkb-preview-label { font-size: clamp(9px, 0.72vw, 12px); }
-        .vkb-preview-text {
-            font-size: clamp(14px, 1.05vw, 20px);
-            padding: clamp(7px, 0.8vh, 10px) clamp(10px, 1vw, 16px);
-            min-height: clamp(34px, 4vh, 48px);
-        }
-        .vkb-pending-accent { margin-left: 8px; color: rgba(255,185,90,0.96); font-weight: 800; }
-        .vkb-grid { display: flex; flex-direction: column; gap: clamp(5px, 0.55vh, 8px); width: auto; margin: 0; }
-        .vkb-row { display: flex; justify-content: center; gap: clamp(5px, 0.45vw, 8px); }
-        .vkb-key {
-            position: relative;
-            width: auto;
-            flex: var(--vkb-unit, 1) 1 0;
-            min-width: clamp(34px, 2.4vw, 58px);
-            height: clamp(36px, 3.2vw, 58px);
-            border-bottom-width: 0;
-            font-size: clamp(12px, 0.95vw, 17px);
-        }
-        .vkb-key:focus { transform: none; }
-        .vkb-key-label { pointer-events: none; white-space: nowrap; }
-        .vkb-pad-icon {
-            position: absolute; top: 4px; right: 5px;
-            min-width: 16px; height: 16px; padding: 0 4px;
-            border-radius: 8px; background: rgba(255,255,255,0.12);
-            color: rgba(255,255,255,0.75);
-            display: flex; align-items: center; justify-content: center;
-            font-size: 8px; line-height: 1; font-weight: 850; letter-spacing: 0;
-        }
-        .vkb-pad-icon.start { min-width: 20px; border-radius: 5px; }
-        .vkb-key.space-key {
-            height: clamp(42px, 3.6vw, 62px);
-            font-size: clamp(11px, 0.82vw, 14px);
-            letter-spacing: 0.08em;
-            color: rgba(255,255,255,0.45);
-        }
-        .vkb-key.space-key:focus { color: rgba(0,0,0,0.65); }
-        .vkb-key[data-key="CANCEL"] { color: rgba(255,255,255,0.6); font-size: clamp(11px, 0.85vw, 15px); font-weight: 500; }
-        .vkb-key[data-key="ENTER"] {
-            background: rgba(50,110,255,0.32);
-            border-color: rgba(50,110,255,0.55);
-            color: rgba(170,205,255,0.95);
-            font-weight: 650;
-            font-size: clamp(11px, 0.85vw, 15px);
-        }
-        .vkb-key[data-key="ENTER"]:focus {
-            background: rgb(50,110,255); color: #fff; border-color: transparent;
-            box-shadow: none;
-            outline-color: rgba(115,165,255,0.9);
-        }
-        .vkb-key[data-key="BKSP"] { color: rgba(255,110,110,0.85); font-size: clamp(11px, 0.85vw, 15px); }
-        .vkb-key[data-key="BKSP"]:focus { color: #b00; }
-        .vkb-key[data-key="SHIFT"] { font-size: clamp(11px, 0.85vw, 15px); }
-        .vkb-key[data-key="SHIFT"].shifted {
-            background: rgba(255,255,255,0.2);
-            border-color: rgba(255,255,255,0.3);
-            color: #fff;
-        }
-        .vkb-key[data-key="SHIFT"].shifted:focus { background: rgba(255,255,255,0.97); color: #080810; }
-        .vkb-key.accent-pending {
-            background: rgba(255,145,45,0.34);
-            border-color: rgba(255,180,90,0.78);
-            color: #fff;
-        }
-        .vkb-overlay.numeric { width: min(360px, calc(100vw - 32px)) !important; }
-        .vkb-overlay.numeric .vkb-row { gap: 7px; }
-        .vkb-overlay.numeric .vkb-key {
-            min-width: 0;
-            height: clamp(44px, 4.2vw, 68px);
-            font-size: clamp(16px, 1.3vw, 24px);
-            font-weight: 650;
-        }
 
         @keyframes editOverlayIn { from{opacity:0} to{opacity:1} }
         @keyframes editModalIn   { from{opacity:0;transform:scale(0.93) translateY(10px)} to{opacity:1;transform:scale(1) translateY(0)} }
@@ -12019,6 +11937,7 @@ function renderFolderList(folders) {
         border-color: rgba(255,255,255,0.14);
     }
     .edit-toggle-switch {
+        order: 1;
         position: relative;
         width: 36px;
         height: 20px;
@@ -12059,7 +11978,7 @@ function renderFolderList(folders) {
         transform: translateX(16px);
     }
     .edit-toggle-label {
-        font-size: 14px;
+        font-size: var(--edit-text);
         color: rgba(255,255,255,0.8);
         flex: 1;
         line-height: 1.4;
@@ -12076,12 +11995,11 @@ function renderFolderList(folders) {
         gap: 9px;
     }
     .edit-category-option {
-        min-height: 68px;
-        padding: 11px 13px;
+        min-height: var(--edit-control);
+        padding: .4em .7em;
         display: flex;
-        flex-direction: column;
-        justify-content: center;
-        align-items: flex-start;
+        justify-content: space-between;
+        align-items: center;
         gap: 4px;
         border: 1px solid rgba(255,255,255,.10);
         border-radius: 9px;
@@ -12096,6 +12014,16 @@ function renderFolderList(folders) {
     .edit-category-option strong { font-size: 13px; font-weight: 650; }
     .edit-category-option small { color: rgba(255,255,255,.43); font-size: 11px; line-height: 1.3; }
     .edit-category-option[data-media-history-category="disabled"] { grid-column: 1 / -1; }
+    .edit-category-option[aria-checked=true]::after {
+        content: "";
+        width: .8em;
+        height: .45em;
+        border: solid currentColor;
+        border-width: 0 0 .13em .13em;
+        transform: rotate(-45deg);
+        margin: 0 .4em .2em;
+        font-size: var(--edit-text);
+    }
     .edit-category-option.active {
         border-color: rgba(115,174,255,.62);
         background: rgba(78,132,218,.15);
@@ -12107,12 +12035,27 @@ function renderFolderList(folders) {
         box-shadow: 0 0 0 3px rgba(255,255,255,.11), 0 10px 22px rgba(0,0,0,.22);
     }
 
-        .context-menu.ctx-condensed [data-ctx-secondary] { display:none !important; }
-        .context-menu[role="menu"] { padding:10px; border-radius:6px; max-height:calc(100vh - 20px); overflow-y:auto; }
-        .context-menu[role="menu"] .ctx-game-name { padding:10px 14px 14px; font-weight:600; }
-        .context-menu[role="menu"] .ctx-item { border-radius:3px; min-height:2.8em; padding-inline:14px; }
-        .context-menu .ctx-item:not(.ctx-toggle-item) .ctx-icon { display:none; }
-        .context-menu #ctxMoreActions::after { content:'›'; margin-inline-start:auto; }
+        .library-action-icon, .context-menu .ctx-item:not(.ctx-toggle-item) .ctx-icon {
+            display: inline-flex;
+            width: 1.12em;
+            height: 1.12em;
+            font-size: inherit;
+            flex: none;
+            pointer-events: none;
+            opacity: 1;
+        }
+        .context-menu .ctx-item:not(.ctx-toggle-item) .ctx-icon svg { width: 100%; height: 100%; }
+        #ctxExtensions .update-dot:not([hidden]) {
+            margin-left: auto;
+            min-width: 1.55em;
+            padding: .15em .35em;
+            text-align: center;
+            border-radius: 1em;
+            background: #b22945;
+            color: white;
+            font-size: .8em;
+            font-weight: 650;
+        }
 
 .artwork-format-heading { grid-column: 1 / -1; margin: .4em 0 0; }
 .artwork-choice { flex-direction: column; }
@@ -12130,50 +12073,74 @@ function renderFolderList(folders) {
     // Context Menu
     // ══════════════════════════════════════════════════════════════════════════
 
+    // Shared by the library menu and the editor. The button text provides the accessible name.
+    const libraryIcons = {
+        play: '<path d="M7 4.5v15L19 12Z" fill="currentColor"/>',
+        stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+        edit: '<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>',
+        saves: '<path d="M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM7 3v6h8V3M7 21v-8h10v8"/>',
+        remove: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+        trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/>',
+        share: '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>',
+        extensions: '<path d="M4 6h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6Z"/>',
+        folder: '<path d="M3 7V5h7l2 2h9v12H3ZM3 10h18"/>',
+        image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+        search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+        link: '<path d="m10 14 4-4m-3-3 3-3a4.3 4.3 0 0 1 6 6l-3 3m-4 4-3 3a4.3 4.3 0 0 1-6-6l3-3"/>',
+        back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+        controls: '<path d="M8 6h8q4 0 5 5l1 6c.4 3-2.5 4-4 2l-3-4H9l-3 4c-1.5 2-4.4 1-4-2l1-6q1-5 5-5ZM6 11h4m-2-2v4m7-2h.1M18 9h.1"/>',
+        bluetooth: '<path d="m5 6 13 11-6 5V2l6 5L5 18"/>'
+    };
+    const libraryIcon = name => `<svg class="library-action-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${libraryIcons[name]}</svg>`;
+
     const _ctxMenu = (() => {
         const el = document.createElement('div');
         el.className = 'context-menu';
         el.setAttribute('role', 'menu');
+        el.setAttribute('aria-labelledby', 'ctxGameName');
         el.innerHTML = `
             <div class="ctx-game-name" id="ctxGameName"></div>
             <button class="ctx-item ctx-primary-action" id="ctxRuntimeAction" role="menuitem">
-                <span class="ctx-icon">▶</span> <span id="ctxRuntimeActionText">${t('ctxStart')}</span>
+                <span class="ctx-icon"></span> <span id="ctxRuntimeActionText">${t('ctxStart')}</span>
             </button>
-            <button class="ctx-item" id="ctxMoreActions" role="menuitem" aria-expanded="false" data-i18n="ctxMoreActions">${t('ctxMoreActions')}</button>
             <button class="ctx-item ctx-toggle-item" id="ctxStoreGamepadControl" role="menuitem">
                 <span id="ctxStoreGamepadControlText">${t('storeDisableGamepadControl')}</span> <span class="ctx-icon"></span>
             </button>
             <button class="ctx-item ctx-toggle-item" id="ctxStoreAutoAdd" role="menuitem">
                 <span id="ctxStoreAutoAddText">${t('storeAutoAddQuickToggle')}</span> <span class="ctx-icon"></span>
             </button>
-            <div class="ctx-separator"></div>
-            <button class="ctx-item" id="ctxExtensions" role="menuitem">
-                <span class="ctx-icon">+</span> <span data-i18n="manageExtensions">${t('manageExtensions')}</span>
+            <button class="ctx-item" id="ctxEdit" role="menuitem">
+                <span class="ctx-icon"></span><span data-i18n="ctxEditName">${t('ctxEditName')}</span>
+            </button>
+            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">
+                ${libraryIcon('saves')}<span data-i18n="profileSavesTitle">${t('profileSavesTitle')}</span>
+            </button>
+            <button class="ctx-item" id="ctxControls" role="menuitem">
+                ${libraryIcon('controls')}<span data-i18n="controlsSettingsTitle">${t('controlsSettingsTitle')}</span>
             </button>
             <button class="ctx-item" id="ctxSharing" role="menuitem">
-                <span class="ctx-icon">=</span> <span data-i18n="accountSharingLabel">${t('accountSharingLabel')}</span>
+                ${libraryIcon('share')}<span data-i18n="navSetSharing">${t('navSetSharing')}</span>
             </button>
-            <div class="ctx-separator"></div>
-            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">${t('profileSavesTitle')}</button>
-            <button class="ctx-item" id="ctxEdit" role="menuitem">
-                <span class="ctx-icon">✎</span> <span data-i18n="ctxEditName">${t('ctxEditName')}</span>
+            <button class="ctx-item" id="ctxExtensions" role="menuitem">
+                ${libraryIcon('extensions')}<span data-i18n="navSetExt">${t('navSetExt')}</span>
+                <span class="update-dot" hidden></span>
             </button>
             <div class="ctx-separator"></div>
             <button class="ctx-item ctx-danger" id="ctxDelete" role="menuitem">
-                <span class="ctx-icon">✕</span> <span data-i18n="ctxRemoveGame">${t('ctxRemoveGame')}</span>
+                ${libraryIcon('remove')} <span data-i18n="ctxRemoveGame">${t('ctxRemoveGame')}</span>
             </button>
             <button class="ctx-item ctx-danger" id="ctxDeleteMediaPermanent" role="menuitem">
-                <span class="ctx-icon">⊘</span> <span>${t('mediaHistoryDeletePermanent')}</span>
+                ${libraryIcon('trash')} <span>${t('mediaHistoryDeletePermanent')}</span>
             </button>
             <div class="ctx-separator" id="ctxScreenshotSeparator"></div>
             <button class="ctx-item" id="ctxScreenshotShareX" role="menuitem" style="display:none">
-                <span class="ctx-icon">𝕏</span> <span>${t('screenshotShareToX')}</span>
+                ${libraryIcon('share')} <span>${t('screenshotShareToX')}</span>
             </button>
             <button class="ctx-item" id="ctxScreenshotMove" role="menuitem" style="display:none">
-                <span class="ctx-icon">↗</span> <span>${t('screenshotMoveToFolder')}</span>
+                ${libraryIcon('folder')} <span>${t('screenshotMoveToFolder')}</span>
             </button>
             <button class="ctx-item ctx-danger" id="ctxScreenshotDelete" role="menuitem" style="display:none">
-                <span class="ctx-icon">✕</span> <span>${t('screenshotDelete')}</span>
+                ${libraryIcon('trash')} <span>${t('screenshotDelete')}</span>
             </button>
         `;
         document.body.appendChild(el);
@@ -12187,6 +12154,7 @@ function renderFolderList(folders) {
 
     function _closeMediaPermanentDialog(options = {}) {
         if (!_mediaPermanentDialog) return false;
+        _ctxMenu.inert = false;
         _mediaPermanentDialog.remove();
         _mediaPermanentDialog = null;
         if (options.restoreFocus !== false) {
@@ -12221,7 +12189,8 @@ function renderFolderList(folders) {
         });
         document.body.appendChild(overlay);
         _mediaPermanentDialog = overlay;
-        requestAnimationFrame(() => cancel.focus());
+        _ctxMenu.inert = true;
+        cancel.focus();
     }
 
     window._doorpiMediaPermanentDialogIsOpen = () => !!_mediaPermanentDialog;
@@ -12234,7 +12203,8 @@ function renderFolderList(folders) {
             event.stopImmediatePropagation();
             const buttons = Array.from(_mediaPermanentDialog.querySelectorAll('button'));
             const current = buttons.indexOf(document.activeElement);
-            buttons[(current + 1 + buttons.length) % buttons.length]?.focus();
+            const delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+            buttons[Math.max(0, Math.min(buttons.length - 1, current + delta))]?.focus();
         } else if (event.key === 'Tab') {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -12329,13 +12299,13 @@ function renderFolderList(folders) {
     }
 
     function _openCtxMenu(card, x, y) {
-        _ctxMenu.classList.remove('ctx-condensed');
+        if (_ctxCard !== card) _ctxCard?.classList.remove('ctx-active');
         _ctxCard = card;
         _ctxReturnKey = _getCtxReturnKey(card);
         _ctxCard.classList.add('ctx-active');
 
 
-        if (typeof applyI18n === 'function') applyI18n();
+        _ctxMenu.querySelector('#ctxProfileSaves span').textContent = t('profileSavesTitle');
         const updateCount = Object.keys(window._pendingExtensionUpdates || {}).length;
 
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl;
@@ -12374,6 +12344,7 @@ function renderFolderList(folders) {
         const storeId = card.dataset.appId || card.dataset.id || card.dataset.appUrl || '';
         const isRunning = window.isCardRuntimeRunning?.(card) === true;
         const ctxEditText = ctxEditBtn?.querySelector('[data-i18n], span:last-child');
+        ctxEditBtn.querySelector('.ctx-icon').innerHTML = libraryIcon(isHistoryCard ? 'image' : 'edit');
         if (ctxEditText) ctxEditText.textContent = t('ctxEditName');
         if (ctxRuntimeBtn && ctxRuntimeText) {
             ctxRuntimeBtn.classList.toggle('ctx-danger', isRunning);
@@ -12386,7 +12357,7 @@ function renderFolderList(folders) {
                 : (isRunning
                     ? (typeof t === 'function' ? t('ctxCloseRunning') : 'Fechar')
                     : (typeof t === 'function' ? t('ctxStart') : 'Iniciar'));
-            ctxRuntimeBtn.querySelector('.ctx-icon').textContent = isRunning ? '×' : '▶';
+            ctxRuntimeBtn.querySelector('.ctx-icon').innerHTML = libraryIcon(isBluetoothDeviceCard ? 'bluetooth' : isRunning ? 'stop' : 'play');
         }
         if (ctxStoreGamepadBtn && ctxStoreGamepadText) {
             const disabled = card.dataset.disableGamepadControl === 'true';
@@ -12409,32 +12380,23 @@ function renderFolderList(folders) {
         const isBrowserMedia = (card.hasAttribute('data-app-id') || card.closest('#mediaGrid')) &&
             ['browser', 'webview'].includes((card.dataset.appType || 'browser').toLowerCase());
 
-        const dotHtml = updateCount > 0
-            ? `<span class="update-dot" style="display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 6px 0px 5px; background:#ff4444; color:#fff; font-size:11px; font-weight:800; line-height:0; letter-spacing:0; border-radius:10px; margin-left:8px; box-shadow: 0 0 10px rgba(255,68,68,0.4); flex-shrink:0; box-sizing:border-box;">${updateCount}</span>`
-            : '';
-
         const ctxExtensionsBtn = _ctxMenu.querySelector('#ctxExtensions');
+        const badge = ctxExtensionsBtn.querySelector('.update-dot');
+        badge.hidden = !updateCount;
+        badge.textContent = updateCount ? String(updateCount) : '';
 
-        if (ctxExtensionsBtn) {
-            // Recria o conteúdo completo para garantir que o span será inserido
-            const btnText = t('manageExtensions');
-            ctxExtensionsBtn.innerHTML = `
-                <span class="ctx-icon">+</span> 
-                <span>${escapeHtml(btnText)}</span>
-                ${dotHtml}
-            `;
-            console.log("DEBUG: innerHTML do botão:", ctxExtensionsBtn.innerHTML);
-        }
         let ctxCloseBtn = _ctxMenu.querySelector('#ctxClose');
         if (!ctxCloseBtn) {
             ctxCloseBtn = document.createElement('button');
             ctxCloseBtn.className = 'ctx-item';
             ctxCloseBtn.id = 'ctxClose';
-            ctxCloseBtn.innerHTML = `<span class="ctx-icon">↩</span> <span>${t('btnBackLabel')}</span>`;
+            ctxCloseBtn.setAttribute('role', 'menuitem');
+            ctxCloseBtn.innerHTML = `${libraryIcon('back')} <span>${t('btnBackLabel')}</span>`;
             ctxCloseBtn.addEventListener('click', _closeCtxMenu);
             _ctxMenu.appendChild(ctxCloseBtn);
         }
 
+        ctxCloseBtn.lastElementChild.textContent = t('btnBackLabel');
         if (isScreenshot) {
             _ctxMenu.querySelectorAll('.ctx-item').forEach(item => item.style.display = 'none');
             _ctxMenu.querySelectorAll('.ctx-separator').forEach(item => item.style.display = 'none');
@@ -12545,43 +12507,42 @@ function renderFolderList(folders) {
             _ctxMenu.querySelector('#ctxGameName').textContent = card.querySelector('.title, .nav-vertical-card-title')?.innerText?.trim() || '';
         }
 
-        const more = _ctxMenu.querySelector('#ctxMoreActions');
-        const secondary = ['ctxStoreGamepadControl','ctxStoreAutoAdd','ctxExtensions','ctxSharing','ctxDelete','ctxDeleteMediaPermanent']
-            .map(id => _ctxMenu.querySelector('#' + id)).filter(item => item && item.style.display !== 'none');
-        _ctxMenu.querySelectorAll('[data-ctx-secondary]').forEach(item => item.removeAttribute('data-ctx-secondary'));
-        secondary.forEach(item => item.dataset.ctxSecondary = '');
-        const condensed = !isMediaHistoryCard && secondary.length >= 2;
-        more.style.display = condensed ? 'flex' : 'none';
-        more.setAttribute('aria-expanded','false');
-        _ctxMenu.classList.toggle('ctx-condensed', condensed);
-        more.onclick = () => {
-            _ctxMenu.classList.remove('ctx-condensed');
-            more.setAttribute('aria-expanded','true');
-            more.style.display = 'none';
-            _syncCtxMenuSeparators();
-            _ctxMenu.style.top = Math.max(10, Math.min(_ctxMenu.offsetTop, innerHeight - _ctxMenu.offsetHeight - 10)) + 'px';
-            secondary[0]?.focus();
-        };
         document.getElementById('ctxProfileSaves').style.display =
             card.dataset.gameId && !isStoreCard && !isScreenshot && !isHistoryCard && !card.dataset.appId ? 'flex' : 'none';
+        // All rows must be visible before measuring the bottom and right edges.
+        const controlsTarget = !isScreenshot && !isHistoryCard && !isMediaHistoryCard && !isBluetoothDeviceCard && !isGpuUpdaterCard
+            && window.DoorpiControls?.contextTarget?.(card);
+        _ctxMenu.querySelector('#ctxControls').style.display = controlsTarget ? 'flex' : 'none';
         _syncCtxMenuSeparators();
         _ctxMenu.style.display = 'flex';
-        requestAnimationFrame(() => {
-            const w = _ctxMenu.offsetWidth, h = _ctxMenu.offsetHeight, m = 10;
-            _ctxMenu.style.left = Math.min(x, window.innerWidth - w - m) + 'px';
-            _ctxMenu.style.top = Math.min(y, window.innerHeight - h - m) + 'px';
-            _ctxMenu.classList.add('visible');
-            isCtxMenuOpen = true;
-
-            const firstVisibleItem = Array.from(_ctxMenu.querySelectorAll('.ctx-item'))
-                .find(item => _isCtxItemVisible(item));
-            firstVisibleItem?.focus();
-        });
+        _ctxMenu.scrollTop = 0;
+        _ctxMenu.inert = false;
+        isCtxMenuOpen = true;
+        const origin = card.getBoundingClientRect();
+        const gap = Math.round(Math.min(innerWidth, innerHeight) * .035);
+        const width = _ctxMenu.offsetWidth;
+        const maxX = innerWidth - width - gap;
+        // Leave the selected cover visible when opening near the right edge.
+        const left = x > maxX && origin.left >= width + gap + 12 ? origin.left - width - 12 : x;
+        _ctxMenu.style.left = Math.max(gap, Math.min(left, maxX)) + 'px';
+        _ctxMenu.style.top = Math.max(gap, Math.min(y, innerHeight - _ctxMenu.offsetHeight - gap)) + 'px';
+        _ctxMenu.classList.add('visible');
+        _ctxMenu.querySelectorAll('.ctx-item').forEach(item => item.tabIndex = -1);
+        getCtxMenuItems()[0]?.focus({ preventScroll: true });
     }
+
+    _ctxMenu.addEventListener('keydown', event => {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        event.stopPropagation();
+        moveFocus(event.shiftKey ? 'UP' : 'DOWN');
+    });
+
     function _closeCtxMenu(options = {}) {
         const restoreFocus = options.restoreFocus !== false;
         isCtxMenuOpen = false;
         _ctxMenu.classList.remove('visible');
+        _ctxMenu.inert = true;
 
         if (_ctxCard) {
             _ctxCard.classList.remove('ctx-active');
@@ -12596,8 +12557,7 @@ function renderFolderList(folders) {
         _ctxCard = null;
         _ctxReturnKey = null;
         if (restoreFocus) {
-            requestAnimationFrame(() => _restoreCtxReturnFocus(card, key));
-            setTimeout(() => _restoreCtxReturnFocus(card, key), 180);
+            _restoreCtxReturnFocus(card, key);
         }
     }
 
@@ -12605,7 +12565,7 @@ function renderFolderList(folders) {
     window._ctxMenuClose = _closeCtxMenu;
 
     document.addEventListener('mousedown', e => {
-        if (isCtxMenuOpen && !_ctxMenu.contains(e.target)) _closeCtxMenu();
+        if (isCtxMenuOpen && !_mediaPermanentDialog && !_ctxMenu.contains(e.target)) _closeCtxMenu();
     }, true);
 
     document.getElementById('ctxEdit').addEventListener('click', () => {
@@ -12621,6 +12581,12 @@ function renderFolderList(folders) {
     document.getElementById('ctxExtensions').addEventListener('click', () => {
         _closeCtxMenu({ restoreFocus: false });
         openExtensionsManager();
+    });
+
+    document.getElementById('ctxControls').addEventListener('click', () => {
+        const target = window.DoorpiControls?.contextTarget?.(_ctxCard);
+        _closeCtxMenu({ restoreFocus: false });
+        if (target) window.DoorpiControls.open(target);
     });
 
     document.getElementById('ctxSharing').addEventListener('click', () => {
@@ -12878,7 +12844,7 @@ function renderFolderList(folders) {
         } else if (data.intro) {
             addDetail('profileSavesCloudLabel', t('profileSavesCloudNote'));
             addAction('profileSavesContinue', () => send('profileSaveIntroDone'));
-            addAction('navBack', () => close());
+            addAction('btnBackLabel', () => close());
         } else {
             if (!data.folder) {
                 addAction('profileSavesChoose', () => {
@@ -12896,7 +12862,7 @@ function renderFolderList(folders) {
                     send('configureGameSaves');
                 }, { danger: true });
             }
-            addAction('navBack', () => close());
+            addAction('btnBackLabel', () => close());
         }
 
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -12927,7 +12893,7 @@ function renderFolderList(folders) {
         };
         document.body.append(dialog);
         dialog.showModal();
-        list.querySelector('button')?.focus();
+        (list.querySelector('button:not(.is-danger)') || list.querySelector('button'))?.focus();
     };
 
     window.showProfileSaveStatus = function (key, detail) {
@@ -13072,7 +13038,7 @@ function renderFolderList(folders) {
         const overlay = document.createElement('div');
         overlay.className = 'artwork-wizard-overlay';
         overlay.innerHTML = `
-            <div class="artwork-wizard" role="dialog" aria-modal="true">
+            <div class="artwork-wizard" role="dialog" aria-modal="true" aria-label="${escapeHtml(t('artworkWizardTitle'))}">
                 <div class="artwork-wizard-head">
                     <h3 class="artwork-wizard-title">${t('artworkWizardTitle')}</h3>
                     <div class="artwork-steps"></div>
@@ -13080,13 +13046,13 @@ function renderFolderList(folders) {
                         ? '<p class="artwork-provider-note">' + t('artworkOptionalSteamGrid') + '</p>' : ''}
                 </div>
                 <div class="artwork-wizard-body">
-                    <div class="artwork-status"></div>
+                    <div class="artwork-status" role="status"></div>
                     <div class="artwork-format-shortcuts"></div>
                     <div class="artwork-results"></div>
                     <div class="artwork-search-row">
                         <div class="artwork-search-box">
                             <span class="gp-face-btn gp-y artwork-search-badge">Y</span>
-                            <input class="edit-modal-input" id="artworkSearchInput" type="text" autocomplete="off" spellcheck="false" data-nav-right="#artworkSearchBtn" />
+                            <input class="edit-modal-input" id="artworkSearchInput" type="text" aria-label="${escapeHtml(t('artworkSearch'))}" autocomplete="off" spellcheck="false" data-nav-right="#artworkSearchBtn" />
                         </div>
                         <button class="modal-btn secondary" id="artworkSearchBtn" data-nav-left="#artworkSearchInput">${t('artworkSearch')}</button>
                     </div>
@@ -13103,6 +13069,10 @@ function renderFolderList(folders) {
         _artworkWizard = state;
 
         const searchInput = overlay.querySelector('#artworkSearchInput');
+        overlay.addEventListener('focusin', event => {
+            if (event.target !== searchInput) state.focusResultsOnLoad = false;
+        });
+        searchInput.addEventListener('input', () => { state.focusResultsOnLoad = false; });
         if (searchInput) {
             searchInput._doorpiVkbReturnFocus = searchInput;
             searchInput._doorpiVkbCallbacks = {
@@ -13257,6 +13227,7 @@ function renderFolderList(folders) {
             results.innerHTML = '';
             results.scrollTop = 0;
             overlay.querySelector('.artwork-status').textContent = t('artworkSearching', state.query, artworkLabel(cat));
+            searchInput.focus({ preventScroll: true });
             state.focusResultsOnLoad = true;
             state.searchId = crypto.randomUUID();
             postToHost({ action: 'searchSteamGridArtwork', requestId: state.searchId, query: state.query, category: cat.key });
@@ -13315,6 +13286,7 @@ function renderFolderList(folders) {
             else renderSteamGrid(cat);
             if (mode === 'local') {
                 const clearBtn = overlay.querySelector('#artworkClearLocalBtn');
+                overlay.querySelector('#artworkPickLocalBtn')?.focus();
                 overlay.querySelector('#artworkSkipBtn')?.setAttribute('data-nav-up', '#artworkPickLocalBtn');
                 overlay.querySelector('#artworkCancelBtn')?.setAttribute('data-nav-up', clearBtn ? '#artworkClearLocalBtn' : '#artworkPickLocalBtn');
             } else {
@@ -13397,8 +13369,10 @@ function renderFolderList(folders) {
                     }
                 }
             } else results.innerHTML = artworks.map(choice).join('');
-            results.querySelectorAll('.artwork-choice').forEach((button) => {
+            results.querySelectorAll('.artwork-choice').forEach((button, index) => {
                 const art = artworks.find(item => item.url === button.dataset.url);
+                button.setAttribute('aria-label', `${artworkLabel(cat)} ${index + 1}`);
+                button.querySelector('img')?.setAttribute('alt', '');
                 const caption = document.createElement('span');
                 caption.className = 'artwork-dimensions';
                 button.append(caption);
@@ -13423,6 +13397,7 @@ function renderFolderList(folders) {
             if (state.focusResultsOnLoad) {
                 state.focusResultsOnLoad = false;
                 requestAnimationFrame(() => {
+                    if (_artworkWizard !== state || document.activeElement !== searchInput || window._vkbIsOpen) return;
                     const firstChoice = overlay.querySelector('.artwork-format-shortcuts button, .artwork-choice');
                     if (!firstChoice) {
                         overlay.querySelector('#artworkSearchInput')?.focus({ preventScroll: true });
@@ -13544,12 +13519,6 @@ function renderFolderList(folders) {
         };
 
         render();
-        requestAnimationFrame(() => {
-            const first = mode === 'steamgrid'
-                ? overlay.querySelector('.artwork-results')
-                : overlay.querySelector('#artworkPickLocalBtn');
-            first?.focus?.();
-        });
     }
 
     window._artworkWizardHandleResults = data => { if (_artworkWizard?.searchId === data.requestId) _artworkWizard.renderResults(data.category, data.images || []); };
@@ -13671,6 +13640,7 @@ function renderFolderList(folders) {
         const currentName = card.querySelector('.title')?.innerText?.trim() ||
             card.querySelector('.nav-vertical-card-title')?.innerText?.trim() || '';
         _editCard = card;
+        const returnKey = _getCtxReturnKey(card);
 
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl;
 
@@ -13687,13 +13657,6 @@ function renderFolderList(folders) {
             : isMediaCard
             ? (typeof t === 'function' ? t('editAppTitle', 'Editar App') : 'Editar App')
             : (typeof t === 'function' ? t('editGameTitle', 'Editar Jogo') : 'Editar Jogo');
-
-        const modalSubtitle = isStoreCard
-            ? (typeof t === 'function' ? t('editStoreSubtitle', 'Altere apenas as artes desta loja.') : 'Altere apenas as artes desta loja.')
-            : isMediaCard
-            ? (typeof t === 'function' ? t('editAppSubtitle', 'Ajuste os detalhes deste aplicativo.') : 'Ajuste os detalhes deste aplicativo.')
-            : (typeof t === 'function' ? t('editGameSubtitle', 'Ajuste os detalhes deste jogo.') : 'Ajuste os detalhes deste jogo.');
-
 
         const appType = card.dataset.appType || 'browser';
         const normalizedAppType = appType.toLowerCase();
@@ -13739,70 +13702,35 @@ function renderFolderList(folders) {
             : 'auto';
         let pendingMediaHistoryCategory = currentMediaHistoryCategory;
 
-        const sharedWithNames = (() => {
-            try { return JSON.parse(card.dataset.sharedWithUserNames || '[]'); } catch { return []; }
-        })();
-        const shareSummary = isSharedFromOther
-            ? (typeof t === 'function' ? t('sharedByInfo', escapeHtml(card.dataset.sharedFromName || 'outro')) : `Compartilhado por ${escapeHtml(card.dataset.sharedFromName || 'outro')}`)
-            : (card.dataset.shareMode === 'all'
-                ? (typeof t === 'function' ? t('shareModeAll') : 'Público')
-                : (card.dataset.shareMode === 'user' && sharedWithNames.length ? sharedWithNames.join(', ') : (typeof t === 'function' ? t('shareModePrivate') : 'Separado por usuário')));
+        const isGame = !isMediaCard && !isStoreCard;
+        const shortcuts = [
+            isGame && ['editGameSaves', 'saves', 'profileSavesTitle'],
+            canManageSharing && ['editSharingBtn', 'share', 'navSetSharing'],
+            canManageBrowser && ['editExtensionsBtn', 'extensions', 'navSetExt']
+        ].filter(Boolean);
+        const mediaExtras = shortcuts.length ? `
+            <div class="edit-shortcuts-grid">
+                ${shortcuts.map(([id, icon, label]) => `
+                    <button class="edit-shortcut-card" id="${id}" type="button">
+                        ${libraryIcon(icon)}${t(label)}
+                    </button>`).join('')}
+            </div>` : '';
 
-        // ── Geração dos novos Botões em Grid ──
-        const svgShare = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2"/></svg>`;
-        const svgExt = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
-
-        const sharingBtnHtml = canManageSharing ? `
-            <button class="edit-shortcut-card" id="editSharingBtn" type="button" tabindex="0">
-                <div class="edit-shortcut-icon">${svgShare}</div>
-                <div class="edit-shortcut-info">
-                    <h4>${typeof t === 'function' ? t('accountSharingLabel', 'Contas e Acesso') : 'Contas e Acesso'}</h4>
-                    <p>${escapeHtml(shareSummary)}</p>
-                </div>
-            </button>
-        ` : '';
-
-        const extensionsBtnHtml = canManageBrowser ? `
-            <button class="edit-shortcut-card" id="editExtensionsBtn" type="button" tabindex="0">
-                <div class="edit-shortcut-icon">${svgExt}</div>
-                <div class="edit-shortcut-info">
-                    <h4>${typeof t === 'function' ? t('manageExtensions', 'Extensões') : 'Extensões'}</h4>
-                    <p>${typeof t === 'function' ? t('manageExtensionsDesc', 'Gerenciar plugins nativos') : 'Gerenciar plugins nativos'}</p>
-                </div>
-            </button>
-        ` : '';
-
-        const savesButton = !isMediaCard && !isStoreCard
-            ? `<button class="edit-shortcut-card" id="editGameSaves" type="button">${t('profileSavesTitle')}</button>` : "";
-        const mediaExtras = (canManageSharing || canManageBrowser || savesButton) ? `
-            <div class="edit-modal-field" style="margin-top: 8px;">
-                <label class="edit-modal-label">${typeof t === 'function' ? t('editShortcutsLabel', 'Atalhos do Sistema') : 'Atalhos do Sistema'}</label>
-                <div class="edit-shortcuts-grid">
-                    ${savesButton}${sharingBtnHtml}
-                    ${extensionsBtnHtml}
-                </div>
-            </div>
-        ` : '';
-
-        const trailerHtml = !isStoreCard && !isMediaCard ? `
-            <div class="edit-modal-field edit-trailer-field">
-                <label class="edit-modal-label">TRAILER</label>
-                <div class="edit-trailer-summary" id="editTrailerSummary">
-                    <span class="edit-trailer-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg>
-                    </span>
-                    <span><strong id="editTrailerStatus"></strong><small id="editTrailerHint"></small></span>
-                </div>
-                <div class="edit-trailer-url-row" id="editTrailerUrlRow" hidden>
-                    <input class="edit-modal-input" id="editTrailerUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://youtube.com/watch?v=..." tabindex="0" />
+        const trailerHtml = isGame ? `
+            <div class="edit-modal-field edit-trailer-field" role="group" aria-labelledby="editTrailerLabel">
+                <div class="edit-trailer-summary">
+                    <span class="edit-modal-label" id="editTrailerLabel">Trailer</span>
+                    <span id="editTrailerStatus" role="status"></span>
                 </div>
                 <div class="edit-artwork-actions edit-trailer-actions">
-                    <button class="edit-artwork-btn is-primary" id="editTrailerSearchBtn" type="button" tabindex="0" data-nav-down="#editTrailerLocalBtn">Selecionar trailer</button>
-                    <button class="edit-artwork-btn" id="editTrailerLocalBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-right="#editTrailerUrlBtn" data-nav-down="#editCancelBtn">Vídeo local</button>
-                    <button class="edit-artwork-btn" id="editTrailerUrlBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-left="#editTrailerLocalBtn" data-nav-right="#editTrailerRemoveBtn" data-nav-down="#editCancelBtn">Usar URL</button>
-                    <button class="edit-artwork-btn is-danger" id="editTrailerRemoveBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-left="#editTrailerUrlBtn" data-nav-down="#editSaveBtn">Remover</button>
+                    <button class="edit-artwork-btn" id="editTrailerSearchBtn" type="button">${libraryIcon('search')}YouTube</button>
+                    <button class="edit-artwork-btn" id="editTrailerLocalBtn" type="button">${libraryIcon('folder')}${t('editLocalFile')}</button>
+                    <button class="edit-artwork-btn" id="editTrailerUrlBtn" type="button" aria-expanded="false" aria-controls="editTrailerUrlRow">${libraryIcon('link')}${t('editTrailerLink')}</button>
+                    <button class="edit-artwork-btn is-danger" id="editTrailerRemoveBtn" type="button" title="${t('editRemoveTrailer')}" aria-label="${t('editRemoveTrailer')}">${libraryIcon('trash')}</button>
                 </div>
-                <span class="edit-modal-input-hint">O trailer começa automaticamente após um breve foco. Arquivos locais funcionam offline.</span>
+                <div class="edit-trailer-url-row" id="editTrailerUrlRow" hidden>
+                    <input class="edit-modal-input" id="editTrailerUrlInput" type="url" aria-label="${t('editTrailerLink')}" autocomplete="off" spellcheck="false" placeholder="https://youtube.com/watch?v=..." />
+                </div>
             </div>` : '';
 
         const overlay = document.createElement('div');
@@ -13813,10 +13741,7 @@ function renderFolderList(folders) {
             <div class="edit-modal" role="dialog" aria-modal="true" aria-label="${modalTitle}">
                 <div class="edit-modal-header">
                     ${contextArt ? `<div class="edit-modal-context-art" aria-hidden="true"><img src="${escapeHtml(contextArt)}" /></div>` : ''}
-                    <div>
-                        <h3 class="edit-modal-title">${modalTitle}</h3>
-                        <p class="edit-modal-subtitle">${modalSubtitle}</p>
-                    </div>
+                    <h3 class="edit-modal-title">${modalTitle}</h3>
                 </div>
                 <div class="edit-modal-body">
                     <div class="edit-modal-field">
@@ -13824,9 +13749,6 @@ function renderFolderList(folders) {
                             ${typeof t === 'function' ? t('editModalFieldName', 'NOME NA BIBLIOTECA') : 'NOME NA BIBLIOTECA'}
                         </label>
                         <input class="edit-modal-input" id="editNameInput" type="text" autocomplete="off" spellcheck="false" />
-                        <span class="edit-modal-input-hint">
-                            ${typeof t === 'function' ? t('editModalHint', 'Pressione enter para alterar') : 'Pressione enter para alterar'}
-                        </span>
                     </div>
                     ${canEditLaunchTarget ? `
                     <div class="edit-modal-field">
@@ -13836,10 +13758,10 @@ function renderFolderList(folders) {
                                 : (typeof t === 'function' ? t('editLaunchCommandLabel', 'CAMINHO') : 'CAMINHO')}
                         </label>
                         <div class="edit-command-row">
-                            <input class="edit-modal-input" id="editLaunchCommandInput" type="text" autocomplete="off" spellcheck="false" tabindex="0" ${canEditWebUrl ? '' : 'data-nav-right="#editBrowseLaunchCommandBtn"'} />
+                            <input class="edit-modal-input" id="editLaunchCommandInput" type="text" autocomplete="off" spellcheck="false" tabindex="0" />
                             ${canEditWebUrl ? '' : `
-                            <button class="modal-btn secondary edit-command-browse" id="editBrowseLaunchCommandBtn" type="button" tabindex="0" data-nav-left="#editLaunchCommandInput">
-                                ${typeof t === 'function' ? t('editLaunchCommandBrowse', 'Alterar') : 'Alterar'}
+                            <button class="modal-btn secondary edit-command-browse" id="editBrowseLaunchCommandBtn" type="button" tabindex="0">
+                                ${libraryIcon('folder')}${t('editLaunchCommandBrowse')}
                             </button>`}
                         </div>
                     </div>` : ''}
@@ -13847,53 +13769,46 @@ function renderFolderList(folders) {
                     <div class="edit-modal-field">
                         <label class="edit-modal-label">${typeof t === 'function' ? t('mediaHistoryCategoryLabel', 'CATEGORIA') : 'CATEGORIA'}</label>
                         <div class="edit-category-options" role="radiogroup" aria-label="${typeof t === 'function' ? t('mediaHistoryCategoryLabel', 'Categoria') : 'Categoria'}">
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'auto' ? 'active' : ''}" id="editCategoryAutoBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'auto'}" data-media-history-category="auto" data-nav-right="#editCategoryMusicBtn" data-nav-down="#editCategoryVideoLiveBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'auto' ? 'active' : ''}" id="editCategoryAutoBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryAutoHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'auto'}" data-media-history-category="auto" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryAuto', 'Automático') : 'Automático'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryAutoHint', 'Usa os metadados fornecidos pelo site.') : 'Usa os metadados fornecidos pelo site.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'music' ? 'active' : ''}" id="editCategoryMusicBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'music'}" data-media-history-category="music" data-nav-left="#editCategoryAutoBtn" data-nav-down="#editCategoryFilmSeriesBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'music' ? 'active' : ''}" id="editCategoryMusicBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryMusicHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'music'}" data-media-history-category="music" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryMusic', 'Música') : 'Música'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryMusicHint', 'Faixas, artistas e álbuns.') : 'Faixas, artistas e álbuns.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'video-live' ? 'active' : ''}" id="editCategoryVideoLiveBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'video-live'}" data-media-history-category="video-live" data-nav-up="#editCategoryAutoBtn" data-nav-right="#editCategoryFilmSeriesBtn" data-nav-down="#editCategoryDisabledBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'video-live' ? 'active' : ''}" id="editCategoryVideoLiveBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryVideoLiveHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'video-live'}" data-media-history-category="video-live" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryVideoLive', 'Vídeos / Live') : 'Vídeos / Live'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryVideoLiveHint', 'Canais, criadores e transmissões.') : 'Canais, criadores e transmissões.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'film-series' ? 'active' : ''}" id="editCategoryFilmSeriesBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'film-series'}" data-media-history-category="film-series" data-nav-up="#editCategoryMusicBtn" data-nav-left="#editCategoryVideoLiveBtn" data-nav-down="#editCategoryDisabledBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'film-series' ? 'active' : ''}" id="editCategoryFilmSeriesBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryFilmSeriesHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'film-series'}" data-media-history-category="film-series" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryFilmSeries', 'Filmes e séries') : 'Filmes e séries'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryFilmSeriesHint', 'Filmes, séries e episódios.') : 'Filmes, séries e episódios.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'disabled' ? 'active' : ''}" id="editCategoryDisabledBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'disabled'}" data-media-history-category="disabled" data-nav-up="#editCategoryFilmSeriesBtn" data-nav-down="#editArtworkLocalBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'disabled' ? 'active' : ''}" id="editCategoryDisabledBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryDisabledHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'disabled'}" data-media-history-category="disabled" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryDisabled', 'Desativar histórico') : 'Desativar histórico'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryDisabledHint', 'Não registra novas atividades deste app.') : 'Não registra novas atividades deste app.'}</small>
                             </button>
                         </div>
                     </div>` : ''}
-                    <div class="edit-modal-field">
-                        <label class="edit-modal-label">${t('artworkWizardTitle')}</label>
+                    <div class="edit-modal-field" role="group" aria-labelledby="editImagesLabel">
+                        <span class="edit-modal-label" id="editImagesLabel">${t('editImages')}</span>
                         <div class="edit-artwork-actions">
-                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkInternet')}</button>
-                            <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkChooseComputer')}</button>
+                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button">${libraryIcon('search')}${t('artworkInternet')}</button>
+                            <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button">${libraryIcon('image')}${t('editLocalFile')}</button>
                         </div>
                     </div>
                     ${trailerHtml}
                     ${mediaExtras}
                     ${isStoreCard ? `
-                    <div class="edit-modal-field" style="margin-top: 8px;">
-                        <label class="edit-modal-label">${typeof t === 'function' ? t('storeAutoAddTitle', 'BIBLIOTECA') : 'BIBLIOTECA'}</label>
-                        <label class="edit-toggle-row" tabindex="0">
+                    <div class="edit-modal-field">
+                        <label class="edit-toggle-row" id="editStoreToggle" tabindex="0">
                             <span class="edit-toggle-switch">
-                                <input type="checkbox" id="editStoreAutoAdd" tabindex="-1" ${storeAutoAdd ? 'checked' : ''} />
+                                <input type="checkbox" id="editStoreAutoAdd" aria-description="${escapeHtml(t('editStoreAutoAddHint'))}" tabindex="-1" ${storeAutoAdd ? 'checked' : ''} />
                                 <span class="edit-toggle-slider"></span>
                             </span>
                             <span class="edit-toggle-label">${typeof t === 'function' ? t('editStoreAutoAddLabel', 'Adicionar jogos automaticamente') : 'Adicionar jogos automaticamente'}</span>
                         </label>
-                        <span class="edit-modal-input-hint">${typeof t === 'function' ? t('editStoreAutoAddHint', 'Jogos novos instalados por esta loja entram na biblioteca ao fechar a loja.') : 'Jogos novos instalados por esta loja entram na biblioteca ao fechar a loja.'}</span>
                     </div>` : ''}
                 </div>
                 <div class="edit-modal-actions">
-                    <button class="modal-btn cancel" id="editCancelBtn" data-nav-up="#editTrailerLocalBtn" data-nav-right="#editSaveBtn">${typeof t === 'function' ? t('editModalCancel', 'Cancelar') : 'Cancelar'}</button>
-                    <button class="modal-btn primary" id="editSaveBtn" hidden data-nav-up="#editTrailerRemoveBtn" data-nav-left="#editCancelBtn">${typeof t === 'function' ? t('editModalSave', 'Salvar') : 'Salvar'}</button>
+                    <button class="modal-btn cancel" id="editCancelBtn">${typeof t === 'function' ? t('editModalCancel', 'Cancelar') : 'Cancelar'}</button>
+                    <button class="modal-btn primary" id="editSaveBtn" hidden>${typeof t === 'function' ? t('editModalSave', 'Salvar') : 'Salvar'}</button>
                 </div>  
             </div>
         `;
@@ -13903,27 +13818,37 @@ function renderFolderList(folders) {
         input.value = currentName;
         const commandInput = overlay.querySelector('#editLaunchCommandInput');
         if (commandInput) commandInput.value = currentLaunchTarget;
-        const gridButton = overlay.querySelector('#editArtworkSteamGridBtn');
-        const localButton = overlay.querySelector('#editArtworkLocalBtn');
-        const lastField = canConfigureMediaHistory ? overlay.querySelector('#editCategoryDisabledBtn') : commandInput || input;
-        if (commandInput) input.dataset.navDown = '#editLaunchCommandInput';
-        lastField.dataset.navDown = '#editArtworkSteamGridBtn';
-        gridButton.dataset.navUp = '#' + lastField.id;
-        gridButton.dataset.navRight = '#editArtworkLocalBtn';
-        localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
-        gridButton.dataset.navDown = '#editArtworkLocalBtn';
-        localButton.dataset.navUp = '#editArtworkSteamGridBtn';
-        const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
-        if (trailerButton) {
-            localButton.dataset.navDown = '#editTrailerSearchBtn';
-            trailerButton.dataset.navUp = '#editArtworkLocalBtn';
-        }
         if (isStoreCard) {
             input.disabled = true;
-            input.setAttribute('aria-readonly', 'true');
-            const hint = overlay.querySelector('.edit-modal-input-hint');
-            if (hint) hint.textContent = typeof t === 'function' ? t('editStoreNameLocked', 'O nome da loja é fixo.') : 'O nome da loja é fixo.';
+            const toggle = overlay.querySelector('#editStoreToggle');
+            toggle.querySelector('input').addEventListener('change', () => toggle.focus({ preventScroll: true }));
         }
+
+        // Keep the controller in the same column as rows appear or disappear.
+        const rowSelectors = [
+            '#editNameInput',
+            '#editLaunchCommandInput, #editBrowseLaunchCommandBtn',
+            '#editCategoryAutoBtn, #editCategoryMusicBtn',
+            '#editCategoryVideoLiveBtn, #editCategoryFilmSeriesBtn',
+            '#editCategoryDisabledBtn',
+            '#editArtworkSteamGridBtn, #editArtworkLocalBtn',
+            '.edit-trailer-actions button',
+            '#editTrailerUrlInput',
+            '.edit-shortcuts-grid button, .edit-toggle-row',
+            '.edit-modal-actions button'
+        ];
+        const rows = rowSelectors.map(selector => Array.from(overlay.querySelectorAll(selector))).filter(row => row.length);
+        const linkRows = () => {
+            const visible = rows.map(row => row.filter(el => !el.disabled && !el.closest('[hidden]'))).filter(row => row.length);
+            const at = (row, col) => row?.[Math.min(col, row.length - 1)];
+            visible.forEach((row, index) => row.forEach((el, col) => {
+                const setTarget = (key, target) => el.dataset[key] = '#' + (target || el).id;
+                setTarget('navLeft', row[col - 1]);
+                setTarget('navRight', row[col + 1]);
+                setTarget('navUp', el.id === 'editTrailerUrlInput' ? overlay.querySelector('#editTrailerUrlBtn') : at(visible[index - 1], col));
+                setTarget('navDown', at(visible[index + 1], col));
+            }));
+        };
 
         const normalizedUrl = value => value && !/^https?:\/\//i.test(value) ? `https://${value}` : value;
         const hasPendingChanges = () => {
@@ -13940,6 +13865,7 @@ function renderFolderList(folders) {
             const dirty = hasPendingChanges(), save = overlay.querySelector('#editSaveBtn');
             if (!dirty && document.activeElement === save) overlay.querySelector('#editCancelBtn')?.focus();
             save.hidden = !dirty;
+            linkRows();
             const wasDirty = save.dataset.pendingChanges === 'true';
             save.dataset.pendingChanges = String(dirty);
             if (dirty) {
@@ -13951,7 +13877,7 @@ function renderFolderList(folders) {
                 delete save.dataset.gamepadHint;
                 save.querySelector('.gp-hint')?.remove();
             }
-            overlay.querySelector('#editCancelBtn').textContent = dirty ? t('editModalCancel', 'Cancelar') : t('navBack', 'Voltar');
+            overlay.querySelector('#editCancelBtn').textContent = dirty ? t('editModalCancel') : t('btnBackLabel');
         };
         overlay.addEventListener('input', refreshSaveState);
         overlay.addEventListener('change', refreshSaveState);
@@ -13968,7 +13894,8 @@ function renderFolderList(folders) {
             overlay.style.opacity = '0';
             overlay.style.transition = 'opacity 0.12s';
             setTimeout(() => { overlay.remove(); if (_editOverlay === overlay) _editOverlay = null; }, 130);
-            window.focusFeaturedCard?.();
+            if (ownsSession() && !_restoreCtxReturnFocus(card, returnKey) && !window.isNavMenuOpen)
+                window.focusFeaturedCard?.();
         };
 
         overlay.querySelector('#editExtensionsBtn')?.addEventListener('click', () => {
@@ -14002,34 +13929,32 @@ function renderFolderList(folders) {
         overlay.querySelector('#editArtworkLocalBtn')?.addEventListener('click', event => editArtwork('local', event.currentTarget));
 
         const trailerStatus = overlay.querySelector('#editTrailerStatus');
-        const trailerHint = overlay.querySelector('#editTrailerHint');
         const trailerUrlRow = overlay.querySelector('#editTrailerUrlRow');
         const trailerUrlInput = overlay.querySelector('#editTrailerUrlInput');
         const trailerRemoveBtn = overlay.querySelector('#editTrailerRemoveBtn');
+        const trailerUrlBtn = overlay.querySelector('#editTrailerUrlBtn');
+        const showTrailerUrl = visible => {
+            if (!trailerUrlRow) return;
+            trailerUrlRow.hidden = !visible;
+            trailerUrlBtn.setAttribute('aria-expanded', String(visible));
+            linkRows();
+        };
         const trailerDisplayName = source => {
-            if (!source) return 'Nenhum trailer';
+            if (!source) return t('editNoTrailer');
             if (pendingTrailerType === 'local') {
-                if (source.startsWith('https://data.local/')) return 'Vídeo local';
-                try { return decodeURIComponent(source.split(/[\\/]/).pop() || 'Vídeo local'); }
-                catch { return 'Vídeo local'; }
+                if (source.startsWith('https://data.local/')) return t('editLocalFile');
+                try { return decodeURIComponent(source.split(/[\\/]/).pop() || t('editLocalFile')); }
+                catch { return t('editLocalFile'); }
             }
             try { return new URL(source).hostname.replace(/^www\./, ''); }
-            catch { return 'Trailer online'; }
+            catch { return t('editTrailerLink'); }
         };
         const refreshTrailerSummary = () => {
-            refreshSaveState();
             if (!trailerStatus) return;
             trailerStatus.textContent = trailerDisplayName(pendingTrailerSource);
-            if (trailerHint) trailerHint.textContent = pendingTrailerSource
-                ? (pendingTrailerType === 'local' ? 'Salvo no dispositivo' : 'Requer conexão com a internet')
-                : 'Adicione um vídeo local ou uma URL do YouTube';
-            if (trailerRemoveBtn) trailerRemoveBtn.disabled = !pendingTrailerSource;
+            trailerRemoveBtn.hidden = !pendingTrailerSource;
+            refreshSaveState();
         };
-
-        if (trailerUrlInput && pendingTrailerSource && pendingTrailerType !== 'local') {
-            trailerUrlInput.value = pendingTrailerSource;
-            trailerUrlRow.hidden = false;
-        }
 
         const refreshMediaHistoryCategory = () => {
             overlay.querySelectorAll('[data-media-history-category]').forEach(button => {
@@ -14049,21 +13974,23 @@ function renderFolderList(folders) {
         refreshTrailerSummary();
 
         window._editTrailerBrowseResult = path => {
-            if (!path || !document.body.contains(overlay)) return;
+            if (!isGame || !path || !ownsSession() || !document.body.contains(overlay)) return;
             pendingTrailerSource = path;
             pendingTrailerType = 'local';
             if (trailerUrlInput) trailerUrlInput.value = '';
-            if (trailerUrlRow) trailerUrlRow.hidden = true;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
-            overlay.querySelector('#editTrailerLocalBtn')?.focus({ preventScroll: true });
+            overlay.querySelector('#editTrailerLocalBtn')?.focus();
         };
 
         window._editTrailerBrowserUrlResult = url => {
-            if (!url || !document.body.contains(overlay)) return;
+            if (!isGame || !url || !ownsSession() || !document.body.contains(overlay)) return;
             pendingTrailerSource = url;
             pendingTrailerType = 'url';
             if (trailerUrlInput) trailerUrlInput.value = url;
-            if (trailerUrlRow) trailerUrlRow.hidden = false;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
             setTimeout(() => overlay.querySelector('#editTrailerSearchBtn')?.focus({ preventScroll: true }), 180);
         };
@@ -14078,14 +14005,15 @@ function renderFolderList(folders) {
             });
         });
 
-        overlay.querySelector('#editTrailerUrlBtn')?.addEventListener('click', () => {
-            if (!trailerUrlRow || !trailerUrlInput) return;
-            trailerUrlRow.hidden = false;
+        trailerUrlBtn?.addEventListener('click', () => {
+            showTrailerUrl(trailerUrlRow.hidden);
+            if (trailerUrlRow.hidden) return;
             if (pendingTrailerType !== 'local') trailerUrlInput.value = pendingTrailerSource;
-            requestAnimationFrame(() => trailerUrlInput.focus({ preventScroll: true }));
+            trailerUrlInput.focus();
         });
 
         trailerUrlInput?.addEventListener('input', () => {
+            trailerUrlInput.classList.remove('error');
             pendingTrailerSource = trailerUrlInput.value.trim();
             pendingTrailerType = pendingTrailerSource ? 'url' : '';
             refreshTrailerSummary();
@@ -14100,8 +14028,10 @@ function renderFolderList(folders) {
             pendingTrailerSource = '';
             pendingTrailerType = '';
             if (trailerUrlInput) trailerUrlInput.value = '';
-            if (trailerUrlRow) trailerUrlRow.hidden = true;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
+            trailerUrlBtn.focus();
         });
 
         window._editLaunchCommandBrowseResult = (path) => {
@@ -14149,8 +14079,10 @@ function renderFolderList(folders) {
                     const trailerUrl = new URL(pendingTrailerSource);
                     if (!['http:', 'https:'].includes(trailerUrl.protocol) || !trailerUrl.hostname) throw new Error('invalid');
                 } catch {
-                    trailerUrlInput?.classList.add('error');
-                    trailerUrlInput?.focus({ preventScroll: true });
+                    showTrailerUrl(true);
+                    trailerUrlInput.value = pendingTrailerSource;
+                    trailerUrlInput.classList.add('error');
+                    trailerUrlInput.focus();
                     return;
                 }
             }
@@ -14312,51 +14244,12 @@ function renderFolderList(folders) {
                 return;
             }
 
-            // 3. Voltar / Cancelar (Botão B no controle ou Esc)
             if (e.key === 'Escape') {
                 e.preventDefault();
                 doClose();
-                return;
-            }
-
-            // 4. "DESENTUPIDOR DE FOCO": Se o motor do navegador travar nas bordas do modal
-            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-                const activeBefore = document.activeElement;
-
-                // Espera meio milissegundo pra ver se o navegador moveu sozinho
-                setTimeout(() => {
-                    const activeAfter = document.activeElement;
-
-                    // Se o foco não andou nada (bateu na barreira invisível)
-                    if (activeBefore === activeAfter) {
-                        // Mapeia tudo que é clicável no modal
-                        const focusables = Array.from(overlay.querySelectorAll('input, button, .edit-toggle-row'))
-                            .filter(el => el.offsetParent !== null && !el.disabled);
-
-                        const currentIndex = focusables.indexOf(activeBefore);
-                        if (currentIndex === -1) return;
-
-                        // Força a descida
-                        if (e.key === 'ArrowDown' && currentIndex < focusables.length - 1) {
-                            focusables[currentIndex + 1].focus();
-                        }
-                        // Força a subida
-                        else if (e.key === 'ArrowUp' && currentIndex > 0) {
-                            focusables[currentIndex - 1].focus();
-                        }
-                        // Alterna entre Cancelar <-> Salvar no rodapé
-                        else if (e.key === 'ArrowRight' && activeBefore.id === 'editCancelBtn') {
-                            overlay.querySelector('#editSaveBtn')?.focus();
-                        }
-                        else if (e.key === 'ArrowLeft' && activeBefore.id === 'editSaveBtn') {
-                            overlay.querySelector('#editCancelBtn')?.focus();
-                        }
-                    }
-                }, 10);
             }
         });
 
-        // Mantém as declarações finais que já existiam
         window._editModalClose = doClose;
         window._editModalSave = doSave;
         isEditModalOpen = true;
@@ -14381,19 +14274,23 @@ function renderFolderList(folders) {
         window._doorpiIsControllerActivation?.() === true;
 
     const VKB = (() => {
+        const actionRows = layer => [
+            ['SHIFT', layer, '.com', 'SPACE', 'BKSP'],
+            ['CURSOR_LEFT', 'CURSOR_RIGHT', 'CANCEL', 'ENTER']
+        ];
         const ALPHA_ROWS = [
-            ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', 'BKSP'],
-            ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '´', 'ENTER'],
-            ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ç', '~', 'CANCEL'],
-            ['SHIFT', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '^', '?'],
-            ['SYM', 'CURSOR_LEFT', 'SPACE', 'CURSOR_RIGHT', '.com']
+            [...'1234567890-@'],
+            [...'qwertyuiop´/'],
+            [...'asdfghjklç~:'],
+            [...'zxcvbnm,.^?_'],
+            ...actionRows('SYM')
         ];
         const SPECIAL_ROWS = [
-            ['!', '@', '#', '$', '%', '&', '*', '(', ')', '_', '+', 'BKSP'],
-            ['/', '\\', '|', '=', '÷', '×', '{', '}', '[', ']', '`', 'ENTER'],
-            [':', ';', '"', "'", '€', '£', '¥', '©', '®', '°', '¨', 'CANCEL'],
-            ['SHIFT', '<', '>', '¿', '¡', '~', '´', '^', ',', '.', '?', '-'],
-            ['ABC', 'CURSOR_LEFT', 'SPACE', 'CURSOR_RIGHT', '.com']
+            ['!', '@', '#', '$', '%', '&', '*', '(', ')', '_', '+', '–'],
+            ['/', '\\', '|', '=', '÷', '×', '{', '}', '[', ']', '`', '°'],
+            [':', ';', '"', "'", '€', '£', '¥', '©', '®', '¢', '¨', '§'],
+            ['<', '>', '¿', '¡', '~', '´', '^', ',', '.', '?', '-', '…'],
+            ...actionRows('ABC')
         ];
         const NUMERIC_ROWS = [
             ['1', '2', '3'],
@@ -14416,17 +14313,24 @@ function renderFolderList(folders) {
         };
         const KEY_UNITS = {
             BKSP: 2,
-            ENTER: 2,
-            CANCEL: 2,
+            ENTER: 4,
+            CANCEL: 4,
             SHIFT: 2,
             SYM: 2,
             ABC: 2,
-            SPACE: 7,
-            CURSOR_LEFT: 1,
-            CURSOR_RIGHT: 1,
+            SPACE: 4,
+            CURSOR_LEFT: 2,
+            CURSOR_RIGHT: 2,
             '.com': 2
         };
 
+        const KEY_ICONS = {
+            SHIFT: 'M12 3 2 14h6v7h8v-7h6Z',
+            BKSP: 'M8 5h14v14H8l-6-7Z M11 9l6 6m0-6-6 6',
+            SPACE: 'M2 10v6h20v-6',
+            CURSOR_LEFT: 'M15 6l-6 6 6 6',
+            CURSOR_RIGHT: 'M9 6l6 6-6 6'
+        };
         let _el = null;
         let _callbacks = {};
         let _returnFocusEl = null;
@@ -14438,7 +14342,8 @@ function renderFolderList(folders) {
 
         function _rowsForMode() {
             if (_mode === 'numeric') return NUMERIC_ROWS;
-            return _mode === 'special' ? SPECIAL_ROWS : ALPHA_ROWS;
+            if (_mode === 'special') return SPECIAL_ROWS;
+            return ALPHA_ROWS;
         }
 
         function _labelForKey(key) {
@@ -14463,15 +14368,15 @@ function renderFolderList(folders) {
         function _buttonHtml(key, row, col) {
             const label = _labelForKey(key);
             const hint = CONTROLLER_HINTS[key] || '';
-            const isAction = !!hint || ['BKSP', 'ENTER', 'CANCEL', 'SHIFT', 'SYM', 'ABC', 'SPACE', 'CURSOR_LEFT', 'CURSOR_RIGHT'].includes(key);
+            const icon = KEY_ICONS[key];
             const classes = ['vkb-key'];
-            if (isAction) classes.push('action');
-            if (key === 'SPACE') classes.push('space-key');
+            if (hint || key === '.com') classes.push('action');
             if (key === _pendingAccent) classes.push('accent-pending');
             if (key === 'SHIFT' && _shifted) classes.push('shifted');
             return `<button class="${classes.join(' ')}" data-key="${_esc(key)}" data-row="${row}" data-col="${col}" style="--vkb-unit:${KEY_UNITS[key] || 1}" tabindex="0">
+                ${icon ? `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icon}"/></svg>` : ''}
                 <span class="vkb-key-label">${_esc(label)}</span>
-                ${hint ? `<span class="vkb-pad-icon ${hint === 'START' ? 'start' : ''}">${_esc(hint)}</span>` : ''}
+                ${hint ? `<span aria-hidden="true" class="vkb-pad-icon ${hint === 'START' ? 'start' : ''}">${_esc(hint === 'START' ? '☰' : hint)}</span>` : ''}
             </button>`;
         }
 
@@ -14479,9 +14384,20 @@ function renderFolderList(folders) {
             if (_el) return;
             _el = document.createElement('div');
             _el.className = 'vkb-overlay';
+            _el.setAttribute('role', 'dialog');
+            _el.setAttribute('aria-modal', 'true');
+            _el.setAttribute('aria-labelledby', 'vkbPreviewLabel');
+            _el.addEventListener('keydown', event => {
+                if (event.key !== 'Tab') return;
+                event.preventDefault();
+                event.stopPropagation();
+                const keys = [..._el.querySelectorAll('.vkb-key')];
+                const current = keys.indexOf(document.activeElement);
+                keys[(current + (event.shiftKey ? -1 : 1) + keys.length) % keys.length]?.focus();
+            });
             _el.innerHTML = `
                 <div class="vkb-preview-wrap">
-                    <span class="vkb-preview-label">${t('vkbPreviewLabel')}</span>
+                    <span class="vkb-preview-label" id="vkbPreviewLabel">${t('vkbPreviewLabel')}</span>
                     <div class="vkb-preview-text" id="vkbPreview"></div>
                 </div>
                 <div class="vkb-grid"></div>
@@ -14655,7 +14571,12 @@ function renderFolderList(folders) {
             const left = previewVal.substring(0, _cursorPos);
             const right = previewVal.substring(_cursorPos);
             const accent = _pendingAccent ? `<span class="vkb-pending-accent">${_esc(_pendingAccent)}</span>` : '';
-            el.innerHTML = `${formatHtml(left)}<span class="vkb-cursor"></span>${formatHtml(right)}${accent}`;
+            el.innerHTML = `${formatHtml(left)}${accent}<span class="vkb-cursor"></span>${formatHtml(right)}`;
+            const caret = el.querySelector('.vkb-cursor');
+            const inset = 18;
+            const offset = caret.offsetLeft - el.scrollLeft;
+            if (offset < inset) el.scrollLeft += offset - inset;
+            else if (offset > el.clientWidth - inset) el.scrollLeft += offset - el.clientWidth + inset;
         }
 
         function _moveCursor(dir) {
@@ -14684,30 +14605,29 @@ function renderFolderList(folders) {
             if (!_el || !_inputEl || _el.style.display === 'none') return;
             const anchor = _callbacks.anchorElement?.isConnected ? _callbacks.anchorElement : _inputEl;
             const rect = anchor.getBoundingClientRect();
-            const margin = 14;
+            const margin = Math.max(16, window.innerHeight * .03);
             const numeric = _mode === 'numeric';
+            const scale = Math.max(1, parseFloat(getComputedStyle(_el).getPropertyValue('--doorpi-shell-unit')) || 1);
             const width = numeric
-                ? Math.min(360, Math.max(280, window.innerWidth - 32))
-                : Math.min(window.innerWidth - 32, Math.max(620, Math.min(1080, window.innerWidth * 0.72)));
+                ? Math.min(380 * scale, window.innerWidth - 32)
+                : Math.min(window.innerWidth - 2 * margin, Math.max(576, Math.min(window.innerHeight * .94, window.innerWidth * .76)));
             _el.style.width = `${Math.round(width)}px`;
-            const measured = _el.getBoundingClientRect();
-            const height = measured.height || 300;
+            const height = _el.offsetHeight || 300;
             const offsetX = Number(_callbacks.offsetX) || 0;
             const desiredCenter = _callbacks.align === 'start'
                 ? rect.left + width / 2
                 : _callbacks.align === 'end'
                     ? rect.right - width / 2
-                    : rect.left + rect.width / 2;
+                    : numeric || _callbacks.anchorElement ? rect.left + rect.width / 2 : window.innerWidth / 2;
             const center = Math.max(16 + width / 2, Math.min(window.innerWidth - 16 - width / 2, desiredCenter + offsetX));
             const above = rect.top - height - margin;
             const below = rect.bottom + margin + (Number(_callbacks.offsetY) || 0);
             const forceBelow = _callbacks.placement === 'below';
             const forceTop = _callbacks.placement === 'top';
-            const top = forceTop
-                ? 12
-                : forceBelow
-                    ? Math.min(Math.max(12, below), Math.max(12, window.innerHeight - height - 12))
-                    : (above >= 12 ? above : Math.min(Math.max(12, below), Math.max(12, window.innerHeight - height - 12)));
+            const bottomLimit = Math.max(margin, window.innerHeight - height - margin);
+            const top = forceTop ? margin
+                : !forceBelow && above >= margin ? above
+                : Math.min(Math.max(margin, below), bottomLimit);
             _el.style.left = `${Math.round(center)}px`;
             _el.style.top = `${Math.round(top)}px`;
         }
@@ -14722,19 +14642,22 @@ function renderFolderList(folders) {
             _pendingAccent = null;
             _build();
             _renderKeys(_callbacks.mode || (window._vkbIsNumericInput?.(_inputEl) ? 'numeric' : 'text'));
-            _el.querySelector('.vkb-preview-label').textContent = t('vkbPreviewLabel');
+            _el.querySelector('.vkb-preview-label').textContent =
+                _inputEl.getAttribute('aria-label') || _inputEl.labels?.[0]?.textContent.trim() || t('vkbPreviewLabel');
 
             _cursorPos = _inputEl.selectionStart ?? (_inputEl.value || '').length;
             _cursorPos = Math.max(0, Math.min((_inputEl.value || '').length, _cursorPos));
             _inputEl.classList.add('vkb-active');
             if (typeof _editOverlay !== 'undefined' && _editOverlay) _editOverlay.classList.add('vkb-active');
 
+            _el.inert = false;
             _el.style.display = 'block';
+            _positionOverlay();
             _renderPreview();
             _syncCursorToInput();
-            _positionOverlay();
 
             requestAnimationFrame(() => {
+                if (!_inputEl || (targetInput && _inputEl !== targetInput)) return;
                 _positionOverlay();
                 _el.classList.add('visible');
                 window._vkbIsOpen = true;
@@ -14751,6 +14674,7 @@ function renderFolderList(folders) {
             _pendingAccent = null;
             window._vkbIsOpen = false;
             _el.classList.remove('visible');
+            _el.inert = true;
             if (immediate) _el.style.display = 'none';
 
             if (_inputEl) { _inputEl.classList.remove('vkb-active'); _inputEl = null; }
@@ -14759,7 +14683,8 @@ function renderFolderList(folders) {
             const returnTo = _returnFocusEl;
             _returnFocusEl = null;
             if (restoreFocus) {
-                setTimeout(() => { returnTo?.focus?.(); window.updateNavHint?.(); }, 180);
+                if (returnTo?.isConnected) returnTo.focus();
+                window.updateNavHint?.();
             } else {
                 window.resetDoorpiGamepadInputState?.();
             }
@@ -14810,7 +14735,7 @@ function renderFolderList(folders) {
         }
 
         window.addEventListener('resize', () => {
-            if (window._vkbIsOpen) _positionOverlay();
+            if (window._vkbIsOpen) { _positionOverlay(); _renderPreview(); }
         });
 
         const _closeForPageTransition = () => {
@@ -15219,7 +15144,7 @@ function renderFolderList(folders) {
             const art = target.dataset;
             switchHeroBackground(art.staticVertical || art.vertical || '', null,
                 art.staticHero || art.hero || art.staticHorizontal || art.horizontal || art.staticVertical || art.vertical || '',
-                { prepareSession: true });
+                { prepareSession: true, card: target });
         }
         await _afterFrames(1);
         const visibleCards = [...(_getActiveHomeGrid()?.querySelectorAll('.card img, .store-card img') || [])]
@@ -15774,7 +15699,7 @@ function renderFolderList(folders) {
     let _activeMediaSubtab = 'web';
 
     function _initMediaAppsView() {
-        _switchMediaSubtab(_activeMediaSubtab);
+        _switchMediaSubtab(_activeMediaSubtab, false);
 
         document.getElementById('mediaAppSubtabs')
             ?.querySelectorAll('.subtab')
@@ -15785,11 +15710,13 @@ function renderFolderList(folders) {
             });
     }
 
-    function _switchMediaSubtab(subtab) {
+    function _switchMediaSubtab(subtab, enter = true) {
         _activeMediaSubtab = subtab;
 
-        document.querySelectorAll('#mediaAppSubtabs .subtab').forEach(b =>
-            b.classList.toggle('active', b.dataset.subtab === subtab));
+        document.querySelectorAll('#mediaAppSubtabs .subtab').forEach(b => {
+            b.classList.toggle('active', b.dataset.subtab === subtab);
+            b.setAttribute('aria-pressed', String(b.dataset.subtab === subtab));
+        });
 
         document.getElementById('subview-web')?.classList.toggle('hidden', subtab !== 'web');
         document.getElementById('subview-web')?.classList.toggle('active', subtab === 'web');
@@ -15799,19 +15726,12 @@ function renderFolderList(folders) {
         if (subtab === 'web') {
             _renderWebAppActions();
             _modalReady = true;
-            setTimeout(() => document.getElementById('webAppNameInput')?.focus(), 150);
         } else {
             _renderExeAppModal();
-
-            setTimeout(() => {
-                const firstApp = document.querySelector('#appListMedia .app-item');
-                if (firstApp) firstApp.focus();
-                else document.getElementById('btnSearchMedia')?.focus();
-            }, 150);
         }
+        if (enter) focusAddModalContent('media-apps');
     }
 
-    // ← ADICIONAR AQUI, logo após o } acima
     window._cycleMediaSubtab = function (delta) {
         const tabs = ['web', 'exe'];
         const currentIdx = tabs.indexOf(_activeMediaSubtab || 'web');
@@ -15865,8 +15785,18 @@ function renderFolderList(folders) {
             const fresh = input.cloneNode(true);
             input.replaceWith(fresh);
 
+            fresh.addEventListener('input', () => {
+                if (!fresh.hasAttribute('aria-invalid')) return;
+                fresh.classList.remove('error');
+                fresh.removeAttribute('aria-invalid');
+                document.getElementById('webAppHint').textContent = '';
+            });
             fresh.addEventListener('focus', () => { if (!window._vkbIsOpen) fresh.style.caretColor = ''; });
             fresh.addEventListener('blur', () => { if (!window._vkbIsOpen) fresh.style.caretColor = 'transparent'; });
+            fresh._doorpiVkbCallbacks = {
+                onEnter: () => document.getElementById(id === 'webAppNameInput' ? 'webAppUrlInput' : 'btnAddWebApp')?.focus(),
+                onCancel: () => fresh.focus()
+            };
             fresh.addEventListener('click', (event) => {
                 if (!window._doorpiShouldOpenVkbFromEvent?.(event)) return;
                 if (!window._vkbIsOpen) window._vkbOpen?.(fresh);
@@ -15885,12 +15815,15 @@ function renderFolderList(folders) {
         const name = nameInput?.value.trim() || '';
         let url = urlInput?.value.trim() || '';
 
+        nameInput?.removeAttribute('aria-invalid');
+        urlInput?.removeAttribute('aria-invalid');
         nameInput?.classList.remove('error');
         urlInput?.classList.remove('error');
         if (hint) { hint.textContent = ''; hint.classList.remove('error'); }
 
         if (!name) {
             nameInput?.classList.add('error');
+            nameInput?.setAttribute('aria-invalid', 'true');
             nameInput?.focus();
             if (hint) {
                 hint.textContent = t('webAppErrorName');
@@ -15899,8 +15832,10 @@ function renderFolderList(folders) {
             return;
         }
 
-        if (!url || url === 'https://' || url === 'http://') {
+        if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+        if (!URL.canParse(url) || !/^https?:\/\/[^/\s]+/i.test(url)) {
             urlInput?.classList.add('error');
+            urlInput?.setAttribute('aria-invalid', 'true');
             urlInput?.focus();
             if (hint) {
                 hint.textContent = t('webAppErrorUrl');
@@ -15909,9 +15844,6 @@ function renderFolderList(folders) {
             return;
         }
 
-        if (!/^https?:\/\//i.test(url)) {
-            url = 'https://' + url;
-        }
 
         // Adiciona ao set de IDs para marcar como "novo"
         window.newGameIdsThisSession.add(url);
@@ -15932,7 +15864,7 @@ function renderFolderList(folders) {
     function _renderExeAppModal() {
         const bar = document.getElementById('mediaAppActions');
         bar.innerHTML = `
-            <div class="selection-counter" id="selectionCounterMedia">
+            <div class="selection-counter" id="selectionCounterMedia" role="status">
                 <span class="counter-dot"></span>
                 <span id="selectionCounterMediaText"></span>
             </div>
@@ -15993,14 +15925,7 @@ function renderFolderList(folders) {
         if (!appList) return;
 
         if (!apps || apps.length === 0) {
-            appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
-                <div>
-                    <strong>Procurando aplicativos executáveis</strong>
-                    <span>Os resultados aparecem aqui assim que a leitura terminar.</span>
-                </div>
-            </div>`;
+            _renderEmptyInstalledAppsList(appList);
             return;
         }
 
@@ -16009,39 +15934,6 @@ function renderFolderList(folders) {
             counterId: 'selectionCounterMedia',
             textId: 'selectionCounterMediaText'
         });
-        if (false) {
-        appList.innerHTML = apps.map(app => {
-            const icon = app.IconBase64 || app.iconBase64;
-            const name = app.Name || app.name;
-            const path = app.Path || app.path;
-            const launch = app.LaunchUrl || app.launchUrl || '';
-            const source = app.Source || app.source;
-            const isAdded = app.IsAdded === true || app.isAdded === true;
-
-            return `
-            <div class="app-item ${isAdded ? 'already-added' : ''}" ${isAdded ? '' : 'tabindex="0"'}
-                 data-path="${path.replace(/\\/g, '\\\\')}"
-                 data-launch="${launch}"
-                 data-name="${name.replace(/"/g, '&quot;')}" data-icon-base64="${icon || ''}">
-                ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
-                <div class="app-item-info">
-                    <span class="app-name">${name}</span>
-                </div>
-                ${getPlatformBadge(source)}
-            </div>`;
-        }).join('');
-
-        appList.querySelectorAll('.app-item:not(.already-added)').forEach(item =>
-            item.addEventListener('click', function () {
-                this.classList.toggle('selected');
-                const count = appList.querySelectorAll('.app-item.selected').length;
-                const counter = document.getElementById('selectionCounterMedia');
-                const text = document.getElementById('selectionCounterMediaText');
-                if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
-                counter?.classList.toggle('visible', count > 0);
-            })
-        );
-        }
     }
 
     // Solicita o status de atualizações de extensões após o carregamento inicial da UI

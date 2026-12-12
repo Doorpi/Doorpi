@@ -5,7 +5,7 @@
     let _activeMediaSubtab = 'web';
 
     function _initMediaAppsView() {
-        _switchMediaSubtab(_activeMediaSubtab);
+        _switchMediaSubtab(_activeMediaSubtab, false);
 
         document.getElementById('mediaAppSubtabs')
             ?.querySelectorAll('.subtab')
@@ -16,11 +16,13 @@
             });
     }
 
-    function _switchMediaSubtab(subtab) {
+    function _switchMediaSubtab(subtab, enter = true) {
         _activeMediaSubtab = subtab;
 
-        document.querySelectorAll('#mediaAppSubtabs .subtab').forEach(b =>
-            b.classList.toggle('active', b.dataset.subtab === subtab));
+        document.querySelectorAll('#mediaAppSubtabs .subtab').forEach(b => {
+            b.classList.toggle('active', b.dataset.subtab === subtab);
+            b.setAttribute('aria-pressed', String(b.dataset.subtab === subtab));
+        });
 
         document.getElementById('subview-web')?.classList.toggle('hidden', subtab !== 'web');
         document.getElementById('subview-web')?.classList.toggle('active', subtab === 'web');
@@ -30,19 +32,12 @@
         if (subtab === 'web') {
             _renderWebAppActions();
             _modalReady = true;
-            setTimeout(() => document.getElementById('webAppNameInput')?.focus(), 150);
         } else {
             _renderExeAppModal();
-
-            setTimeout(() => {
-                const firstApp = document.querySelector('#appListMedia .app-item');
-                if (firstApp) firstApp.focus();
-                else document.getElementById('btnSearchMedia')?.focus();
-            }, 150);
         }
+        if (enter) focusAddModalContent('media-apps');
     }
 
-    // ← ADICIONAR AQUI, logo após o } acima
     window._cycleMediaSubtab = function (delta) {
         const tabs = ['web', 'exe'];
         const currentIdx = tabs.indexOf(_activeMediaSubtab || 'web');
@@ -96,8 +91,18 @@
             const fresh = input.cloneNode(true);
             input.replaceWith(fresh);
 
+            fresh.addEventListener('input', () => {
+                if (!fresh.hasAttribute('aria-invalid')) return;
+                fresh.classList.remove('error');
+                fresh.removeAttribute('aria-invalid');
+                document.getElementById('webAppHint').textContent = '';
+            });
             fresh.addEventListener('focus', () => { if (!window._vkbIsOpen) fresh.style.caretColor = ''; });
             fresh.addEventListener('blur', () => { if (!window._vkbIsOpen) fresh.style.caretColor = 'transparent'; });
+            fresh._doorpiVkbCallbacks = {
+                onEnter: () => document.getElementById(id === 'webAppNameInput' ? 'webAppUrlInput' : 'btnAddWebApp')?.focus(),
+                onCancel: () => fresh.focus()
+            };
             fresh.addEventListener('click', (event) => {
                 if (!window._doorpiShouldOpenVkbFromEvent?.(event)) return;
                 if (!window._vkbIsOpen) window._vkbOpen?.(fresh);
@@ -116,12 +121,15 @@
         const name = nameInput?.value.trim() || '';
         let url = urlInput?.value.trim() || '';
 
+        nameInput?.removeAttribute('aria-invalid');
+        urlInput?.removeAttribute('aria-invalid');
         nameInput?.classList.remove('error');
         urlInput?.classList.remove('error');
         if (hint) { hint.textContent = ''; hint.classList.remove('error'); }
 
         if (!name) {
             nameInput?.classList.add('error');
+            nameInput?.setAttribute('aria-invalid', 'true');
             nameInput?.focus();
             if (hint) {
                 hint.textContent = t('webAppErrorName');
@@ -130,8 +138,10 @@
             return;
         }
 
-        if (!url || url === 'https://' || url === 'http://') {
+        if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+        if (!URL.canParse(url) || !/^https?:\/\/[^/\s]+/i.test(url)) {
             urlInput?.classList.add('error');
+            urlInput?.setAttribute('aria-invalid', 'true');
             urlInput?.focus();
             if (hint) {
                 hint.textContent = t('webAppErrorUrl');
@@ -140,9 +150,6 @@
             return;
         }
 
-        if (!/^https?:\/\//i.test(url)) {
-            url = 'https://' + url;
-        }
 
         // Adiciona ao set de IDs para marcar como "novo"
         window.newGameIdsThisSession.add(url);
@@ -163,7 +170,7 @@
     function _renderExeAppModal() {
         const bar = document.getElementById('mediaAppActions');
         bar.innerHTML = `
-            <div class="selection-counter" id="selectionCounterMedia">
+            <div class="selection-counter" id="selectionCounterMedia" role="status">
                 <span class="counter-dot"></span>
                 <span id="selectionCounterMediaText"></span>
             </div>
@@ -224,14 +231,7 @@
         if (!appList) return;
 
         if (!apps || apps.length === 0) {
-            appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
-                <div>
-                    <strong>Procurando aplicativos executáveis</strong>
-                    <span>Os resultados aparecem aqui assim que a leitura terminar.</span>
-                </div>
-            </div>`;
+            _renderEmptyInstalledAppsList(appList);
             return;
         }
 
@@ -240,39 +240,6 @@
             counterId: 'selectionCounterMedia',
             textId: 'selectionCounterMediaText'
         });
-        if (false) {
-        appList.innerHTML = apps.map(app => {
-            const icon = app.IconBase64 || app.iconBase64;
-            const name = app.Name || app.name;
-            const path = app.Path || app.path;
-            const launch = app.LaunchUrl || app.launchUrl || '';
-            const source = app.Source || app.source;
-            const isAdded = app.IsAdded === true || app.isAdded === true;
-
-            return `
-            <div class="app-item ${isAdded ? 'already-added' : ''}" ${isAdded ? '' : 'tabindex="0"'}
-                 data-path="${path.replace(/\\/g, '\\\\')}"
-                 data-launch="${launch}"
-                 data-name="${name.replace(/"/g, '&quot;')}" data-icon-base64="${icon || ''}">
-                ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
-                <div class="app-item-info">
-                    <span class="app-name">${name}</span>
-                </div>
-                ${getPlatformBadge(source)}
-            </div>`;
-        }).join('');
-
-        appList.querySelectorAll('.app-item:not(.already-added)').forEach(item =>
-            item.addEventListener('click', function () {
-                this.classList.toggle('selected');
-                const count = appList.querySelectorAll('.app-item.selected').length;
-                const counter = document.getElementById('selectionCounterMedia');
-                const text = document.getElementById('selectionCounterMediaText');
-                if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
-                counter?.classList.toggle('visible', count > 0);
-            })
-        );
-        }
     }
 
     // Solicita o status de atualizações de extensões após o carregamento inicial da UI

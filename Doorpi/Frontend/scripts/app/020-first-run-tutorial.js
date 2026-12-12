@@ -60,15 +60,8 @@
             const shortcutToken = '__DOORPI_RETURN_SHORTCUT__';
             const closeToken = '__DOORPI_CLOSE_BUTTON__';
             return [
-                [
-                    typeof t === 'function' ? t('firstRunPage1', shortcutToken, closeToken) : `Para sair de qualquer jogo ou aplicativo, pressione ${shortcutToken} a qualquer momento para retornar ao Doorpi. Você pode fechar qualquer aplicativo pelas opções pressionando ${closeToken}.`
-                ],
-                [
-                    typeof t === 'function' ? t('firstRunPage2a') : 'O Doorpi permite multitarefas, você é livre para ouvir YouTube, usar Discord e jogar tudo ao mesmo tempo!',
-                    typeof t === 'function' ? t('firstRunPage2b', shortcutToken) : `Pressione ${shortcutToken} para minimizar e abrir outra aplicação quando quiser.`,
-                    typeof t === 'function' ? t('firstRunPage2c') : 'Esta é uma versão beta. Caso encontre algum problema, reporte no GitHub do projeto.',
-                    typeof t === 'function' ? t('firstRunPage2d') : 'Divirta-se!'
-                ]
+                [t('firstRunPage1', shortcutToken), t('firstRunClose', closeToken)],
+                [t('firstRunPage2a'), t('firstRunPage2b', shortcutToken), t('firstRunPage2c')]
             ];
         }
 
@@ -80,15 +73,14 @@
             const copy = allPages[Math.min(page, allPages.length - 1)] || [];
             const isLast = page >= allPages.length - 1;
             overlay.innerHTML = `
-                <section class="first-run-panel" aria-live="polite">
-                    <h1 class="first-run-title">${tr('firstRunTitle')}</h1>
+                <section class="first-run-panel" aria-live="polite" role="dialog" aria-modal="true" aria-labelledby="firstRunHeading">
+                    <h1 id="firstRunHeading" class="first-run-title">${tr(isLast ? 'firstRunAppsTitle' : 'firstRunTitle')}</h1>
                     <div class="first-run-copy">
                         ${copy.map(text => `<p>${formatTutorialText(text)}</p>`).join('')}
                     </div>
                     <button class="first-run-action" type="button" tabindex="0">
-                        ${isLast ? tr('firstRunFinish') : tr('firstRunNext')}
+                        <span class="gp-face-btn gp-a" aria-hidden="true">A</span> ${isLast ? tr('firstRunFinish') : tr('firstRunNext')}
                     </button>
-                    <div class="first-run-hint">${tr('firstRunHint')}</div>
                 </section>
             `;
             overlay.querySelector('.first-run-action')?.addEventListener('click', confirm);

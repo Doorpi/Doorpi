@@ -72,165 +72,80 @@
                     pointer-events: auto;
                 }
                 .doorpi-update-shell {
-                    position: relative;
-                    width: min(760px, 92vw);
-                    overflow: hidden;
-                    padding: 30px 36px 28px;
-                    border: 1px solid rgba(255,255,255,0.14);
-                    border-radius: 8px;
-                    background:
-                        linear-gradient(90deg, rgba(255,255,255,0.16), rgba(255,255,255,0.04) 42%, transparent 78%) 0 0 / 100% 2px no-repeat,
-                        linear-gradient(180deg, rgba(24,27,36,0.94), rgba(11,13,20,0.94));
-                    box-shadow: 0 34px 86px rgba(0,0,0,0.66), inset 0 1px 0 rgba(255,255,255,0.08);
-                    color: rgba(255,255,255,0.94);
-                    transform: translateY(14px) scale(.99);
-                    transition: transform .22s ease;
+                    width: min(92vw, 39em);
+                    max-height: 88vh;
+                    overflow: auto;
+                    padding: 1.75em;
+                    border: 1px solid var(--doorpi-shell-edge);
+                    border-radius: var(--doorpi-shell-radius);
+                    background: var(--doorpi-shell-surface);
+                    box-shadow: 0 24px 76px rgb(0 0 0 / .44);
+                    color: var(--doorpi-shell-ink);
+                    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+                    transform: translateY(8px);
+                    transition: transform var(--doorpi-shell-motion-panel) ease;
                 }
-                .doorpi-update-shell::before {
-                    content: '';
-                    position: absolute;
-                    inset: 0;
-                    background:
-                        linear-gradient(90deg, rgba(255,255,255,0.035), transparent 22%, transparent 82%, rgba(255,255,255,0.025)),
-                        radial-gradient(ellipse at 86% -18%, rgba(255,255,255,0.055), transparent 36%);
-                    pointer-events: none;
-                }
-                .doorpi-update-shell::after {
-                    content: '';
-                    position: absolute;
-                    left: 0;
-                    top: 32px;
-                    bottom: 32px;
-                    width: 3px;
-                    border-radius: 0 4px 4px 0;
-                    background: linear-gradient(180deg, transparent, rgba(255,255,255,0.18), transparent);
-                    pointer-events: none;
-                }
-                .doorpi-update-prompt.is-visible .doorpi-update-shell {
-                    transform: translateY(0) scale(1);
-                }
-                .doorpi-update-prompt.is-force .doorpi-update-shell {
-                    border-color: rgba(255,255,255,0.18);
-                    background:
-                        linear-gradient(90deg, rgba(255,110,110,0.42), rgba(255,255,255,0.04) 44%, transparent 78%) 0 0 / 100% 2px no-repeat,
-                        linear-gradient(180deg, rgba(25,27,36,0.95), rgba(11,13,20,0.95));
-                }
-                .doorpi-update-header {
-                    position: relative;
-                    display: flex;
-                    align-items: flex-start;
-                    justify-content: space-between;
-                    gap: 22px;
-                }
+                .doorpi-update-prompt.is-visible .doorpi-update-shell { transform: none; }
                 .doorpi-update-kicker {
-                    position: relative;
-                    display: block;
-                    margin: 0 0 12px;
-                    color: rgba(255,255,255,0.50);
-                    font-size: 12px;
-                    font-weight: 800;
-                    letter-spacing: 0.14em;
-                    text-transform: uppercase;
+                    margin-bottom: .6em;
+                    color: var(--doorpi-shell-muted);
+                    font-weight: 550;
+                    font-size: .87em;
                 }
+                .doorpi-update-prompt.is-force .doorpi-update-kicker { color: #ffb9b9; }
                 .doorpi-update-shell h2 {
-                    position: relative;
                     margin: 0;
-                    font-size: clamp(30px, 2.8vw, 42px);
-                    line-height: 1.08;
-                    font-weight: 760;
-                    letter-spacing: 0;
-                }
-                .doorpi-update-subtitle {
-                    position: relative;
-                    margin: 18px 0 0;
-                    max-width: 620px;
-                    color: rgba(255,255,255,0.62);
-                    font-size: 15px;
-                    line-height: 1.42;
+                    font-size: 1.75em;
+                    line-height: 1.12;
+                    font-weight: 620;
                 }
                 .doorpi-update-version-row {
-                    position: relative;
                     display: flex;
                     flex-wrap: wrap;
-                    gap: 10px;
-                    margin: 18px 0 0;
+                    gap: .45em 1.5em;
+                    margin-top: 1.1em;
+                    font-size: .9em;
+                    color: var(--doorpi-shell-muted);
+                    font-variant-numeric: tabular-nums;
+                    overflow-wrap: anywhere;
                 }
-                .doorpi-update-version-row span {
-                    padding: 7px 10px;
-                    border-radius: 6px;
-                    border: 1px solid rgba(255,255,255,0.13);
-                    background: rgba(255,255,255,0.07);
-                    color: rgba(255,255,255,0.74);
-                    font-size: 12px;
-                    font-weight: 700;
+                .doorpi-update-subtitle {
+                    border-top: 1px solid var(--doorpi-shell-edge);
+                    margin: 1.2em 0 .3em;
+                    padding-top: 1em;
+                    line-height: 1.42;
                 }
-                .doorpi-update-warning {
-                    position: relative;
-                    margin: 20px 0 0;
-                    padding-top: 13px;
-                    border-top: 1px solid rgba(255,255,255,0.09);
-                    color: rgba(255,255,255,0.52);
-                    font-size: 12px;
-                }
+                .doorpi-update-warning { color: var(--doorpi-shell-muted); font-size: .88em; }
                 .doorpi-update-actions {
-                    position: relative;
                     display: flex;
                     justify-content: flex-end;
-                    gap: 14px;
-                    margin-top: 24px;
+                    gap: .65em;
+                    margin-top: 1.6em;
                 }
                 .doorpi-update-actions button {
-                    min-width: 190px;
-                    height: 42px;
-                    border-radius: 8px;
-                    border: 1px solid rgba(255,255,255,0.16);
-                    color: #fff;
-                    font-size: 15px;
-                    font-weight: 800;
+                    min-width: 9em;
+                    min-height: 2.75em;
+                    padding: .55em 1em;
+                    border-radius: .34em;
+                    border: 1px solid transparent;
+                    color: inherit;
+                    font: inherit;
+                    font-weight: 550;
+                    background: rgb(255 255 255 / .075);
                     cursor: pointer;
-                    outline: none;
-                    transition: transform .16s ease, border-color .16s ease, background .16s ease, box-shadow .16s ease;
                 }
-                .doorpi-update-primary {
-                    background: rgba(255,255,255,0.90);
-                    color: #080c16;
-                    box-shadow: 0 12px 28px rgba(0,0,0,0.28);
-                }
-                .doorpi-update-secondary {
-                    background: rgba(255,255,255,0.075);
-                }
-                .doorpi-update-actions button:focus,
-                .doorpi-update-actions button.nav-focused-el,
-                .doorpi-update-actions button:hover {
-                    transform: translateY(-1px) scale(1.015);
-                    border-color: rgba(70,155,255,0.96);
-                    box-shadow:
-                        0 0 0 3px rgba(70,155,255,0.32),
-                        0 0 0 7px rgba(70,155,255,0.10),
-                        0 16px 32px rgba(0,0,0,0.32);
-                }
-                .doorpi-update-actions .doorpi-update-primary,
-                .doorpi-update-actions .doorpi-update-primary:focus,
-                .doorpi-update-actions .doorpi-update-primary:hover,
-                .doorpi-update-actions .doorpi-update-primary.nav-focused-el {
-                    background: #fff;
-                    color: #080c16;
-                    border-color: rgba(70,155,255,0.96);
-                }
-                .doorpi-update-actions .doorpi-update-secondary:focus,
-                .doorpi-update-actions .doorpi-update-secondary:hover,
-                .doorpi-update-actions .doorpi-update-secondary.nav-focused-el {
-                    background: rgba(70,155,255,0.12);
-                    color: #fff;
+                .doorpi-update-actions button:hover { background: var(--doorpi-shell-focus-fill); }
+                .doorpi-update-actions button:focus {
+                    background: var(--doorpi-shell-focus);
+                    color: #10111d;
+                    outline: 2px solid transparent;
                 }
                 @media (max-width: 720px) {
                     .doorpi-update-prompt { padding: 18px; }
-                    .doorpi-update-shell { padding: 28px; }
+                    .doorpi-update-shell { padding: 1.25em; }
                     .doorpi-update-actions { flex-direction: column; }
-                    .doorpi-update-actions button { width: 100%; }
-                    .doorpi-update-badge {
-                        top: clamp(76px, 9vh, 98px);
-                        left: clamp(24px, 4vw, 60px);
-                    }
+                    .doorpi-update-badge { top: clamp(76px, 9vh, 98px); left: clamp(24px, 4vw, 60px); }
                 }
-            
+                @media (prefers-reduced-motion: reduce) {
+                    .doorpi-update-prompt, .doorpi-update-shell { transition: none; }
+                }

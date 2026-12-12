@@ -253,11 +253,52 @@ function moveFocus(direction) {
     else if (current.tagName === 'INPUT' || current.id === 'btnWebAppPaste' || current.id === 'btnWebAppBrowser') { groupName = 'input'; groupItems = groups.inputs; }
     else { groupName = 'action'; groupItems = groups.actions; }
 
-    if (groupName === 'app') _lastFocusedApp = current;
     if (groupName === 'filter') _lastFocusedFilter = current;
-    if (groupName === 'sidebar') _lastFocusedSidebar = current;
+    const sidebarRight = document.documentElement.getAttribute('data-doorpi-dialog-layout') === 'right';
+    if (groupName === 'sidebar' && direction === (sidebarRight ? 'LEFT' : 'RIGHT') && !current.classList.contains('active')) {
+        current.click();
+        return;
+    }
 
-    if (document.documentElement.getAttribute('data-doorpi-dialog-layout') === 'right' && current.closest('#addGameContainer')) {
+    if (groups.search && current === groups.search) {
+        const controls = groups.filters.length ? groups.filters : groups.subtabs;
+        const below = controls.includes(_lastFocusedFilter) ? _lastFocusedFilter
+            : controls.find(el => el.classList.contains('active')) || controls[0];
+        if (direction === 'DOWN') focusModalNavigationTarget(below || groups.apps[0] || groups.actions[0], current);
+        if (direction === (sidebarRight ? 'RIGHT' : 'LEFT'))
+            focusModalNavigationTarget(groups.sidebar.find(tab => tab.classList.contains('active')), current);
+        return;
+    }
+    if (groups.search && direction === 'UP' && (groupName === 'filter' || groupName === 'subtab')) {
+        const above = findSpatialCandidate(groupItems, current, direction);
+        focusModalNavigationTarget(above || groups.search, current);
+        return;
+    }
+
+    // Nas duas listas, só a última linha habilitada dá acesso ao rodapé.
+    // A ordem dos itens independe da rolagem e da posição da barra lateral.
+    if (groupName === 'app') {
+        _lastFocusedApp = current;
+        const index = groups.apps.indexOf(current);
+        let next;
+        if (direction === 'UP' || direction === 'DOWN') {
+            next = groups.apps[index + (direction === 'UP' ? -1 : 1)]
+                || getGroupTransition(direction, groupName, groups, current);
+        } else if (direction === (sidebarRight ? 'RIGHT' : 'LEFT')) {
+            next = groups.sidebar.find(tab => tab.classList.contains('active'));
+        }
+        focusModalNavigationTarget(next, current);
+        return;
+    }
+    if (groups.apps.includes(_lastFocusedApp) && (
+        (groupName === 'sidebar' && direction === (sidebarRight ? 'LEFT' : 'RIGHT')) ||
+        (groupName === 'action' && direction === 'UP')
+    )) {
+        focusModalNavigationTarget(_lastFocusedApp, current);
+        return;
+    }
+
+    if (sidebarRight && current.closest('#addGameContainer')) {
         const target = resolveExplicitNavTarget(current, direction) || findSpatialCandidate(items, current, direction);
         focusModalNavigationTarget(target, current);
         return;
@@ -277,34 +318,10 @@ function moveFocus(direction) {
         target = findSpatialCandidate(groupItems.filter(i => items.includes(i)), current, direction);
     }
 
-    if (!target && groupName === 'app' && (direction === 'DOWN' || direction === 'UP')) {
-        const navigableApps = groups.apps.filter(i => items.includes(i));
-        const currentIdx = navigableApps.indexOf(current);
-        const currentTop = current.getBoundingClientRect().top;
-        if (direction === 'DOWN') {
-            target = navigableApps.slice(currentIdx + 1).find(a => a.getBoundingClientRect().top > currentTop + 10) || null;
-        } else {
-            const candidates = navigableApps.slice(0, currentIdx).filter(a => a.getBoundingClientRect().top < currentTop - 10);
-            target = candidates[candidates.length - 1] || null;
-        }
-    }
-
     if (!target) target = getGroupTransition(direction, groupName, groups, current);
 
-    if (!target && groupName === 'app') {
-        const appList = document.getElementById(groups.activeTab === 'view-media-apps' ? 'appListMedia' : 'appList');
-        if (appList) {
-            if (direction === 'UP' && appList.scrollTop > 0) { appList.scrollTop = Math.max(0, appList.scrollTop - 150); return; }
-            if (direction === 'DOWN') {
-                const maxScroll = appList.scrollHeight - appList.clientHeight;
-                if (appList.scrollTop < maxScroll - 2) { appList.scrollTop = Math.min(maxScroll, appList.scrollTop + 150); return; }
-            }
-        }
-    }
-
     if (!target) {
-        const skipWrap = groupName === 'app' && (direction === 'UP' || direction === 'DOWN');
-        if (!skipWrap) target = findWrapCandidate(groupItems.filter(i => items.includes(i)), current, direction);
+        if (groupName === 'emulator') target = findWrapCandidate(groupItems.filter(i => items.includes(i)), current, direction);
     }
 
     if (!target) target = current;
@@ -314,8 +331,8 @@ function moveFocus(direction) {
 
 function focusModalNavigationTarget(target, current) {
     if (!target || target === current) return;
-    target.focus();
-    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
     if (window._gpNavigating) window.DoorpiUiSound?.play('move');
     signalNavigation();
 }

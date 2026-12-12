@@ -21,7 +21,7 @@ function scenario({ home = null, dialog = null, modal = false, withProfile = fal
     const carouselAbove = home === 'library-first' || home === 'custom';
     const tab = item('home-tab', 100, carouselAbove ? 300 : 100);
     const cards = [item('card app-item',100,carouselAbove ? 100 : 300,true), item('card app-item',240,carouselAbove ? 100 : 300,true)];
-    const sidebar = item('menu-tab',400,100);
+    const sidebar = item('menu-tab active',400,100);
     const app = item('app-item',100,100);
     const profile=item('top-profile-btn',-800,-100);profile.id='btnTopProfile';
     const items = modal ? [sidebar,app] : [tab,...cards,...(withProfile?[profile]:[])];

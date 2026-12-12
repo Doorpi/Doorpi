@@ -6,8 +6,8 @@ function getModalGroups() {
 
     if (activeTab === 'view-apps') {
         filters = Array.from(document.querySelectorAll('.filter-bar .filter-btn'));
-        apps = Array.from(document.querySelectorAll('#appList .app-item:not(.already-added)'));
-        actions = Array.from(document.querySelectorAll('#view-apps .action-buttons button'));
+        apps = Array.from(document.querySelectorAll('#appList .app-item:not(.already-added):not([hidden])'));
+        actions = Array.from(document.querySelectorAll('#view-apps .action-buttons button:not(:disabled)'));
     } else if (activeTab === 'view-folders') {
         folderBtns = Array.from(document.querySelectorAll('#folderList .icon-btn'));
         actions = Array.from(document.querySelectorAll('#view-folders .action-buttons button'));
@@ -16,9 +16,9 @@ function getModalGroups() {
         if (document.getElementById('subview-web')?.classList.contains('active')) {
             inputs = Array.from(document.querySelectorAll('#subview-web input, #btnWebAppPaste, #btnWebAppBrowser')).filter(Boolean);
         } else {
-            apps = Array.from(document.querySelectorAll('#appListMedia .app-item:not(.already-added)'));
+            apps = Array.from(document.querySelectorAll('#appListMedia .app-item:not(.already-added):not([hidden])'));
         }
-        actions = Array.from(document.querySelectorAll('#mediaAppActions button'));
+        actions = Array.from(document.querySelectorAll('#mediaAppActions button:not(:disabled)'));
     } else if (activeTab === 'view-stores') {
         storeBtns = Array.from(document.querySelectorAll('#storeInstallList .store-install-card'))
             .filter(btn =>
@@ -34,7 +34,21 @@ function getModalGroups() {
         actions = Array.from(document.querySelectorAll('#emulatorActions .emulator-nav'))
             .filter(item => !item.disabled && item.offsetWidth > 0 && item.offsetHeight > 0);
     }
-    return { sidebar, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab };
+    const search = activeViewSearch();
+    return { sidebar, search, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab };
+}
+
+function activeViewSearch() {
+    const field = document.querySelector('#addGameContainer .view-section.active .add-name-search input');
+    return field?.offsetWidth ? field : null;
+}
+
+function clearFocusedAppSearch() {
+    const field = activeViewSearch();
+    if (!field || field !== document.activeElement || !field.value) return false;
+    field.value = '';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
 }
 
 function getNavigableItems() {
@@ -103,13 +117,14 @@ function getNavigableItems() {
 
     const g = getModalGroups();
     const isVisible = (el) => el.offsetWidth > 0 && el.offsetHeight > 0;
+    const header = g.search ? [g.search] : [];
     const isNavigable = () => true;
 
     g.sidebar.forEach(el => el.setAttribute('tabindex', '0'));
 
-    if (g.activeTab === 'view-apps') return [...g.sidebar, ...g.filters, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
+    if (g.activeTab === 'view-apps') return [...g.sidebar, ...header, ...g.filters, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-folders') return [...g.sidebar, ...g.folderBtns, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
-    if (g.activeTab === 'view-media-apps') return [...g.sidebar, ...g.subtabs, ...g.inputs, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
+    if (g.activeTab === 'view-media-apps') return [...g.sidebar, ...header, ...g.subtabs, ...g.inputs, ...g.apps, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-stores') return [...g.sidebar, ...g.storeBtns, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
     if (g.activeTab === 'view-emulators') return [...g.sidebar, ...g.emulatorItems, ...g.emulatorMenus, ...g.actions].filter(el => isVisible(el) && isNavigable(el));
 
@@ -370,7 +385,11 @@ function handleProfilePhotoSearchDirection(direction, current) {
     return false;
 }
 
+// Keep the original column when traversing the wider command keys.
+let vkbVerticalTarget = null;
 function findVkbCandidate(items, current, direction) {
+    const previousColumn = vkbVerticalTarget?.key === current ? vkbVerticalTarget.x : null;
+    vkbVerticalTarget = null;
     const rowItems = items
         .map(el => ({ el, row: Number(el.dataset?.row), col: Number(el.dataset?.col) }))
         .filter(item => Number.isFinite(item.row) && Number.isFinite(item.col));
@@ -404,13 +423,16 @@ function findVkbCandidate(items, current, direction) {
                         : rowNumbers[(rowIdx - 1 + rowNumbers.length) % rowNumbers.length];
                     const nextRow = rows.get(nextRowNumber) || [];
                     const cr = current.getBoundingClientRect();
-                    const cx = cr.left + cr.width / 2;
-                    return nextRow
+                    const cx = previousColumn != null && previousColumn >= cr.left && previousColumn <= cr.right
+                        ? previousColumn : cr.left + cr.width / 2;
+                    const target = nextRow
                         .map(item => {
                             const r = item.el.getBoundingClientRect();
-                            return { item, dist: Math.abs((r.left + r.width / 2) - cx) };
+                            return { item, dist: Math.max(0, r.left - cx, cx - r.right) };
                         })
                         .sort((a, b) => a.dist - b.dist)[0]?.item.el || null;
+                    if (target) vkbVerticalTarget = { key: target, x: cx };
+                    return target;
                 }
             }
         }

@@ -86,7 +86,7 @@
         } else if (data.intro) {
             addDetail('profileSavesCloudLabel', t('profileSavesCloudNote'));
             addAction('profileSavesContinue', () => send('profileSaveIntroDone'));
-            addAction('navBack', () => close());
+            addAction('btnBackLabel', () => close());
         } else {
             if (!data.folder) {
                 addAction('profileSavesChoose', () => {
@@ -104,7 +104,7 @@
                     send('configureGameSaves');
                 }, { danger: true });
             }
-            addAction('navBack', () => close());
+            addAction('btnBackLabel', () => close());
         }
 
         dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
@@ -135,7 +135,7 @@
         };
         document.body.append(dialog);
         dialog.showModal();
-        list.querySelector('button')?.focus();
+        (list.querySelector('button:not(.is-danger)') || list.querySelector('button'))?.focus();
     };
 
     window.showProfileSaveStatus = function (key, detail) {

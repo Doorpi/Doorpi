@@ -174,12 +174,12 @@
         </div>
 
         <!-- Modal de Configurações / Adicionar Jogos e Pastas -->
-        <div id="addGameContainer">
+        <div id="addGameContainer" role="dialog" aria-modal="true" aria-labelledby="addLibraryTitle">
             <div class="modal-layout">
 
                 <div class="modal-sidebar">
                     <p class="sidebar-eyebrow" data-i18n="sidebarEyebrow">Menu</p>
-                    <h1 class="sidebar-title" data-i18n="sidebarTitle">Configurações</h1>
+                    <h1 class="sidebar-title" id="addLibraryTitle" data-i18n="sidebarTitle">Adicionar</h1>
                     <div class="sidebar-menu">
                         <div style="display: flex; flex-direction: column;">
 
@@ -246,14 +246,22 @@
                     <!-- View: Aplicativos de Jogos -->
                     <div id="view-apps" class="view-section active">
                         <div class="view-header">
-                            <h2 id="modalTitle" data-i18n="selectApps">Selecione os aplicativos para adicionar</h2>
+                            <div class="add-heading">
+                                <h2 id="modalTitle" data-i18n="selectApps">Selecione os aplicativos para adicionar</h2>
+                                <label class="add-name-search" data-gamepad-hint="square">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+                                    </svg>
+                                    <input type="search" id="gameNameSearch" aria-controls="appList" autocomplete="off" spellcheck="false" />
+                                </label>
+                            </div>
                             <div class="filter-bar" id="filterBar"></div>
                         </div>
                         <div class="applist-wrapper">
                             <div id="appList"></div>
                         </div>
                         <div class="action-bar" id="modalActions">
-                            <div class="selection-counter" id="selectionCounter">
+                            <div class="selection-counter" id="selectionCounter" role="status">
                                 <span class="counter-dot"></span>
                                 <span id="selectionCounterText"></span>
                             </div>
@@ -274,7 +282,15 @@
                     <!-- View: Aplicativos e Mídia -->
                     <div id="view-media-apps" class="view-section hidden">
                         <div class="view-header">
-                            <h2 data-i18n="tabApps">Aplicativos</h2>
+                            <div class="add-heading">
+                                <h2 data-i18n="tabApps">Aplicativos</h2>
+                                <label class="add-name-search" data-gamepad-hint="square">
+                                    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                                        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+                                    </svg>
+                                    <input type="search" id="exeNameSearch" aria-controls="appListMedia" autocomplete="off" spellcheck="false" />
+                                </label>
+                            </div>
                             <div class="media-subtab-row">
                             <div class="media-app-subtabs" id="mediaAppSubtabs">
                                 <button class="subtab active" data-subtab="web" tabindex="0" data-i18n="subtabWeb">App Web</button>
@@ -292,13 +308,13 @@
                         <div id="subview-web" class="subview active">
                             <div class="web-app-form">
                                 <div class="web-app-field">
-                                    <label class="web-app-label" data-i18n="webAppNameLabel">Nome do Aplicativo</label>
+                                    <label class="web-app-label" for="webAppNameInput" data-i18n="webAppNameLabel">Nome do Aplicativo</label>
                                     <input class="web-app-input" id="webAppNameInput" type="text" readonly data-i18n-placeholder="webAppNamePlaceholder" />
                                 </div>
                                 <div class="web-app-field">
-                                    <label class="web-app-label" data-i18n="webAppUrlLabel">Endereço (URL)</label>
+                                    <label class="web-app-label" for="webAppUrlInput" data-i18n="webAppUrlLabel">Endereço (URL)</label>
+                                    <input class="setup-input" id="webAppUrlInput" type="text" placeholder="https://" inputmode="url" spellcheck="false" readonly tabindex="0" />
                                     <div class="setup-api-row">
-                                        <input class="setup-input" id="webAppUrlInput" type="text" readonly tabindex="0" />
                                         <button class="setup-icon-btn" id="btnWebAppPaste" tabindex="0">
                                             <svg class="web-app-action-icon" viewBox="0 0 24 24" aria-hidden="true">
                                                 <path d="M9 4.5H7.5A2.5 2.5 0 0 0 5 7v11.5A2.5 2.5 0 0 0 7.5 21h9A2.5 2.5 0 0 0 19 18.5V7a2.5 2.5 0 0 0-2.5-2.5H15" />
@@ -317,8 +333,8 @@
                                         </button>
                                     </div>
                                 </div>
+                                <div class="web-app-hint" id="webAppHint" role="alert"></div>
                             </div>
-                            <div class="web-app-hint" id="webAppHint"></div>
                         </div>
 
                         <!-- Sub-aba: Executável -->

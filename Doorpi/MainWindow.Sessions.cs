@@ -634,7 +634,11 @@ namespace Doorpi
         private bool _mediaMouseActive
         {
             get => _webAppSession?.MouseActive == true;
-            set => EnsureWebAppSession().MouseActive = value;
+            set
+            {
+                if (value) EnsureWebAppSession().MouseActive = true;
+                else if (_webAppSession is { } session) session.MouseActive = false;
+            }
         }
 
         private bool _vkbIsOpen

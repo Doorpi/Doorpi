@@ -24,6 +24,7 @@ using System.Windows.Media;
 using System.Xml.Linq;
 using Doorpi.ProfileSync;
 using Doorpi.Storage;
+using Doorpi.Social;
 
 namespace Doorpi
 {
@@ -62,6 +63,16 @@ namespace Doorpi
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("action", out var actionElement)) return;
                 string action = actionElement.GetString() ?? "";
+                if (action is "doorpiSocial" or "socialReview" or "socialLogin" or "socialCode" or "socialUnlink" or "socialCancel")
+                {
+                    await HandleSocialUiAsync(action, root);
+                    return;
+                }
+                if (action is "catalogSearch" or "catalogApply" or "catalogClose")
+                {
+                    await HandleCatalogUiAsync(action, root);
+                    return;
+                }
                 if (await TryHandleIntroSettingsAsync(action, root)) return;
 
                 if (await TryHandleThemeSettingsAsync(action, root).ConfigureAwait(true)) return;
@@ -214,8 +225,10 @@ namespace Doorpi
                 }
                 else if (action == "doorpiFrontendReady")
                 {
-                    if (Volatile.Read(ref _startupRecoveryActive) == 0)
+                    if (Volatile.Read(ref _startupRecoveryActive) == 0 &&
+                        string.Equals(e.Source, "https://app.local/index.html", StringComparison.OrdinalIgnoreCase))
                     {
+                        _homeFrontendReady = true;
                         Interlocked.Exchange(ref _homeWebViewHealthy, 1);
                         DoorpiBootDiagnostics.Log("home-frontend-ready", "input-handlers-installed");
                         TryReleaseInitialUserGate("frontend-ready");
@@ -1193,7 +1206,7 @@ namespace Doorpi
                     {
                         try
                         {
-                            var games = useIgdb ? (await IgdbGamesAsync(query)).Select(g => new ProfilePhotoGameSuggestion { Id = g.Id, Name = g.Name }).ToList() : await SearchProfilePhotoGameSuggestionsAsync(
+                            var games = useIgdb ? (await IgdbGamesAsync(query)).Select(g => new ProfilePhotoGameSuggestion { Id = checked((int)g.Id), Name = g.Name }).ToList() : await SearchProfilePhotoGameSuggestionsAsync(
                                 query,
                                 apiKey,
                                 CancellationToken.None).ConfigureAwait(false);
@@ -1669,6 +1682,13 @@ namespace Doorpi
                         {
                             bool changed = false;
                             string previousGameName=game.Name;
+                            string editOwner = currentUserId;
+                            long editGeneration = _themeProfileGeneration;
+                            string previousTarget = GameExecutable.Target(game);
+                            string previousCommand = game.LaunchCommand;
+                            string previousTrailer = game.TrailerSource;
+                            long previousIgdb = game.IgdbId;
+                            int previousSteam = game.LocalSteamAppId;
                             if (hasNewName && !string.IsNullOrEmpty(newName))
                             {
                                 game.Name = newName;
@@ -1681,6 +1701,37 @@ namespace Doorpi
                                 game.LaunchCommand = string.Equals(newLaunchCommand, defaultTarget, StringComparison.OrdinalIgnoreCase)
                                     ? ""
                                     : newLaunchCommand;
+                                if (!string.Equals(previousTarget, GameExecutable.Target(game), StringComparison.OrdinalIgnoreCase))
+                                {
+                                    int oldSteam = previousSteam > 0 ? previousSteam : Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(previousTarget);
+                                    int newSteam = Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(GameExecutable.Target(game));
+                                    if (newSteam == 0 && string.IsNullOrEmpty(game.EmulatorId) &&
+                                        GameExecutable.Target(game) is { } executable && Path.IsPathFullyQualified(executable) && File.Exists(executable))
+                                    {
+                                        newSteam = await Task.Run(() => Doorpi.Steam.LocalSteamCatalog.Identify(new GameModel { Path = executable }));
+                                        if (!IsCurrentSession(editOwner, editGeneration)) return;
+                                    }
+                                    bool identityConflict = (oldSteam > 0 && newSteam != oldSteam) || (newSteam > 0 && game.IgdbId > 0);
+                                    bool keep = !identityConflict;
+                                    if (identityConflict)
+                                        await ShowCatalogNoticeAsync("Identidade do jogo", "O destino altera a identificação do jogo. Adicione outro jogo para manter os históricos separados.");
+                                    else if (newSteam == 0 && game.IgdbId > 0)
+                                    {
+                                        await System.Windows.Threading.Dispatcher.Yield();
+                                        if (!IsCurrentSession(editOwner, editGeneration)) return;
+                                        long? chosen = await ReviewReplacementAsync(game);
+                                        keep = chosen == game.IgdbId;
+                                    }
+                                    if (!IsCurrentSession(editOwner, editGeneration)) return;
+                                    if (keep)
+                                    {
+                                        game.CatalogLookupHandled = true;
+                                        game.CatalogReviewDeferred = newSteam == 0 && game.IgdbId == 0;
+                                        game.IgdbExecutableStamp = newSteam > 0 ? "" : GameExecutable.Stamp(game);
+                                        game.LocalSteamAppId = newSteam;
+                                    }
+                                    else game.LaunchCommand = previousCommand;
+                                }
                                 changed = true;
                                 Debug.WriteLine($"[editGame] Comando atualizado para: {game.Name}");
                             }
@@ -1715,6 +1766,32 @@ namespace Doorpi
                             }
                             if (changed)
                             {
+                                if (!IsCurrentSession(editOwner, editGeneration)) return;
+                                // Artwork and playtime may have advanced while the user reviewed metadata.
+                                var currentGames = LoadGames();
+                                var saved = currentGames.Find(item => item.Id == game.Id);
+                                if (saved == null) return;
+                                if (saved.Name != previousGameName || saved.LaunchCommand != previousCommand ||
+                                    saved.IgdbId != previousIgdb || saved.LocalSteamAppId != previousSteam ||
+                                    (hasNewTrailerSource && saved.TrailerSource != previousTrailer))
+                                {
+                                    SendGameUpdateToUI(saved);
+                                    await ShowCatalogNoticeAsync("Biblioteca atualizada", "Este jogo mudou durante a edição. Reabra os metadados para conferir.");
+                                    return;
+                                }
+                                saved.Name = game.Name;
+                                saved.LaunchCommand = game.LaunchCommand;
+                                saved.LocalSteamAppId = game.LocalSteamAppId;
+                                saved.IgdbExecutableStamp = game.IgdbExecutableStamp;
+                                saved.CatalogLookupHandled |= game.CatalogLookupHandled;
+                                if (game.LaunchCommand != previousCommand) saved.CatalogReviewDeferred = game.CatalogReviewDeferred;
+                                if (hasNewTrailerSource)
+                                {
+                                    saved.TrailerSource = game.TrailerSource;
+                                    saved.TrailerType = game.TrailerType;
+                                }
+                                game = saved;
+                                games = currentGames;
                                 bool renamed=previousGameName!=game.Name;
                                 lock (_gamesFileLock)
                                 lock (_gameHistoryFileLock)
@@ -2187,7 +2264,7 @@ namespace Doorpi
                                 return;
                             }
                         }
-                        SwitchToUser(userId);
+                        if (requestedUser != null) SwitchToUser(requestedUser);
                     }
                 }
                 else if (action == "recoverUserPin")
@@ -2222,7 +2299,7 @@ namespace Doorpi
                     requestedUser!.PinCode = newPin;
                     requestedUser.LastUsed = DateTime.Now;
                     SaveUserProfiles(users);
-                    SwitchToUser(requestedUser.Id);
+                    SwitchToUser(requestedUser);
                 }
                 else if (action == "requestExtensions")
                 {

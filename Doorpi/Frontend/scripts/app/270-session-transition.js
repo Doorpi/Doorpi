@@ -78,7 +78,7 @@
             const art = target.dataset;
             switchHeroBackground(art.staticVertical || art.vertical || '', null,
                 art.staticHero || art.hero || art.staticHorizontal || art.horizontal || art.staticVertical || art.vertical || '',
-                { prepareSession: true });
+                { prepareSession: true, card: target });
         }
         await _afterFrames(1);
         const visibleCards = [...(_getActiveHomeGrid()?.querySelectorAll('.card img, .store-card img') || [])]

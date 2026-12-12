@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Doorpi.Storage/Doorpi.Storage.csproj" />
+    <Compile Include="../Doorpi/Browser/BrowserDownloadPolicy.cs" Link="BrowserDownloadPolicy.cs" />
+    <Compile Include="../Doorpi/Browser/MediaResponsePolicy.cs" Link="MediaResponsePolicy.cs" />
+    <Compile Include="../Doorpi/Browser/ExtensionUpdateChecker.cs" Link="ExtensionUpdateChecker.cs" />
     <Compile Include="../Doorpi/Browser/BrowserPermissionPolicy.cs" Link="BrowserPermissionPolicy.cs" />
     <Compile Include="../Doorpi/Browser/BrowserPermissionService.cs" Link="BrowserPermissionService.cs" />
     <Compile Include="../Doorpi/Browser/BrowserPermissionStore.cs" Link="BrowserPermissionStore.cs" />

@@ -45,7 +45,7 @@
     .nav-profile-record div { display: flex; align-items: baseline; gap: .55em; line-height: 1.3; font-size: clamp(13px, .95vw, 21px); }
     .nav-profile-record dt { color: var(--secondary); font-size: inherit; }
     .nav-profile-record dd { margin: 0; font-size: inherit; color: var(--ink); font-variant-numeric: tabular-nums; }
-    .nav-unified-edit { grid-area: 4 / 2; justify-self: start; align-self: start; margin: 5px 0; min-height: 29px; padding: 3px 12px; }
+    .nav-unified-edit { grid-area: 4 / 2; justify-self: start; align-self: start; margin: 5px 0; min-height: 2.4em; padding: .3em 1em; font-size: var(--nav-detail-size); }
     .nav-profile-favorites:has(.nav-profile-cover) { display: contents; }
     .nav-profile-favorites > :is(h3, ol) { display: none; }
     .nav-profile-cover {
@@ -59,12 +59,12 @@
         box-shadow: none;
         object-fit: cover;
         object-position: center 40%;
-        opacity: .82;
+        opacity: .74;
         mask-image: linear-gradient(180deg, #000b 0%, #000e 30%, #000a 65%, transparent 100%);
         pointer-events: none;
     }
     .nav-unified-tabs { grid-area: tabs; border-bottom: 1px solid var(--seam); }
-    .nav-unified-tab { color: var(--secondary); }
+    .nav-unified-tab { color: var(--ink); font-size: var(--nav-detail-size); }
     .nav-unified-tab.is-active::after { background: #ecdbb4; }
     .nav-unified-tab.nav-focused-el {
         background: #f1eee6;

@@ -387,7 +387,7 @@ namespace Doorpi
             return style;
         }
 
-        private void OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget target, int? targetScreenY = null, WebView2? ownerView = null)
+        private void OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget target, Rect? screenField = null, WebView2? ownerView = null)
         {
             if (target == GenericBrowserKeyboardTarget.AddressBar && _genericBrowserAddressBox == null) return;
             if (target == GenericBrowserKeyboardTarget.WebInput &&
@@ -418,9 +418,14 @@ namespace Doorpi
                     };
                 }
 
-                if (targetScreenY.HasValue) _desktopVkb.AutoPosition(targetScreenY.Value);
-                else if (GetCursorPos(out var pt)) _desktopVkb.AutoPosition(pt.Y);
-                else _desktopVkb.SetFixedPosition();
+                if (target == GenericBrowserKeyboardTarget.AddressBar &&
+                    _genericBrowserAddressBox is { IsVisible: true } box)
+                {
+                    screenField = new Rect(box.PointToScreen(new Point(0, 0)),
+                        box.PointToScreen(new Point(box.ActualWidth, box.ActualHeight)));
+                }
+                if (screenField is Rect field) _desktopVkb.PositionAt(field);
+                else if (GetCursorPos(out var pt)) _desktopVkb.PositionAt(new Rect(pt.X, pt.Y, 0, 0));
 
                 // Arma a captura antes de mostrar a janela. Show() pode levar mais
                 // de um frame em hardware lento; nesse intervalo nenhum input deve
@@ -573,9 +578,6 @@ namespace Doorpi
         private void OpenGenericBrowserAddressKeyboard() =>
             OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget.AddressBar);
 
-        private void OpenGenericBrowserWebKeyboard(int targetScreenY, WebView2? ownerView = null) =>
-            OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget.WebInput, targetScreenY, ownerView);
-
         private void MarkGenericBrowserControllerInputIntent()
         {
             _genericBrowserControllerInputUntilUtc = DateTime.UtcNow.AddMilliseconds(520);
@@ -598,23 +600,16 @@ namespace Doorpi
         private bool HasRecentGenericBrowserControllerInputIntent() =>
             DateTime.UtcNow <= _genericBrowserControllerInputUntilUtc;
 
-        private int GenericBrowserWebYToScreen(double webY, WebView2? ownerView = null)
+        private static Rect? GenericBrowserFieldToScreen(WebView2 view, double left, double top, double right, double bottom)
         {
-            var view = ownerView ?? _ytWebView;
-            if (view == null)
-            {
-                return GetCursorPos(out var pt) ? pt.Y : (int)(SystemParameters.PrimaryScreenHeight * 0.55);
-            }
+            if (!view.IsLoaded || !double.IsFinite(left + top + right + bottom) || right <= left || bottom <= top)
+                return null;
 
-            try
-            {
-                var screenPoint = view.PointToScreen(new Point(0, Math.Max(0, webY)));
-                return (int)Math.Round(screenPoint.Y);
-            }
-            catch
-            {
-                return GetCursorPos(out var pt) ? pt.Y : (int)(SystemParameters.PrimaryScreenHeight * 0.55);
-            }
+            // O navegador envia coordenadas CSS. PointToScreen aplica o DPI do monitor.
+            double zoom = view.ZoomFactor;
+            Point ToScreen(double x, double y) => view.PointToScreen(new Point(
+                Math.Clamp(x * zoom, 0, view.ActualWidth), Math.Clamp(y * zoom, 0, view.ActualHeight)));
+            return new Rect(ToScreen(left, top), ToScreen(right, bottom));
         }
 
         private void QueueGenericBrowserNativeVkbValidation()
@@ -1339,7 +1334,7 @@ namespace Doorpi
         {
             try
             {
-                await CheckAndSendExtensionUpdatesAsync();
+                await Task.Run(CheckAndSendExtensionUpdatesAsync);
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (_genericBrowserWidgetsPopup?.IsOpen == true &&
@@ -3726,6 +3721,8 @@ namespace Doorpi
 
         // ── Abrir app de mídia ────────────────────────────────────────────────
 
+        private bool _homeSuspendedForWebApp;
+
         private async Task TrySuspendDoorpiHomeWebViewAsync()
         {
             if (string.Equals(Environment.GetEnvironmentVariable("DOORPI_DISABLE_HOME_WEBVIEW_SUSPEND"), "1", StringComparison.OrdinalIgnoreCase))
@@ -3737,9 +3734,11 @@ namespace Doorpi
             try
             {
                 var core = webView?.CoreWebView2;
-                var method = core?.GetType().GetMethod("TrySuspendAsync", Type.EmptyTypes);
-                if (method?.Invoke(core, null) is Task task)
-                    await task.ConfigureAwait(false);
+                if (core == null) return;
+                _homeSuspendedForWebApp = true;
+                // A fast close or minimize can resume Home before the suspend callback arrives.
+                if (await core.TrySuspendAsync() && !_homeSuspendedForWebApp && !IsGameplayBackgroundMode)
+                    core.Resume();
             }
             catch (Exception ex)
             {
@@ -3749,10 +3748,10 @@ namespace Doorpi
 
         private void ResumeDoorpiHomeWebView()
         {
+            _homeSuspendedForWebApp = false;
             try
             {
-                var core = webView?.CoreWebView2;
-                core?.GetType().GetMethod("Resume", Type.EmptyTypes)?.Invoke(core, null);
+                webView?.CoreWebView2?.Resume();
             }
             catch (Exception ex)
             {
@@ -4219,6 +4218,7 @@ namespace Doorpi
 #endif
         }
 
+        [Conditional("DEBUG")]
         private void LogWebViewProcessSnapshot(string reason, CoreWebView2? core = null)
         {
             try
@@ -7125,19 +7125,24 @@ namespace Doorpi
             });
         }
 
-        private async Task OpenWebViewInlineAsync(string url, bool isYouTube = false, string appName = "", string heroImg = "", string gridImg = "", bool isGenericBrowser = false, string logoImg = "", SteamConnectAttempt? steamConnection = null, SteamGridBrowser? steamGridBrowser = null)
+        private async Task OpenWebViewInlineAsync(string url, bool isYouTube = false, string appName = "", string heroImg = "", string gridImg = "", bool isGenericBrowser = false, string logoImg = "", SteamConnectAttempt? steamConnection = null, SteamGridBrowser? steamGridBrowser = null, SocialLinkAttempt? socialLink = null)
         {
+            string openingUser = currentUserId;
+            long openingGeneration = Interlocked.Read(ref _themeProfileGeneration);
+            bool SameProfile() => openingUser == currentUserId &&
+                                  openingGeneration == Interlocked.Read(ref _themeProfileGeneration);
             if (isYouTube) await EasyListLoad.Value;
+            if (!SameProfile()) return;
             ResetWebKeyboardBackState(suppressUntilPhysicalRelease: IsWebKeyboardBackPhysicallyDown());
             HideWebAppCloseHoldOverlay();
 
-            bool isUtility = steamConnection != null || steamGridBrowser != null || url.Contains("chromewebstore.google.com");
+            bool isUtility = steamConnection != null || steamGridBrowser != null || socialLink != null || url.Contains("chromewebstore.google.com");
             bool isTrailerCapture = isGenericBrowser && _genericBrowserCaptureWebAppUrl &&
                                     string.Equals(_genericBrowserCaptureTarget, "gameTrailer", StringComparison.OrdinalIgnoreCase);
 
             if (_ytWebView != null)
             {
-                if (isUtility && _webAppWindow == null && steamConnection == null && steamGridBrowser == null)
+                if (isUtility && _webAppWindow == null && steamConnection == null && steamGridBrowser == null && socialLink == null)
                 {
                     Panel.SetZIndex(_ytWebView, 1000);
                     _ytWebView.Visibility = Visibility.Visible;
@@ -7148,6 +7153,7 @@ namespace Doorpi
                 {
                     if (_currentWebAppUrl == url)
                     {
+                        var existingView = _ytWebView;
                         SendGameLaunchStatus("gameLaunching", appName, heroImg, gridImg, "app");
 
                         _webAppWindow.WindowState = WindowState.Maximized;
@@ -7165,6 +7171,7 @@ namespace Doorpi
 
                         SendGameLaunchStatus("gameLaunchReady");
                         await Task.Delay(800);
+                        if (!SameProfile() || !ReferenceEquals(existingView, _ytWebView) || _ytClosing) return;
 
                         ReleaseDoorpiTopmost();
                         if (this.WindowState != WindowState.Minimized)
@@ -7190,6 +7197,7 @@ namespace Doorpi
                 }
             }
 
+            if (!SameProfile() || _ytWebView != null) return;
             _currentWebAppUrl = url;
 
             if (!isUtility && !isTrailerCapture) SendGameLaunchStatus("gameLaunching", appName, heroImg, gridImg, "app");
@@ -7235,24 +7243,26 @@ namespace Doorpi
                     this.WindowState = WindowState.Minimized;
             }
 
+            var permissionView = new WebView2
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+            };
+            _ytWebView = permissionView;
+            bool CurrentView() => !_ytClosing && ReferenceEquals(permissionView, _ytWebView) && SameProfile();
+
             async Task MarkWebAppReadyAsync(bool allowTutorial)
             {
-                if (webAppReadySent || _ytClosing)
+                if (webAppReadySent || !CurrentView())
                     return;
 
                 webAppReadySent = true;
                 ReleaseDoorpiLaunchToWebAppWindow();
                 await ReleaseWebAppLoadingOverlayAsync();
-                if (allowTutorial && !isYouTube)
+                if (allowTutorial && !isYouTube && CurrentView())
                     Dispatcher.Invoke(TryShowWebAppTutorial);
             }
 
-
-            _ytWebView = new WebView2
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch,
-            };
             try { _ytWebView.DefaultBackgroundColor = System.Drawing.Color.Black; } catch { }
 
             if (isUtility)
@@ -7315,7 +7325,7 @@ namespace Doorpi
                 _webAppWindow.StateChanged += (s, e) =>
                 {
                     // Se a janela de Web App foi minimizada, devolvemos o foco pro Doorpi!
-                    if (_webAppWindow.WindowState == WindowState.Minimized && !_ytClosing)
+                    if (CurrentView() && _webAppWindow?.WindowState == WindowState.Minimized)
                     {
                         StopMediaControllerMode();
                         ResumeDoorpiHomeWebView();
@@ -7341,8 +7351,8 @@ namespace Doorpi
                 await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Render);
             }
 
+            if (!CurrentView()) return;
             MediaWebViewProfileIdentity profile = ResolveMediaWebViewProfile(url, isYouTube);
-            var permissionView = _ytWebView;
             var permissionContext = CreateMediaPermissionContext(profile, appName, isGenericBrowser, isUtility || isTrailerCapture);
             RegisterMediaWebViewProfile(profile);
             _activeMediaWebViewProfileName = profile.ProfileName;
@@ -7350,26 +7360,32 @@ namespace Doorpi
             bool enableBrowserExtensions = !isYouTube && !isUtility;
             string defaultProcessPriority = "normal";
             var env = await GetMediaWebViewEnvironmentAsync(isYouTube);
+            if (!CurrentView()) return;
             _activeMediaWebViewEnvironment = env;
             if (isGenericBrowser)
                 _genericBrowserEnvironment = env;
             await EnsureWebViewWithProfileAsync(permissionView, env, profile.ProfileName);
-            if (currentUserId != permissionContext.UserId || !ReferenceEquals(permissionView, _ytWebView)) return;
+            if (currentUserId != permissionContext.UserId || !CurrentView()) return;
             if (steamConnection != null) await AttachSteamConnectAsync(permissionView.CoreWebView2, steamConnection);
+            if (socialLink != null) await AttachSocialLinkAsync(permissionView.CoreWebView2, socialLink);
             if (steamGridBrowser != null)
             {
                 permissionView.ZoomFactor = 1.35;
                 await AttachSteamGridBrowserAsync(permissionView.CoreWebView2, steamGridBrowser);
             }
+            if (!CurrentView()) return;
             await ConfigureWebPermissionsAsync(permissionView.CoreWebView2, permissionContext);
+            if (!CurrentView()) return;
             await RestoreRetainedMediaSessionCookiesAsync(
-                _ytWebView.CoreWebView2,
+                permissionView.CoreWebView2,
                 profile.ProfileName,
                 url);
+            if (!CurrentView()) return;
             LogWebViewDiagnostic(
                 $"profile-open name={profile.ProfileName} owner={profile.OwnerUserId} app={profile.AppKey} kind={profile.EnvironmentKind}");
             LogWebViewProcessSnapshot($"open-start url={url} generic={isGenericBrowser} youtube={isYouTube} utility={isUtility}", _ytWebView.CoreWebView2);
             await AttachMediaWebViewDiagnosticsAsync(_ytWebView.CoreWebView2, url, appName, isGenericBrowser, isYouTube, isUtility);
+            if (!CurrentView()) return;
             QueueWebViewProcessPriorityNormalization(_ytWebView.CoreWebView2, "open-start", defaultProcessPriority);
             try
             {
@@ -7390,6 +7406,7 @@ namespace Doorpi
             _ytWebView.CoreWebView2.ProcessFailed += OnMediaWebViewProcessFailed;
             if (enableBrowserExtensions)
                 await LoadExtensionsAsync(_ytWebView.CoreWebView2);
+            if (!CurrentView()) return;
 
             if (isYouTube)
             {
@@ -7424,6 +7441,7 @@ namespace Doorpi
             {
                 _ytWebView.CoreWebView2.DocumentTitleChanged += (s, _) =>
                 {
+                    if (!CurrentView()) return;
                     string title = _ytWebView?.CoreWebView2?.DocumentTitle ?? "";
                     if (isGenericBrowser)
                     {
@@ -7436,7 +7454,7 @@ namespace Doorpi
             }
             _ytWebView.CoreWebView2.NavigationStarting += (s, e) =>
             {
-
+                if (!CurrentView()) return;
                 if (isGenericBrowser)
                     LogMediaControllerDiagnostic("navigation-starting", extra: $"uri={TruncateForLog(e.Uri ?? "", 260)} redirect={e.IsRedirected} user={e.IsUserInitiated}");
 
@@ -7468,13 +7486,19 @@ namespace Doorpi
             if (isYouTube)
             {
                 await YtInjectAdBlockerAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
 #if DEBUG
                 await YtInjectStateLoggerAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
 #endif
                 await YtInjectGamepadAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
                 await YtInjectZoomHackAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
                 await YtInjectForceUserSelectionAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
                 await YtInjectPlayerBackgroundAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
                 _ytWebView.ZoomFactor = 0.3;
             }
             else
@@ -7482,15 +7506,17 @@ namespace Doorpi
                 await YtInjectGenericSiteAsync(_ytWebView.CoreWebView2, isGenericBrowser);
             }
 
+            if (!CurrentView()) return;
             if (!isUtility && !isGenericBrowser && CanTrackRegisteredMediaWebApp(_currentWebAppUrl ?? url))
             {
                 await InjectNativeMediaActivityTrackerAsync(_ytWebView.CoreWebView2);
+                if (!CurrentView()) return;
                 AttachNativeMediaMetadataResponseProbe(_ytWebView.CoreWebView2, _currentWebAppUrl ?? url);
             }
 
             _ytWebView.CoreWebView2.NavigationCompleted += async (s, e) =>
             {
-                if (s is not CoreWebView2 navigationCore) return;
+                if (!CurrentView() || s is not CoreWebView2 navigationCore) return;
                 QueueWebViewProcessPriorityNormalization(navigationCore, "navigation-completed", defaultProcessPriority);
                 LogWebViewSiteDiagnostic(
                     $"navigation-completed success={e.IsSuccess} status={e.HttpStatusCode} error={e.WebErrorStatus} source={TruncateForLog(navigationCore.Source ?? "")}");
@@ -7547,6 +7573,7 @@ namespace Doorpi
 
             _ytWebView.CoreWebView2.SourceChanged += async (s, args) =>
             {
+                if (!CurrentView()) return;
                 QueueWebViewProcessPriorityNormalization(_ytWebView.CoreWebView2, "source-changed", defaultProcessPriority);
 
                 string newUrl = _ytWebView.CoreWebView2.Source;
@@ -8500,27 +8527,28 @@ namespace Doorpi
             await cw.AddScriptToExecuteOnDocumentCreatedAsync(script);
         }
 
-        private readonly HashSet<CoreWebView2> _nativeMediaMetadataProbeCores = new();
-        private readonly object _nativeMediaMetadataProbeCoresLock = new();
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CoreWebView2, object> _nativeMediaMetadataProbeCores = new();
 
         private void AttachNativeMediaMetadataResponseProbe(CoreWebView2 core, string sourceUrl)
         {
             string initialAppId = ResolveNativeMediaProbeAppId(sourceUrl);
             if (initialAppId is not ("netflix" or "disneyplus")) return;
-            lock (_nativeMediaMetadataProbeCoresLock)
-            {
-                if (!_nativeMediaMetadataProbeCores.Add(core)) return;
-            }
+            if (!_nativeMediaMetadataProbeCores.TryAdd(core, new object())) return;
+            string owner = currentUserId;
+            long generation = Interlocked.Read(ref _themeProfileGeneration);
+            bool diagnostics = IsWebViewSiteDiagnosticsEnabled();
 
             core.WebResourceResponseReceived += async (_, args) =>
             {
                 try
                 {
+                    if (!IsCurrentSession(owner, generation) || _ytWebView?.CoreWebView2 != core) return;
                     string appId = ResolveNativeMediaProbeAppId(core.Source ?? "");
                     if (appId is not ("netflix" or "disneyplus")) appId = initialAppId;
                     string requestUrl = args.Request?.Uri ?? "";
                     if (!IsPotentialNativeMediaMetadataResponse(appId, requestUrl) ||
                         args.Response == null || args.Response.StatusCode is < 200 or >= 300) return;
+                    if (!diagnostics && !MediaResponsePolicy.SuppliesMetadata(appId, requestUrl)) return;
 
                     string contentType;
                     string contentLengthValue;
@@ -8550,8 +8578,9 @@ namespace Doorpi
                         if (body.Length > 6_000_000) return;
                     }
 
+                    if (!IsCurrentSession(owner, generation) || _ytWebView?.CoreWebView2 != core) return;
                     string playerUrl = core.Source ?? "";
-                    await RecordNativeMediaNetworkProbeAsync(
+                    await RecordNativeMediaNetworkProbeAsync(owner, generation, diagnostics,
                         appId,
                         playerUrl,
                         requestUrl,
@@ -8605,8 +8634,9 @@ namespace Doorpi
             var ytWebView = _ytWebView;
             if (_ytClosing || ytWebView == null) return;
             _ytClosing = true;
+            using var closeTrace = BootStartupTrace.Measure("webapp-close");
             FinalizeMediaHistorySession(saveEligibleActivity: true);
-            bool shouldRefreshWatchedFoldersAfterClose = _isGenericBrowserMode;
+            bool closingBrowser = _isGenericBrowserMode;
             Application.Current.Deactivated -= OnApplicationDeactivated;
             bool shouldFinalizeStoreFromThisWebClose =
                 !skipStoreCompletion &&
@@ -8625,7 +8655,6 @@ namespace Doorpi
                 ResumeDoorpiHomeWebView();
                 webView.Visibility = Visibility.Visible;
                 this.WindowState = WindowState.Maximized;
-                ForceFocus();
             }
 
             StopMediaControllerMode();
@@ -8638,6 +8667,7 @@ namespace Doorpi
 
             var coreWebView = ytWebView.CoreWebView2;
             EndSteamConnectAttempt(coreWebView);
+            EndSocialLinkAttempt(coreWebView);
             var closedSteamGridBrowser = _steamGridBrowser is { } browser &&
                 (browser.Core == null || ReferenceEquals(browser.Core, coreWebView)) ? browser : null;
             if (closedSteamGridBrowser != null) _steamGridBrowser = null;
@@ -8724,7 +8754,6 @@ namespace Doorpi
             _ytWebView = null;
             _activeMediaWebViewProfileName = "";
             _activeMediaWebViewEnvironment = null;
-            _ = DisposeMediaWebViewAfterSessionCaptureAsync(ytWebView, sessionCookieCapture);
             _genericBrowserShell = null;
             _genericBrowserToolbarRow = null;
             _genericBrowserToolbar = null;
@@ -8776,6 +8805,9 @@ namespace Doorpi
             ClearWebAppSession();
 
             RestoreDoorpiAfterWebAppWindowClosed();
+            _ = DisposeMediaWebViewAfterSessionCaptureAsync(ytWebView, sessionCookieCapture, closingBrowser);
+            // Compute audio and running sessions only after clearing the closed web app.
+            ForceFocus();
             if (shouldReturnToWebAppForm)
             {
                 try
@@ -8796,16 +8828,10 @@ namespace Doorpi
                     type = "mediaAppClosed", returnTo = "steamGrid",
                     requestId = closedSteamGridBrowser.RequestId, keyCopied = closedSteamGridBrowser.KeyCopied
                 }));
-            SendRuntimeSessionsToUI();
-
+            // ForceFocus posts the refreshed sessions after restoring keyboard focus.
             // Só fecha sessão de loja quando a própria loja está rodando em modo web.
             if (shouldFinalizeStoreFromThisWebClose)
                 FinalizeStoreSessionFromWebClose();
-
-            if (shouldRefreshWatchedFoldersAfterClose)
-                ScheduleWatchedFolderRefresh("fechamento do navegador");
-
-            _ = RetryPendingWebViewProfileDeletionsAsync(CancellationToken.None);
         }
 
         // ── Handlers ─────────────────────────────────────────────────────────
@@ -9048,6 +9074,8 @@ namespace Doorpi
                     var node = JsonNode.Parse(payload);
                     double bottom = node?["bottom"]?.GetValue<double>() ?? 0;
                     double top = node?["top"]?.GetValue<double>() ?? bottom;
+                    double left = node?["left"]?.GetValue<double>() ?? 0;
+                    double right = node?["right"]?.GetValue<double>() ?? left;
                     int requestId = Interlocked.Increment(ref _genericBrowserVkbOpenRequestId);
                     string sourceAtRequest = "";
                     try { sourceAtRequest = senderView.CoreWebView2?.Source ?? ""; } catch { }
@@ -9071,9 +9099,12 @@ namespace Doorpi
                         return;
                     }
 
-                    int screenY = Dispatcher.Invoke(() => GenericBrowserWebYToScreen(bottom > 0 ? bottom : top, senderView));
-                    LogMediaControllerDiagnostic("native-vkb-open-dispatch", extra: $"request={requestId} screenY={screenY}");
-                    Dispatcher.Invoke(() => OpenGenericBrowserWebKeyboard(screenY, senderView));
+                    Dispatcher.Invoke(() =>
+                    {
+                        var field = GenericBrowserFieldToScreen(senderView, left, top, right, bottom);
+                        LogMediaControllerDiagnostic("native-vkb-open-dispatch", extra: $"request={requestId} field={field}");
+                        OpenGenericBrowserKeyboard(GenericBrowserKeyboardTarget.WebInput, field, senderView);
+                    });
                 }
                 catch (Exception ex)
                 {

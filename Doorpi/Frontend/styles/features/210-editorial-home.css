@@ -79,12 +79,31 @@ body:not(.nav-menu-active) #appBlobBg {
         var(--doorpi-home-glow);
 }
 
+/* Use the theme's banner fade. Limit both dimensions so cover cannot stretch the source. */
+body:not(.nav-menu-active):not(.home-trailer-playing) #heroImage:is([data-hero-frame="banner"], [data-hero-frame="inset"]) {
+    inset: 0 0 auto auto;
+    width: min(100%, var(--hero-frame-width));
+    height: min(var(--doorpi-home-hero-height), var(--hero-frame-height));
+    object-position: center 40%;
+    mask-image: linear-gradient(to right, transparent, black 26%),
+        linear-gradient(to bottom, black 82%, transparent), var(--doorpi-home-hero-mask);
+    mask-composite: intersect;
+}
+
+/* Small artwork sits opposite the title, away from the screen edges. */
+body:not(.nav-menu-active):not(.home-trailer-playing) #heroImage[data-hero-frame="inset"] {
+    inset: max(0px, (var(--doorpi-home-hero-height) - var(--hero-frame-height)) * .45) auto auto
+        calc((100% - var(--hero-frame-width)) * .78);
+    mask-image: linear-gradient(to right, transparent, black 20%, black 80%, transparent),
+        linear-gradient(to bottom, transparent, black 18%, black 62%, transparent);
+}
+
 /* Keep the photo behind the library. Only the blur layer fades in. */
-body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"])) {
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage[data-hero-frame="full"]:not(.crossfade-clone-heroImage)) {
     --doorpi-home-hero-mask: none;
     --doorpi-home-hero-height: 100%;
 }
-body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"]))::before {
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage[data-hero-frame="full"]:not(.crossfade-clone-heroImage))::before {
     content: "";
     position: absolute;
     inset: 0;
@@ -93,7 +112,7 @@ body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage
     backdrop-filter: blur(clamp(3px, .3vw, 7px));
     mask-image: linear-gradient(to bottom, transparent 48%, black 84%);
 }
-body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage:not(.crossfade-clone-heroImage):is([data-wide-banner], [src*="_igdb."], [src^="https://images.igdb.com/"]))::after {
+body:not(.nav-menu-active):not(.home-trailer-playing) .capaJogo:has(> #heroImage[data-hero-frame="full"]:not(.crossfade-clone-heroImage))::after {
     background: linear-gradient(90deg, #06091286, transparent 72%),
         linear-gradient(to bottom, transparent 54%, rgba(6, 9, 18, .18) 100%);
 }

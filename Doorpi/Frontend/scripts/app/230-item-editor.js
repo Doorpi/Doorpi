@@ -9,6 +9,7 @@
         const currentName = card.querySelector('.title')?.innerText?.trim() ||
             card.querySelector('.nav-vertical-card-title')?.innerText?.trim() || '';
         _editCard = card;
+        const returnKey = _getCtxReturnKey(card);
 
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl;
 
@@ -25,13 +26,6 @@
             : isMediaCard
             ? (typeof t === 'function' ? t('editAppTitle', 'Editar App') : 'Editar App')
             : (typeof t === 'function' ? t('editGameTitle', 'Editar Jogo') : 'Editar Jogo');
-
-        const modalSubtitle = isStoreCard
-            ? (typeof t === 'function' ? t('editStoreSubtitle', 'Altere apenas as artes desta loja.') : 'Altere apenas as artes desta loja.')
-            : isMediaCard
-            ? (typeof t === 'function' ? t('editAppSubtitle', 'Ajuste os detalhes deste aplicativo.') : 'Ajuste os detalhes deste aplicativo.')
-            : (typeof t === 'function' ? t('editGameSubtitle', 'Ajuste os detalhes deste jogo.') : 'Ajuste os detalhes deste jogo.');
-
 
         const appType = card.dataset.appType || 'browser';
         const normalizedAppType = appType.toLowerCase();
@@ -77,70 +71,35 @@
             : 'auto';
         let pendingMediaHistoryCategory = currentMediaHistoryCategory;
 
-        const sharedWithNames = (() => {
-            try { return JSON.parse(card.dataset.sharedWithUserNames || '[]'); } catch { return []; }
-        })();
-        const shareSummary = isSharedFromOther
-            ? (typeof t === 'function' ? t('sharedByInfo', escapeHtml(card.dataset.sharedFromName || 'outro')) : `Compartilhado por ${escapeHtml(card.dataset.sharedFromName || 'outro')}`)
-            : (card.dataset.shareMode === 'all'
-                ? (typeof t === 'function' ? t('shareModeAll') : 'Público')
-                : (card.dataset.shareMode === 'user' && sharedWithNames.length ? sharedWithNames.join(', ') : (typeof t === 'function' ? t('shareModePrivate') : 'Separado por usuário')));
+        const isGame = !isMediaCard && !isStoreCard;
+        const shortcuts = [
+            isGame && ['editGameSaves', 'saves', 'profileSavesTitle'],
+            canManageSharing && ['editSharingBtn', 'share', 'navSetSharing'],
+            canManageBrowser && ['editExtensionsBtn', 'extensions', 'navSetExt']
+        ].filter(Boolean);
+        const mediaExtras = shortcuts.length ? `
+            <div class="edit-shortcuts-grid">
+                ${shortcuts.map(([id, icon, label]) => `
+                    <button class="edit-shortcut-card" id="${id}" type="button">
+                        ${libraryIcon(icon)}${t(label)}
+                    </button>`).join('')}
+            </div>` : '';
 
-        // ── Geração dos novos Botões em Grid ──
-        const svgShare = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.6l6.8-4.2M8.6 13.4l6.8 4.2"/></svg>`;
-        const svgExt = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
-
-        const sharingBtnHtml = canManageSharing ? `
-            <button class="edit-shortcut-card" id="editSharingBtn" type="button" tabindex="0">
-                <div class="edit-shortcut-icon">${svgShare}</div>
-                <div class="edit-shortcut-info">
-                    <h4>${typeof t === 'function' ? t('accountSharingLabel', 'Contas e Acesso') : 'Contas e Acesso'}</h4>
-                    <p>${escapeHtml(shareSummary)}</p>
-                </div>
-            </button>
-        ` : '';
-
-        const extensionsBtnHtml = canManageBrowser ? `
-            <button class="edit-shortcut-card" id="editExtensionsBtn" type="button" tabindex="0">
-                <div class="edit-shortcut-icon">${svgExt}</div>
-                <div class="edit-shortcut-info">
-                    <h4>${typeof t === 'function' ? t('manageExtensions', 'Extensões') : 'Extensões'}</h4>
-                    <p>${typeof t === 'function' ? t('manageExtensionsDesc', 'Gerenciar plugins nativos') : 'Gerenciar plugins nativos'}</p>
-                </div>
-            </button>
-        ` : '';
-
-        const savesButton = !isMediaCard && !isStoreCard
-            ? `<button class="edit-shortcut-card" id="editGameSaves" type="button">${t('profileSavesTitle')}</button>` : "";
-        const mediaExtras = (canManageSharing || canManageBrowser || savesButton) ? `
-            <div class="edit-modal-field" style="margin-top: 8px;">
-                <label class="edit-modal-label">${typeof t === 'function' ? t('editShortcutsLabel', 'Atalhos do Sistema') : 'Atalhos do Sistema'}</label>
-                <div class="edit-shortcuts-grid">
-                    ${savesButton}${sharingBtnHtml}
-                    ${extensionsBtnHtml}
-                </div>
-            </div>
-        ` : '';
-
-        const trailerHtml = !isStoreCard && !isMediaCard ? `
-            <div class="edit-modal-field edit-trailer-field">
-                <label class="edit-modal-label">TRAILER</label>
-                <div class="edit-trailer-summary" id="editTrailerSummary">
-                    <span class="edit-trailer-icon" aria-hidden="true">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3V9Z" fill="currentColor" stroke="none"/></svg>
-                    </span>
-                    <span><strong id="editTrailerStatus"></strong><small id="editTrailerHint"></small></span>
-                </div>
-                <div class="edit-trailer-url-row" id="editTrailerUrlRow" hidden>
-                    <input class="edit-modal-input" id="editTrailerUrlInput" type="url" autocomplete="off" spellcheck="false" placeholder="https://youtube.com/watch?v=..." tabindex="0" />
+        const trailerHtml = isGame ? `
+            <div class="edit-modal-field edit-trailer-field" role="group" aria-labelledby="editTrailerLabel">
+                <div class="edit-trailer-summary">
+                    <span class="edit-modal-label" id="editTrailerLabel">Trailer</span>
+                    <span id="editTrailerStatus" role="status"></span>
                 </div>
                 <div class="edit-artwork-actions edit-trailer-actions">
-                    <button class="edit-artwork-btn is-primary" id="editTrailerSearchBtn" type="button" tabindex="0" data-nav-down="#editTrailerLocalBtn">Selecionar trailer</button>
-                    <button class="edit-artwork-btn" id="editTrailerLocalBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-right="#editTrailerUrlBtn" data-nav-down="#editCancelBtn">Vídeo local</button>
-                    <button class="edit-artwork-btn" id="editTrailerUrlBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-left="#editTrailerLocalBtn" data-nav-right="#editTrailerRemoveBtn" data-nav-down="#editCancelBtn">Usar URL</button>
-                    <button class="edit-artwork-btn is-danger" id="editTrailerRemoveBtn" type="button" tabindex="0" data-nav-up="#editTrailerSearchBtn" data-nav-left="#editTrailerUrlBtn" data-nav-down="#editSaveBtn">Remover</button>
+                    <button class="edit-artwork-btn" id="editTrailerSearchBtn" type="button">${libraryIcon('search')}YouTube</button>
+                    <button class="edit-artwork-btn" id="editTrailerLocalBtn" type="button">${libraryIcon('folder')}${t('editLocalFile')}</button>
+                    <button class="edit-artwork-btn" id="editTrailerUrlBtn" type="button" aria-expanded="false" aria-controls="editTrailerUrlRow">${libraryIcon('link')}${t('editTrailerLink')}</button>
+                    <button class="edit-artwork-btn is-danger" id="editTrailerRemoveBtn" type="button" title="${t('editRemoveTrailer')}" aria-label="${t('editRemoveTrailer')}">${libraryIcon('trash')}</button>
                 </div>
-                <span class="edit-modal-input-hint">O trailer começa automaticamente após um breve foco. Arquivos locais funcionam offline.</span>
+                <div class="edit-trailer-url-row" id="editTrailerUrlRow" hidden>
+                    <input class="edit-modal-input" id="editTrailerUrlInput" type="url" aria-label="${t('editTrailerLink')}" autocomplete="off" spellcheck="false" placeholder="https://youtube.com/watch?v=..." />
+                </div>
             </div>` : '';
 
         const overlay = document.createElement('div');
@@ -151,10 +110,7 @@
             <div class="edit-modal" role="dialog" aria-modal="true" aria-label="${modalTitle}">
                 <div class="edit-modal-header">
                     ${contextArt ? `<div class="edit-modal-context-art" aria-hidden="true"><img src="${escapeHtml(contextArt)}" /></div>` : ''}
-                    <div>
-                        <h3 class="edit-modal-title">${modalTitle}</h3>
-                        <p class="edit-modal-subtitle">${modalSubtitle}</p>
-                    </div>
+                    <h3 class="edit-modal-title">${modalTitle}</h3>
                 </div>
                 <div class="edit-modal-body">
                     <div class="edit-modal-field">
@@ -162,9 +118,6 @@
                             ${typeof t === 'function' ? t('editModalFieldName', 'NOME NA BIBLIOTECA') : 'NOME NA BIBLIOTECA'}
                         </label>
                         <input class="edit-modal-input" id="editNameInput" type="text" autocomplete="off" spellcheck="false" />
-                        <span class="edit-modal-input-hint">
-                            ${typeof t === 'function' ? t('editModalHint', 'Pressione enter para alterar') : 'Pressione enter para alterar'}
-                        </span>
                     </div>
                     ${canEditLaunchTarget ? `
                     <div class="edit-modal-field">
@@ -174,10 +127,10 @@
                                 : (typeof t === 'function' ? t('editLaunchCommandLabel', 'CAMINHO') : 'CAMINHO')}
                         </label>
                         <div class="edit-command-row">
-                            <input class="edit-modal-input" id="editLaunchCommandInput" type="text" autocomplete="off" spellcheck="false" tabindex="0" ${canEditWebUrl ? '' : 'data-nav-right="#editBrowseLaunchCommandBtn"'} />
+                            <input class="edit-modal-input" id="editLaunchCommandInput" type="text" autocomplete="off" spellcheck="false" tabindex="0" />
                             ${canEditWebUrl ? '' : `
-                            <button class="modal-btn secondary edit-command-browse" id="editBrowseLaunchCommandBtn" type="button" tabindex="0" data-nav-left="#editLaunchCommandInput">
-                                ${typeof t === 'function' ? t('editLaunchCommandBrowse', 'Alterar') : 'Alterar'}
+                            <button class="modal-btn secondary edit-command-browse" id="editBrowseLaunchCommandBtn" type="button" tabindex="0">
+                                ${libraryIcon('folder')}${t('editLaunchCommandBrowse')}
                             </button>`}
                         </div>
                     </div>` : ''}
@@ -185,53 +138,46 @@
                     <div class="edit-modal-field">
                         <label class="edit-modal-label">${typeof t === 'function' ? t('mediaHistoryCategoryLabel', 'CATEGORIA') : 'CATEGORIA'}</label>
                         <div class="edit-category-options" role="radiogroup" aria-label="${typeof t === 'function' ? t('mediaHistoryCategoryLabel', 'Categoria') : 'Categoria'}">
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'auto' ? 'active' : ''}" id="editCategoryAutoBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'auto'}" data-media-history-category="auto" data-nav-right="#editCategoryMusicBtn" data-nav-down="#editCategoryVideoLiveBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'auto' ? 'active' : ''}" id="editCategoryAutoBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryAutoHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'auto'}" data-media-history-category="auto" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryAuto', 'Automático') : 'Automático'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryAutoHint', 'Usa os metadados fornecidos pelo site.') : 'Usa os metadados fornecidos pelo site.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'music' ? 'active' : ''}" id="editCategoryMusicBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'music'}" data-media-history-category="music" data-nav-left="#editCategoryAutoBtn" data-nav-down="#editCategoryFilmSeriesBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'music' ? 'active' : ''}" id="editCategoryMusicBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryMusicHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'music'}" data-media-history-category="music" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryMusic', 'Música') : 'Música'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryMusicHint', 'Faixas, artistas e álbuns.') : 'Faixas, artistas e álbuns.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'video-live' ? 'active' : ''}" id="editCategoryVideoLiveBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'video-live'}" data-media-history-category="video-live" data-nav-up="#editCategoryAutoBtn" data-nav-right="#editCategoryFilmSeriesBtn" data-nav-down="#editCategoryDisabledBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'video-live' ? 'active' : ''}" id="editCategoryVideoLiveBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryVideoLiveHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'video-live'}" data-media-history-category="video-live" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryVideoLive', 'Vídeos / Live') : 'Vídeos / Live'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryVideoLiveHint', 'Canais, criadores e transmissões.') : 'Canais, criadores e transmissões.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'film-series' ? 'active' : ''}" id="editCategoryFilmSeriesBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'film-series'}" data-media-history-category="film-series" data-nav-up="#editCategoryMusicBtn" data-nav-left="#editCategoryVideoLiveBtn" data-nav-down="#editCategoryDisabledBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'film-series' ? 'active' : ''}" id="editCategoryFilmSeriesBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryFilmSeriesHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'film-series'}" data-media-history-category="film-series" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryFilmSeries', 'Filmes e séries') : 'Filmes e séries'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryFilmSeriesHint', 'Filmes, séries e episódios.') : 'Filmes, séries e episódios.'}</small>
                             </button>
-                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'disabled' ? 'active' : ''}" id="editCategoryDisabledBtn" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'disabled'}" data-media-history-category="disabled" data-nav-up="#editCategoryFilmSeriesBtn" data-nav-down="#editArtworkLocalBtn" tabindex="0">
+                            <button class="edit-category-option ${pendingMediaHistoryCategory === 'disabled' ? 'active' : ''}" id="editCategoryDisabledBtn" aria-description="${escapeHtml(t('mediaHistoryCategoryDisabledHint'))}" type="button" role="radio" aria-checked="${pendingMediaHistoryCategory === 'disabled'}" data-media-history-category="disabled" tabindex="0">
                                 <strong>${typeof t === 'function' ? t('mediaHistoryCategoryDisabled', 'Desativar histórico') : 'Desativar histórico'}</strong>
-                                <small>${typeof t === 'function' ? t('mediaHistoryCategoryDisabledHint', 'Não registra novas atividades deste app.') : 'Não registra novas atividades deste app.'}</small>
                             </button>
                         </div>
                     </div>` : ''}
-                    <div class="edit-modal-field">
-                        <label class="edit-modal-label">${t('artworkWizardTitle')}</label>
+                    <div class="edit-modal-field" role="group" aria-labelledby="editImagesLabel">
+                        <span class="edit-modal-label" id="editImagesLabel">${t('editImages')}</span>
                         <div class="edit-artwork-actions">
-                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkInternet')}</button>
-                            <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button" data-nav-up="${canConfigureMediaHistory ? '#editCategoryDisabledBtn' : ''}" tabindex="0">${t('artworkChooseComputer')}</button>
+                            <button class="edit-artwork-btn" id="editArtworkSteamGridBtn" type="button">${libraryIcon('search')}${t('artworkInternet')}</button>
+                            <button class="edit-artwork-btn" id="editArtworkLocalBtn" type="button">${libraryIcon('image')}${t('editLocalFile')}</button>
                         </div>
                     </div>
                     ${trailerHtml}
                     ${mediaExtras}
                     ${isStoreCard ? `
-                    <div class="edit-modal-field" style="margin-top: 8px;">
-                        <label class="edit-modal-label">${typeof t === 'function' ? t('storeAutoAddTitle', 'BIBLIOTECA') : 'BIBLIOTECA'}</label>
-                        <label class="edit-toggle-row" tabindex="0">
+                    <div class="edit-modal-field">
+                        <label class="edit-toggle-row" id="editStoreToggle" tabindex="0">
                             <span class="edit-toggle-switch">
-                                <input type="checkbox" id="editStoreAutoAdd" tabindex="-1" ${storeAutoAdd ? 'checked' : ''} />
+                                <input type="checkbox" id="editStoreAutoAdd" aria-description="${escapeHtml(t('editStoreAutoAddHint'))}" tabindex="-1" ${storeAutoAdd ? 'checked' : ''} />
                                 <span class="edit-toggle-slider"></span>
                             </span>
                             <span class="edit-toggle-label">${typeof t === 'function' ? t('editStoreAutoAddLabel', 'Adicionar jogos automaticamente') : 'Adicionar jogos automaticamente'}</span>
                         </label>
-                        <span class="edit-modal-input-hint">${typeof t === 'function' ? t('editStoreAutoAddHint', 'Jogos novos instalados por esta loja entram na biblioteca ao fechar a loja.') : 'Jogos novos instalados por esta loja entram na biblioteca ao fechar a loja.'}</span>
                     </div>` : ''}
                 </div>
                 <div class="edit-modal-actions">
-                    <button class="modal-btn cancel" id="editCancelBtn" data-nav-up="#editTrailerLocalBtn" data-nav-right="#editSaveBtn">${typeof t === 'function' ? t('editModalCancel', 'Cancelar') : 'Cancelar'}</button>
-                    <button class="modal-btn primary" id="editSaveBtn" hidden data-nav-up="#editTrailerRemoveBtn" data-nav-left="#editCancelBtn">${typeof t === 'function' ? t('editModalSave', 'Salvar') : 'Salvar'}</button>
+                    <button class="modal-btn cancel" id="editCancelBtn">${typeof t === 'function' ? t('editModalCancel', 'Cancelar') : 'Cancelar'}</button>
+                    <button class="modal-btn primary" id="editSaveBtn" hidden>${typeof t === 'function' ? t('editModalSave', 'Salvar') : 'Salvar'}</button>
                 </div>  
             </div>
         `;
@@ -241,27 +187,37 @@
         input.value = currentName;
         const commandInput = overlay.querySelector('#editLaunchCommandInput');
         if (commandInput) commandInput.value = currentLaunchTarget;
-        const gridButton = overlay.querySelector('#editArtworkSteamGridBtn');
-        const localButton = overlay.querySelector('#editArtworkLocalBtn');
-        const lastField = canConfigureMediaHistory ? overlay.querySelector('#editCategoryDisabledBtn') : commandInput || input;
-        if (commandInput) input.dataset.navDown = '#editLaunchCommandInput';
-        lastField.dataset.navDown = '#editArtworkSteamGridBtn';
-        gridButton.dataset.navUp = '#' + lastField.id;
-        gridButton.dataset.navRight = '#editArtworkLocalBtn';
-        localButton.dataset.navLeft = '#editArtworkSteamGridBtn';
-        gridButton.dataset.navDown = '#editArtworkLocalBtn';
-        localButton.dataset.navUp = '#editArtworkSteamGridBtn';
-        const trailerButton = overlay.querySelector('#editTrailerSearchBtn');
-        if (trailerButton) {
-            localButton.dataset.navDown = '#editTrailerSearchBtn';
-            trailerButton.dataset.navUp = '#editArtworkLocalBtn';
-        }
         if (isStoreCard) {
             input.disabled = true;
-            input.setAttribute('aria-readonly', 'true');
-            const hint = overlay.querySelector('.edit-modal-input-hint');
-            if (hint) hint.textContent = typeof t === 'function' ? t('editStoreNameLocked', 'O nome da loja é fixo.') : 'O nome da loja é fixo.';
+            const toggle = overlay.querySelector('#editStoreToggle');
+            toggle.querySelector('input').addEventListener('change', () => toggle.focus({ preventScroll: true }));
         }
+
+        // Keep the controller in the same column as rows appear or disappear.
+        const rowSelectors = [
+            '#editNameInput',
+            '#editLaunchCommandInput, #editBrowseLaunchCommandBtn',
+            '#editCategoryAutoBtn, #editCategoryMusicBtn',
+            '#editCategoryVideoLiveBtn, #editCategoryFilmSeriesBtn',
+            '#editCategoryDisabledBtn',
+            '#editArtworkSteamGridBtn, #editArtworkLocalBtn',
+            '.edit-trailer-actions button',
+            '#editTrailerUrlInput',
+            '.edit-shortcuts-grid button, .edit-toggle-row',
+            '.edit-modal-actions button'
+        ];
+        const rows = rowSelectors.map(selector => Array.from(overlay.querySelectorAll(selector))).filter(row => row.length);
+        const linkRows = () => {
+            const visible = rows.map(row => row.filter(el => !el.disabled && !el.closest('[hidden]'))).filter(row => row.length);
+            const at = (row, col) => row?.[Math.min(col, row.length - 1)];
+            visible.forEach((row, index) => row.forEach((el, col) => {
+                const setTarget = (key, target) => el.dataset[key] = '#' + (target || el).id;
+                setTarget('navLeft', row[col - 1]);
+                setTarget('navRight', row[col + 1]);
+                setTarget('navUp', el.id === 'editTrailerUrlInput' ? overlay.querySelector('#editTrailerUrlBtn') : at(visible[index - 1], col));
+                setTarget('navDown', at(visible[index + 1], col));
+            }));
+        };
 
         const normalizedUrl = value => value && !/^https?:\/\//i.test(value) ? `https://${value}` : value;
         const hasPendingChanges = () => {
@@ -278,6 +234,7 @@
             const dirty = hasPendingChanges(), save = overlay.querySelector('#editSaveBtn');
             if (!dirty && document.activeElement === save) overlay.querySelector('#editCancelBtn')?.focus();
             save.hidden = !dirty;
+            linkRows();
             const wasDirty = save.dataset.pendingChanges === 'true';
             save.dataset.pendingChanges = String(dirty);
             if (dirty) {
@@ -289,7 +246,7 @@
                 delete save.dataset.gamepadHint;
                 save.querySelector('.gp-hint')?.remove();
             }
-            overlay.querySelector('#editCancelBtn').textContent = dirty ? t('editModalCancel', 'Cancelar') : t('navBack', 'Voltar');
+            overlay.querySelector('#editCancelBtn').textContent = dirty ? t('editModalCancel') : t('btnBackLabel');
         };
         overlay.addEventListener('input', refreshSaveState);
         overlay.addEventListener('change', refreshSaveState);
@@ -306,7 +263,8 @@
             overlay.style.opacity = '0';
             overlay.style.transition = 'opacity 0.12s';
             setTimeout(() => { overlay.remove(); if (_editOverlay === overlay) _editOverlay = null; }, 130);
-            window.focusFeaturedCard?.();
+            if (ownsSession() && !_restoreCtxReturnFocus(card, returnKey) && !window.isNavMenuOpen)
+                window.focusFeaturedCard?.();
         };
 
         overlay.querySelector('#editExtensionsBtn')?.addEventListener('click', () => {
@@ -340,34 +298,32 @@
         overlay.querySelector('#editArtworkLocalBtn')?.addEventListener('click', event => editArtwork('local', event.currentTarget));
 
         const trailerStatus = overlay.querySelector('#editTrailerStatus');
-        const trailerHint = overlay.querySelector('#editTrailerHint');
         const trailerUrlRow = overlay.querySelector('#editTrailerUrlRow');
         const trailerUrlInput = overlay.querySelector('#editTrailerUrlInput');
         const trailerRemoveBtn = overlay.querySelector('#editTrailerRemoveBtn');
+        const trailerUrlBtn = overlay.querySelector('#editTrailerUrlBtn');
+        const showTrailerUrl = visible => {
+            if (!trailerUrlRow) return;
+            trailerUrlRow.hidden = !visible;
+            trailerUrlBtn.setAttribute('aria-expanded', String(visible));
+            linkRows();
+        };
         const trailerDisplayName = source => {
-            if (!source) return 'Nenhum trailer';
+            if (!source) return t('editNoTrailer');
             if (pendingTrailerType === 'local') {
-                if (source.startsWith('https://data.local/')) return 'Vídeo local';
-                try { return decodeURIComponent(source.split(/[\\/]/).pop() || 'Vídeo local'); }
-                catch { return 'Vídeo local'; }
+                if (source.startsWith('https://data.local/')) return t('editLocalFile');
+                try { return decodeURIComponent(source.split(/[\\/]/).pop() || t('editLocalFile')); }
+                catch { return t('editLocalFile'); }
             }
             try { return new URL(source).hostname.replace(/^www\./, ''); }
-            catch { return 'Trailer online'; }
+            catch { return t('editTrailerLink'); }
         };
         const refreshTrailerSummary = () => {
-            refreshSaveState();
             if (!trailerStatus) return;
             trailerStatus.textContent = trailerDisplayName(pendingTrailerSource);
-            if (trailerHint) trailerHint.textContent = pendingTrailerSource
-                ? (pendingTrailerType === 'local' ? 'Salvo no dispositivo' : 'Requer conexão com a internet')
-                : 'Adicione um vídeo local ou uma URL do YouTube';
-            if (trailerRemoveBtn) trailerRemoveBtn.disabled = !pendingTrailerSource;
+            trailerRemoveBtn.hidden = !pendingTrailerSource;
+            refreshSaveState();
         };
-
-        if (trailerUrlInput && pendingTrailerSource && pendingTrailerType !== 'local') {
-            trailerUrlInput.value = pendingTrailerSource;
-            trailerUrlRow.hidden = false;
-        }
 
         const refreshMediaHistoryCategory = () => {
             overlay.querySelectorAll('[data-media-history-category]').forEach(button => {
@@ -387,21 +343,23 @@
         refreshTrailerSummary();
 
         window._editTrailerBrowseResult = path => {
-            if (!path || !document.body.contains(overlay)) return;
+            if (!isGame || !path || !ownsSession() || !document.body.contains(overlay)) return;
             pendingTrailerSource = path;
             pendingTrailerType = 'local';
             if (trailerUrlInput) trailerUrlInput.value = '';
-            if (trailerUrlRow) trailerUrlRow.hidden = true;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
-            overlay.querySelector('#editTrailerLocalBtn')?.focus({ preventScroll: true });
+            overlay.querySelector('#editTrailerLocalBtn')?.focus();
         };
 
         window._editTrailerBrowserUrlResult = url => {
-            if (!url || !document.body.contains(overlay)) return;
+            if (!isGame || !url || !ownsSession() || !document.body.contains(overlay)) return;
             pendingTrailerSource = url;
             pendingTrailerType = 'url';
             if (trailerUrlInput) trailerUrlInput.value = url;
-            if (trailerUrlRow) trailerUrlRow.hidden = false;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
             setTimeout(() => overlay.querySelector('#editTrailerSearchBtn')?.focus({ preventScroll: true }), 180);
         };
@@ -416,14 +374,15 @@
             });
         });
 
-        overlay.querySelector('#editTrailerUrlBtn')?.addEventListener('click', () => {
-            if (!trailerUrlRow || !trailerUrlInput) return;
-            trailerUrlRow.hidden = false;
+        trailerUrlBtn?.addEventListener('click', () => {
+            showTrailerUrl(trailerUrlRow.hidden);
+            if (trailerUrlRow.hidden) return;
             if (pendingTrailerType !== 'local') trailerUrlInput.value = pendingTrailerSource;
-            requestAnimationFrame(() => trailerUrlInput.focus({ preventScroll: true }));
+            trailerUrlInput.focus();
         });
 
         trailerUrlInput?.addEventListener('input', () => {
+            trailerUrlInput.classList.remove('error');
             pendingTrailerSource = trailerUrlInput.value.trim();
             pendingTrailerType = pendingTrailerSource ? 'url' : '';
             refreshTrailerSummary();
@@ -438,8 +397,10 @@
             pendingTrailerSource = '';
             pendingTrailerType = '';
             if (trailerUrlInput) trailerUrlInput.value = '';
-            if (trailerUrlRow) trailerUrlRow.hidden = true;
+            showTrailerUrl(false);
+            trailerUrlInput.classList.remove('error');
             refreshTrailerSummary();
+            trailerUrlBtn.focus();
         });
 
         window._editLaunchCommandBrowseResult = (path) => {
@@ -487,8 +448,10 @@
                     const trailerUrl = new URL(pendingTrailerSource);
                     if (!['http:', 'https:'].includes(trailerUrl.protocol) || !trailerUrl.hostname) throw new Error('invalid');
                 } catch {
-                    trailerUrlInput?.classList.add('error');
-                    trailerUrlInput?.focus({ preventScroll: true });
+                    showTrailerUrl(true);
+                    trailerUrlInput.value = pendingTrailerSource;
+                    trailerUrlInput.classList.add('error');
+                    trailerUrlInput.focus();
                     return;
                 }
             }
@@ -650,51 +613,12 @@
                 return;
             }
 
-            // 3. Voltar / Cancelar (Botão B no controle ou Esc)
             if (e.key === 'Escape') {
                 e.preventDefault();
                 doClose();
-                return;
-            }
-
-            // 4. "DESENTUPIDOR DE FOCO": Se o motor do navegador travar nas bordas do modal
-            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-                const activeBefore = document.activeElement;
-
-                // Espera meio milissegundo pra ver se o navegador moveu sozinho
-                setTimeout(() => {
-                    const activeAfter = document.activeElement;
-
-                    // Se o foco não andou nada (bateu na barreira invisível)
-                    if (activeBefore === activeAfter) {
-                        // Mapeia tudo que é clicável no modal
-                        const focusables = Array.from(overlay.querySelectorAll('input, button, .edit-toggle-row'))
-                            .filter(el => el.offsetParent !== null && !el.disabled);
-
-                        const currentIndex = focusables.indexOf(activeBefore);
-                        if (currentIndex === -1) return;
-
-                        // Força a descida
-                        if (e.key === 'ArrowDown' && currentIndex < focusables.length - 1) {
-                            focusables[currentIndex + 1].focus();
-                        }
-                        // Força a subida
-                        else if (e.key === 'ArrowUp' && currentIndex > 0) {
-                            focusables[currentIndex - 1].focus();
-                        }
-                        // Alterna entre Cancelar <-> Salvar no rodapé
-                        else if (e.key === 'ArrowRight' && activeBefore.id === 'editCancelBtn') {
-                            overlay.querySelector('#editSaveBtn')?.focus();
-                        }
-                        else if (e.key === 'ArrowLeft' && activeBefore.id === 'editSaveBtn') {
-                            overlay.querySelector('#editCancelBtn')?.focus();
-                        }
-                    }
-                }, 10);
             }
         });
 
-        // Mantém as declarações finais que já existiam
         window._editModalClose = doClose;
         window._editModalSave = doSave;
         isEditModalOpen = true;

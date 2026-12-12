@@ -39,6 +39,7 @@
 
         // Compose/layout in a separate frame; don't start transform animation
         // in the same task that inserts cards and synchronously measures them.
+        _topbarFocus = true;
         _selectCat(_catIdx);
         void _overlay.offsetWidth;
         await new Promise((resolve, reject) => requestAnimationFrame(() => {

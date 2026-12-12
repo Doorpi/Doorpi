@@ -8,7 +8,7 @@
             style.textContent = __doorpiCss("injected-styles/nav-menu/web-permissions.css");
             document.head.appendChild(style);
         }
-        body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="webPermissionBack" tabindex="-1">‹ ${_esc(_t('navBack', 'Voltar'))}</button><h2>${_esc(_t('webPermissionsTitle', 'Permissões dos apps'))}</h2></div><p class="web-permission-description">${_esc(_t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'))}</p><div id="webPermissionList" aria-live="polite"></div>`;
+        body.innerHTML = `<div class="nav-settings-subheader"><button class="nav-back-btn" id="webPermissionBack" tabindex="-1">‹ ${_esc(_t('hintBack', 'Voltar'))}</button><h2>${_esc(_t('webPermissionsTitle', 'Permissões dos apps'))}</h2></div><p class="web-permission-description">${_esc(_t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'))}</p><div id="webPermissionList" aria-live="polite"></div>`;
         body.querySelector('#webPermissionBack').addEventListener('click', () => {
             _webPermissionRequest = '';
             _settingsSubView = null;

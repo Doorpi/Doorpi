@@ -21,7 +21,7 @@
         const viewportLabel = `${Math.round(window.innerWidth)} × ${Math.round(window.innerHeight)}`;
         body.innerHTML = `
         <div class="nav-settings-subheader">
-            <button class="nav-back-btn" id="setBackSystemVideo" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystemVideo" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>Tela e interface</h2>
         </div>
         <div class="nav-video-panel">
@@ -45,26 +45,20 @@
                     </div>
                     <div class="nav-video-range-wrap">
                         <div class="nav-video-range-labels"><span>Menor</span><span>Ajuste fino</span><span>Maior</span></div>
-                        <input class="nav-video-range" id="navVideoScale" type="range" min="25" max="180" step="5" value="${pct}" tabindex="-1">
+                        <input class="nav-video-range" id="navVideoScale" type="range" aria-label="Tamanho da interface em porcentagem" min="25" max="180" step="5" value="${pct}" tabindex="-1">
                     </div>
                     <div class="nav-video-recommendation" id="navVideoRecommendation">A recomendação considera a escala configurada no Windows.</div>
                 </div>
             </section>
             <aside class="nav-video-guidance">
                 <div>
-                    <span class="nav-video-kicker">Escolha com confiança</span>
-                    <h3>Legibilidade ou espaço útil</h3>
-                    <p>Em uma TV vista à distância, prefira alvos maiores. Em um monitor próximo, uma escala compacta mostra mais conteúdo sem alterar a resolução do Windows.</p>
+                    <h3>Distância de leitura</h3>
+                    <p>Para jogar no sofá, use a escala ampliada. Para ver mais conteúdo de perto, escolha a compacta.</p>
                     <div class="nav-video-guide" id="navVideoGuide" aria-hidden="true">
                         <div class="nav-video-guide-status">
                             <span class="nav-video-guide-check">✓</span>
                             <span class="nav-video-guide-copy"><strong id="navVideoGuideTitle">Ajuste de referência</strong><span id="navVideoGuideText">Base recomendada: ${refPct}%</span></span>
                         </div>
-                    </div>
-                    <div class="nav-video-facts">
-                        <span class="nav-video-fact"><span>Perfil equilibrado</span><strong>${refPct}%</strong></span>
-                        <span class="nav-video-fact"><span>Mais conteúdo</span><strong>${compactPct}%</strong></span>
-                        <span class="nav-video-fact"><span>Leitura à distância</span><strong>${enlargedPct}%</strong></span>
                     </div>
                 </div>
                 <div class="nav-video-live-note">A alteração é aplicada diretamente à interface.</div>
@@ -76,7 +70,11 @@
             const nextPct = Math.round(next * 100);
             const value = body.querySelector('#navVideoScaleValue');
             if (value) value.textContent = `${nextPct}%`;
-            body.querySelectorAll('[data-video-scale]').forEach(button => button.classList.toggle('active', Math.abs(Number(button.dataset.videoScale) - nextPct) <= 2));
+            body.querySelectorAll('[data-video-scale]').forEach(button => {
+                const applied = Math.abs(Number(button.dataset.videoScale) - nextPct) <= 2;
+                button.classList.toggle('active', applied);
+                button.setAttribute('aria-pressed', String(applied));
+            });
             const recommendation = body.querySelector('#navVideoRecommendation');
             const calibrated = Math.abs(next - referenceScale) <= .026;
             if (recommendation) recommendation.textContent = calibrated

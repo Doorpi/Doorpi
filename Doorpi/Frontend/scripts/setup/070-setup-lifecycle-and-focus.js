@@ -21,7 +21,7 @@ function openSetup(isAddingUser = false) {
     }];
     _currUser = _setupUsers[0];
     _currentSection = null;
-    document.querySelectorAll('.setup-section').forEach(sec => sec.classList.remove('expanded'));
+    document.querySelectorAll('.setup-section').forEach(_collapseSection);
     document.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => el.tabIndex = -1);
     _setupApplyPhaseVisibility();
     _setupApplyLayoutScale(Math.round((window.DoorpiLayoutScale?.get?.() || 1) * 100), false);

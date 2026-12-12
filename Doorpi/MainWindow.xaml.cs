@@ -20,7 +20,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Xml.Linq;
 
 namespace Doorpi
 {
@@ -110,6 +109,7 @@ namespace Doorpi
         public double PhotoCropX { get; set; }
         public double PhotoCropY { get; set; }
         public double PhotoZoom { get; set; } = 1;
+        public string SocialConnectionName { get; set; } = "";
         public string? ArtworkProvider { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]
         public string PreferredArtworkProvider => ArtworkProvider == "igdb" || string.IsNullOrWhiteSpace(SteamGridApiKey) ? "igdb" : "steamgrid";
@@ -228,6 +228,7 @@ namespace Doorpi
         private int _nativeBootIntroHandoffComplete = 0;
         private int _nativeBootIntroPreparingShown = 0;
         private int _homeNavigationCompleted = 0;
+        private bool _homeFrontendReady;
         private int _homeWebViewHealthy = 0;
         private int _initialUserGateReleased = 0;
         private readonly DateTime _processStartedUtc = DateTime.UtcNow;
@@ -249,7 +250,8 @@ namespace Doorpi
         private string _extInstalledTitle = "JÃ¡ instalada no Doorpi";
         private string _extInstalledSub = "Em uso no seu navegador";
 
-        private static Dictionary<string, string> _latestUpdatesCache = new();
+        private readonly ExtensionUpdateChecker _extensionUpdates = new(httpClient, TimeSpan.FromSeconds(10));
+        private IReadOnlyDictionary<string, string> _latestUpdatesCache => _extensionUpdates.Latest;
         private string GetStr(JsonElement root, string propName, string fallback = "")
         {
             return root.TryGetProperty(propName, out var prop) ? (prop.GetString() ?? fallback) : fallback;
@@ -277,9 +279,8 @@ namespace Doorpi
         private readonly object _watchedFolderRefreshScheduleLock = new();
         private CancellationTokenSource? _watchedFolderRefreshScheduleCts;
         private bool _watchedFolderRefreshRunning;
-        private bool _watchedFolderRefreshPendingAfterRun;
-        private string _watchedFolderRefreshPendingReason = "";
-        private int _watchedFolderRefreshPendingDelayMs = 1400;
+        private sealed record FolderRefresh(string Owner, long Generation, string Reason, int DelayMs);
+        private FolderRefresh? _pendingFolderRefresh;
         private DateTime _lastWatchedFolderRefreshCompletedUtc = DateTime.MinValue;
 
         private bool _mainScreenMouseVisible = false;
@@ -435,7 +436,7 @@ namespace Doorpi
         }
 
         [DllImport("user32.dll")]
-        private static extern bool GetCursorInfo(out CURSORINFO pci);
+        private static extern bool GetCursorInfo(ref CURSORINFO pci);
 
         [DllImport("user32.dll")]
         private static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
@@ -535,6 +536,8 @@ namespace Doorpi
             };
             this.Activated += (s, e) =>
             {
+                // The close handler restores focus once the old WebView session is gone.
+                if (_ytClosing) return;
                 if (IsSteamGridBrowserVisible())
                 {
                     webView.Visibility = Visibility.Collapsed;
@@ -849,7 +852,8 @@ namespace Doorpi
             bool webViewReady = Volatile.Read(ref _homeWebViewHealthy) == 1;
             bool shellReady = !RequiresConsoleShellStartupGate() || Volatile.Read(ref _consoleShellExplorerReady) == 1;
 
-            if (!homeReady || !webViewReady || !shellReady)
+            if (!BootLaunchPolicy.CanSendInitialProfiles(shellReady, _homeFrontendReady, homeReady,
+                    webViewReady, Volatile.Read(ref _startupRecoveryActive) == 1))
             {
                 DoorpiBootDiagnostics.Log("initial-user-gate-waiting", $"reason={reason} homeReady={homeReady} webViewReady={webViewReady} shellReady={shellReady}");
                 return;
@@ -859,7 +863,8 @@ namespace Doorpi
                 return;
 
             DoorpiBootDiagnostics.Log("initial-user-gate-release", reason);
-            if (NeedsSetup())
+            var profiles = LoadUserProfiles();
+            if (NeedsSetup(profiles))
             {
                 webView.CoreWebView2.PostWebMessageAsString("{\"type\":\"showSetup\"}");
             }
@@ -868,7 +873,7 @@ namespace Doorpi
                 // O ultimo perfil salvo serve apenas para localizar arquivos neste
                 // ponto; ainda nao existe uma sessao interativa escolhida.
                 ClearHomeUi();
-                SendUsersToUI(requireSelection: true);
+                SendUsersToUI(requireSelection: true, profiles);
             }
         }
 
@@ -1091,16 +1096,18 @@ namespace Doorpi
                 Debug.WriteLine($"[TipTab] Falha: {ex.Message}");
             }
         }
-        private bool IsCursorOnTextField()
+        private bool IsCursorOnTextField(out POINT location)
         {
+            location = default;
             try
             {
                 var pci = new CURSORINFO();
                 pci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
 
-                if (GetCursorInfo(out pci))
+                if (GetCursorInfo(ref pci))
                 {
                     // Carrega a "barrinha de texto" do sistema
+                    location = pci.ptScreenPos;
                     IntPtr textCursorHandle = LoadCursor(IntPtr.Zero, IDC_IBEAM);
 
                     // Em sessÃµes externas o ShowCursor pode oscilar durante foco/click.
@@ -1118,7 +1125,7 @@ namespace Doorpi
             {
                 var pci = new CURSORINFO();
                 pci.cbSize = Marshal.SizeOf(typeof(CURSORINFO));
-                return GetCursorInfo(out pci) && (pci.flags & CURSOR_SHOWING) == 0;
+                return GetCursorInfo(ref pci) && (pci.flags & CURSOR_SHOWING) == 0;
             }
             catch { return false; }
         }
@@ -1300,7 +1307,7 @@ namespace Doorpi
             webView.CoreWebView2.NavigationCompleted += (s, e) =>
 
             {
-                Interlocked.Exchange(ref _homeNavigationCompleted, 1);
+                bool reload = Interlocked.Exchange(ref _homeNavigationCompleted, 1) == 1;
                 ReleasePresentationOnHomeReload();
                 DoorpiBootDiagnostics.Log("home-navigation-completed", $"success={e.IsSuccess} status={e.WebErrorStatus}");
                 StartHomeWebViewHealthWatch("navigation-completed", 2200);
@@ -1321,7 +1328,10 @@ namespace Doorpi
                 TryReleaseInitialUserGate("navigation-completed");
                 Dispatcher.InvokeAsync(() =>
                 {
+                    // The picker may have been usable while subresources were still loading.
+                    if (Volatile.Read(ref _startupRecoveryActive) == 1) return;
                     ReleaseDoorpiTopmost();
+                    if (!reload && (_interactiveUserSessionStarted || _ytWebView != null)) return;
                     Activate();
                     webView.Focus();
                 });
@@ -1329,7 +1339,7 @@ namespace Doorpi
                 // A tela de perfis ja esta interativa neste ponto. Reconciliação
                 // de bibliotecas, updates e criacao de controladores WebView sao
                 // tarefas da sessao escolhida e nao podem competir com ela.
-                if (_interactiveUserSessionStarted)
+                if (reload && _interactiveUserSessionStarted)
                 {
                     ScheduleEmulatorLibraryReconcile();
                     BeginStartupUpdateCheck();
@@ -2005,6 +2015,8 @@ namespace Doorpi
                 FinalizeMediaHistorySession(saveEligibleActivity: true);
             }
             if (string.IsNullOrWhiteSpace(profile.Id)) profile.Id = MakeUserId(profile.Name);
+            ResetCatalogReview();
+            _socialSignIn?.Cancel();
             currentUserId = profile.Id;
             Interlocked.Increment(ref _themeProfileGeneration);
             _lastCacheBuilt = DateTime.MinValue;
@@ -2059,10 +2071,10 @@ namespace Doorpi
             catch (Exception ex) { Debug.WriteLine($"[Users] Falha ao migrar {fileName}: {ex.Message}"); }
         }
 
-        private void SendUsersToUI(bool requireSelection)
+        private void SendUsersToUI(bool requireSelection, List<UserProfile>? profiles = null)
         {
-            var profileSnapshot = LoadUserProfiles().OrderByDescending(u => u.LastUsed).ToList();
-            var users = profileSnapshot.Select(UserProfilePickerPayload).ToList();
+            var users = (profiles ?? LoadUserProfiles()).OrderByDescending(u => u.LastUsed)
+                .Select(UserProfilePickerPayload).ToList();
             bool sessionActive = _interactiveUserSessionStarted;
             bool effectiveRequireSelection = requireSelection || !sessionActive;
             string activeUserId = sessionActive ? currentUserId : "";
@@ -2476,6 +2488,7 @@ namespace Doorpi
                     user.DateCreated,
                     user.LastUsed,
                     user.ApplicationHistoryEnabled,
+                    SocialConnectionName = SocialEnabled ? user.SocialConnectionName : "",
                     ArtworkProvider = user.PreferredArtworkProvider,
                     HasSteamGridApiKey = !string.IsNullOrWhiteSpace(user.SteamGridApiKey),
                     HasPin = !string.IsNullOrWhiteSpace(user.PinCode)
@@ -2510,6 +2523,7 @@ namespace Doorpi
             }
             RecoverProfileGameSaves();
             RecoverInterruptedGameplaySession();
+            ScheduleSocialSync(currentUserId,verifyConnection:true);
             ArmMainUiGamepadStartupGrace(RequiresConsoleShellStartupGate() ? 8000 : 2000);
             StartHomeWebViewHealthWatch("user-session-loaded", RequiresConsoleShellStartupGate() ? 5000 : 2500);
             ClearHomeUi();
@@ -2518,9 +2532,13 @@ namespace Doorpi
             Dispatcher.Invoke(() =>
                 webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(BuildCurrentUserPayload(user))));
 
-            LoadGamesIntoUI();
-            var apps = LoadMediaApps();
-            if (apps.Count > 0) SendMediaAppsToUI(apps);
+            var iconCatalog = new Lazy<AppCacheModel?>(LoadAppCache);
+            using (BootStartupTrace.Measure("profile-games")) LoadGamesIntoUI(iconCatalog);
+            using (BootStartupTrace.Measure("profile-media"))
+            {
+                var apps = LoadMediaApps();
+                if (apps.Count > 0) SendMediaAppsToUI(apps, iconCatalog);
+            }
             if (BootStartupTrace.Enabled) _ = TraceSettledProfileMemoryAsync(currentUserId, _themeProfileGeneration);
             _ = RunSessionMaintenanceAsync(currentUserId, _themeProfileGeneration);
         }
@@ -2546,6 +2564,8 @@ namespace Doorpi
                         if (!IsCurrentSession(owner, generation)) return;
                         BackfillSteamHistoryArtwork(owner, generation);
                         await RefreshSessionLibraryAsync(owner, generation).ConfigureAwait(false);
+                        if (IsCurrentSession(owner, generation))
+                            _ = ProcessImportArtworkAsync(owner, generation, backfill: true);
                         if (IsCurrentSession(owner, generation) && LoadGames().Any(game => game.AutoAddedByBootstrap &&
                             (game.IsPendingArtwork || game.ArtworkSource == "steam-cdn")))
                             StartStoreArtworkRefresh();
@@ -2559,18 +2579,10 @@ namespace Doorpi
             catch (Exception ex) { DoorpiBootDiagnostics.Log("session-maintenance-failed", ex.GetType().Name); }
         }
 
-        private void SwitchToUser(string userId)
+        private void SwitchToUser(UserProfile user)
         {
             if (Interlocked.Exchange(ref _userSwitchInProgress, 1) == 1)
                 return;
-
-            var users = LoadUserProfiles();
-            var user = users.FirstOrDefault(u => string.Equals(u.Id, userId, StringComparison.OrdinalIgnoreCase));
-            if (user == null)
-            {
-                Interlocked.Exchange(ref _userSwitchInProgress, 0);
-                return;
-            }
 
             bool isRealAccountSwitch =
                 _interactiveUserSessionStarted &&
@@ -2837,6 +2849,8 @@ namespace Doorpi
 
         private void ResetCurrentUserContext()
         {
+            ResetCatalogReview();
+            _socialSignIn?.Cancel();
             Interlocked.Increment(ref _themeProfileGeneration);
             _lastCacheBuilt = DateTime.MinValue;
             currentUserId = "";
@@ -3097,6 +3111,7 @@ namespace Doorpi
             double clickAccumX = 0, clickAccumY = 0;
             bool dragBrokeThreshold = false;
             bool ignoreNextBRelease = false;
+            POINT textClick = default;
             bool aDoubleClickPending = false;
             DateTime lastAReleaseTime = DateTime.MinValue;
 
@@ -3290,8 +3305,8 @@ namespace Doorpi
                         HandleHold(anyVkbDown, VkbHoldAction.MoveDown);
                         HandleHold(anyVkbLeft, VkbHoldAction.MoveLeft);
                         HandleHold(anyVkbRight, VkbHoldAction.MoveRight);
-                        HandleHold(false, VkbHoldAction.CursorLeft);
-                        HandleHold(false, VkbHoldAction.CursorRight);
+                        HandleHold((btn & XI_L1) != 0, VkbHoldAction.CursorLeft);
+                        HandleHold((btn & XI_R1) != 0, VkbHoldAction.CursorRight);
                         HandleHold(anyVkbToggleLayer, VkbHoldAction.ToggleLayer);
 
                         if (anyAPressed) Dispatcher.Invoke(() => _desktopVkb?.BeginHold(VkbHoldAction.Press));
@@ -3319,7 +3334,7 @@ namespace Doorpi
                         {
                             // Capture the I-beam state for the A click even when a
                             // custom profile owns the button's normal output.
-                            aWasOnTextField = IsCursorOnTextField();
+                            aWasOnTextField = IsCursorOnTextField(out textClick);
                             aDragOccurred = false;
                             if (!customProfileOwnsDefaultButtons)
                             {
@@ -3330,10 +3345,10 @@ namespace Doorpi
                                 {
                                     SendMouse(0, 0, 0x0004);
                                     isClicking = false;
-                                    if (aWasOnTextField && IsCursorOnTextField())
+                                    if (aWasOnTextField && IsCursorOnTextField(out _))
                                     {
                                         bool vkbAlreadyExisted = _desktopVkb != null;
-                                        OpenMediaExeVkb(autoPositioned: true, requiredForeground);
+                                        OpenMediaExeVkb(textClick, requiredForeground);
                                         if (!vkbAlreadyExisted && _desktopVkb != null)
                                             ownsDesktopVkb = true;
                                         aWasOnTextField = false;
@@ -3387,7 +3402,7 @@ namespace Doorpi
                                 SendMouse(0, 0, 0x0004);
                             }
 
-                            if (aWasOnTextField && !aDragOccurred && IsCursorOnTextField())
+                            if (aWasOnTextField && !aDragOccurred && IsCursorOnTextField(out _))
                             {
                                 if (aDoubleClickPending && (DateTime.Now - lastAReleaseTime).TotalMilliseconds <= 300)
                                 {
@@ -3403,7 +3418,7 @@ namespace Doorpi
                                     // The A click on an I-beam opens the keyboard regardless
                                     // of whether a custom profile owns A's normal output.
                                     bool vkbAlreadyExisted = _desktopVkb != null;
-                                    OpenMediaExeVkb(autoPositioned: true, requiredForeground);
+                                    OpenMediaExeVkb(textClick, requiredForeground);
                                     if (!vkbAlreadyExisted && _desktopVkb != null)
                                         ownsDesktopVkb = true;
                                     aDoubleClickPending = true;
@@ -3433,7 +3448,7 @@ namespace Doorpi
                         if (anyYPressed)
                         {
                             bool vkbAlreadyExisted = _desktopVkb != null;
-                            OpenMediaExeVkb(autoPositioned: false, requiredForeground);
+                            OpenMediaExeVkb(null, requiredForeground);
                             if (!vkbAlreadyExisted && _desktopVkb != null)
                                 ownsDesktopVkb = true;
                         }
@@ -4468,7 +4483,7 @@ namespace Doorpi
         }
 
         // Helper para abrir o VKB sem duplicar cÃ³digo
-        private void OpenMediaExeVkb(bool autoPositioned, Func<bool>? targetActive = null)
+        private void OpenMediaExeVkb(POINT? textClick, Func<bool>? targetActive = null)
         {
             Dispatcher.Invoke(() =>
             {
@@ -4488,8 +4503,11 @@ namespace Doorpi
                 };
                 _desktopVkb.OnCloseRequested += () => { _desktopVkb?.Close(); _desktopVkb = null; };
 
-                // SeguranÃ§a mÃ¡xima: ForÃ§a sempre exibir numa posiÃ§Ã£o segura independente de onde foi chamado
-                _desktopVkb.SetFixedPosition();
+                if (textClick == null && IsCursorOnTextField(out var current)) textClick = current;
+                if (textClick is POINT click)
+                    _desktopVkb.PositionAt(new Rect(click.X, click.Y, 0, 0));
+                else if (GetCursorPos(out var pointer))
+                    _desktopVkb.PositionAt(new Rect(pointer.X, pointer.Y, 0, 0), nearField: false);
                 _desktopVkb.Show();
             });
         }
@@ -6007,6 +6025,7 @@ namespace Doorpi
 
             double remainderX = 0, remainderY = 0;
             bool aWasOnTextField = false, aDragOccurred = false;
+            POINT textClick = default, pendingTextClick = default;
             bool aDoubleClickPending = false;
             DateTime lastAReleaseTime = DateTime.MinValue;
 
@@ -6038,24 +6057,7 @@ namespace Doorpi
                 {
                     aDoubleClickPending = false;
                     if (IsForegroundWindowNativeWindows()) OpenNativeTouchKeyboard();
-                    else Dispatcher.Invoke(() =>
-                    {
-                        if (_desktopVkb == null)
-                        {
-                            _desktopVkb = new DesktopVkbWindow();
-                            _desktopVkb.SetLocalization(_vkbStrBackspace, _vkbStrEnter, _vkbStrClose, _vkbStrShift, _vkbStrSpace, _vkbStrSym, _vkbStrAbc);
-                            _desktopVkb.OnKeyPressed += (txt) => {
-                                if (txt == "BKSP") SendVirtualKey(0x08);
-                                else if (txt == "ENTER") SendVirtualKey(0x0D);
-                                else if (txt == "CURSOR_LEFT") SendVirtualKey(0x25);
-                                else if (txt == "CURSOR_RIGHT") SendVirtualKey(0x27);
-                                else SendUnicodeString(txt);
-                            };
-                            _desktopVkb.OnCloseRequested += () => { _desktopVkb?.Close(); _desktopVkb = null; };
-                            _desktopVkb.SetFixedPosition();
-                            _desktopVkb.Show();
-                        }
-                    });
+                    else OpenMediaExeVkb(pendingTextClick);
                 }
 
                 try
@@ -6173,8 +6175,8 @@ namespace Doorpi
                         HandleHold(anyVkbDown, VkbHoldAction.MoveDown);
                         HandleHold(anyVkbLeft, VkbHoldAction.MoveLeft);
                         HandleHold(anyVkbRight, VkbHoldAction.MoveRight);
-                        HandleHold(false, VkbHoldAction.CursorLeft);
-                        HandleHold(false, VkbHoldAction.CursorRight);
+                        HandleHold((btn & XI_L1) != 0, VkbHoldAction.CursorLeft);
+                        HandleHold((btn & XI_R1) != 0, VkbHoldAction.CursorRight);
                         HandleHold(anyVkbToggleLayer, VkbHoldAction.ToggleLayer);
 
                         if (anyAPressed) Dispatcher.Invoke(() => _desktopVkb?.BeginHold(VkbHoldAction.Press));
@@ -6201,7 +6203,7 @@ namespace Doorpi
 
                         if (anyAPressed)
                         {
-                            aWasOnTextField = IsCursorOnTextField();
+                            aWasOnTextField = IsCursorOnTextField(out textClick);
                             aDragOccurred = false;
                             isClicking = true;
                             clickAccumX = 0; clickAccumY = 0; dragBrokeThreshold = false;
@@ -6253,7 +6255,7 @@ namespace Doorpi
                             isClicking = false;
                             SendMouse(0, 0, 0x0004);
 
-                            if (aWasOnTextField && !aDragOccurred && IsCursorOnTextField())
+                            if (aWasOnTextField && !aDragOccurred && IsCursorOnTextField(out _))
                             {
                                 if (aDoubleClickPending && (DateTime.Now - lastAReleaseTime).TotalMilliseconds <= 300)
                                 {
@@ -6266,6 +6268,7 @@ namespace Doorpi
                                 }
                                 else
                                 {
+                                    pendingTextClick = textClick;
                                     aDoubleClickPending = true;
                                     lastAReleaseTime = DateTime.Now;
                                 }
@@ -6290,27 +6293,7 @@ namespace Doorpi
                         if (anyXPressed) SendMouse(0, 0, 0x0008);
                         if (anyXReleased) SendMouse(0, 0, 0x0010);
 
-                        if (anyYPressed)
-                        {
-                            Dispatcher.Invoke(() =>
-                            {
-                                if (_desktopVkb == null)
-                                {
-                                    _desktopVkb = new DesktopVkbWindow();
-                                    _desktopVkb.SetLocalization(_vkbStrBackspace, _vkbStrEnter, _vkbStrClose, _vkbStrShift, _vkbStrSpace, _vkbStrSym, _vkbStrAbc);
-                                    _desktopVkb.OnKeyPressed += (txt) => {
-                                        if (txt == "BKSP") SendVirtualKey(0x08);
-                                        else if (txt == "ENTER") SendVirtualKey(0x0D);
-                                        else if (txt == "CURSOR_LEFT") SendVirtualKey(0x25);
-                                        else if (txt == "CURSOR_RIGHT") SendVirtualKey(0x27);
-                                        else SendUnicodeString(txt);
-                                    };
-                                    _desktopVkb.OnCloseRequested += () => { _desktopVkb?.Close(); _desktopVkb = null; };
-                                    _desktopVkb.SetFixedPosition();
-                                    _desktopVkb.Show();
-                                }
-                            });
-                        }
+                        if (anyYPressed) OpenMediaExeVkb(null);
                     }
 
                 }
@@ -6667,11 +6650,8 @@ namespace Doorpi
             return await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
         }
 
-        private bool NeedsSetup()
-        {
-            var users = LoadUserProfiles();
-            return users.Count == 0 || users.All(u => string.IsNullOrWhiteSpace(u.Name));
-        }
+        private bool NeedsSetup(List<UserProfile>? profiles = null)
+            => (profiles ?? LoadUserProfiles()).All(u => string.IsNullOrWhiteSpace(u.Name));
 
         // ========================= ICON CACHE =========================
 
@@ -6943,7 +6923,7 @@ namespace Doorpi
                              Path.IsPathRooted(a.Url)))
                 {
                     string resolved = ResolveCurrentVersionedExecutablePath(app.Url);
-                    if (!File.Exists(resolved) || string.Equals(app.Url, resolved, StringComparison.OrdinalIgnoreCase))
+                    if (string.Equals(app.Url, resolved, StringComparison.OrdinalIgnoreCase) || !File.Exists(resolved))
                         continue;
 
                     app.Url = resolved;
@@ -7243,73 +7223,11 @@ namespace Doorpi
             // Se tudo falhar, devolve o nome da pasta em vez de quebrar
             return Path.GetFileName(extFolder);
         }
-        private async Task CheckAndSendExtensionUpdatesAsync()
+        private Task CheckAndSendExtensionUpdatesAsync()
         {
-            Debug.WriteLine("[Extensions] Iniciando checagem de updates...");
-            var extensions = LoadBrowserExtensions();
-            var updates = new Dictionary<string, string>();
-
-            foreach (var ext in extensions)
-            {
-                try
-                {
-                    string currentVersion = GetExtensionVersion(ext);
-                    string url = $"https://clients2.google.com/service/update2/crx?response=updatecheck&os=win&arch=x64&os_arch=x86_64&nacl_arch=x86-64&prod=chromecrx&prodchannel=&prodversion=999.0.0.0&acceptformat=crx2,crx3&x=id%3D{ext.Id}%26v%3D{currentVersion}%26installsource%3Dondemand%26uc";
-
-                    var req = new HttpRequestMessage(HttpMethod.Get, url);
-                    req.Headers.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-
-                    var response = await httpClient.SendAsync(req);
-                    string xmlContent = await response.Content.ReadAsStringAsync();
-
-                    var doc = XDocument.Parse(xmlContent);
-                    var updateCheck = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "updatecheck");
-
-                    if (updateCheck != null)
-                    {
-                        string? availableVersion = updateCheck.Attribute("version")?.Value;
-                        if (!string.IsNullOrEmpty(availableVersion) && IsNewerVersion(availableVersion, currentVersion))
-                        {
-                            updates[ext.Id] = availableVersion;
-                        }
-                    }
-                }
-                catch (Exception ex) { Debug.WriteLine($"[Extensions] Erro ao checar {ext.Id}: {ex.Message}"); }
-            }
-
-            // --- AQUI Ã‰ O PONTO CRUCIAL ---
-            // Atualizamos a memÃ³ria da classe com os resultados encontrados
-            _latestUpdatesCache = updates;
-
-            // Agora enviamos para a UI
-            SendExtensionsToUI();
-
-            Dispatcher.Invoke(() => webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
-            {
-                type = "extensionUpdatesList",
-                updates = _latestUpdatesCache
-            })));
-        }
-        private bool IsNewerVersion(string available, string current)
-        {
-            try
-            {
-                var availParts = available.Split('.').Select(int.Parse).ToList();
-                var currParts = current.Split('.').Select(int.Parse).ToList();
-
-                // Compara parte por parte (ex: 2026 > 1)
-                for (int i = 0; i < Math.Min(availParts.Count, currParts.Count); i++)
-                {
-                    if (availParts[i] > currParts[i]) return true;
-                    if (availParts[i] < currParts[i]) return false;
-                }
-                return availParts.Count > currParts.Count;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[Extensions] Erro na comparaÃ§Ã£o de versÃ£o: {ex.Message}");
-                return false;
-            }
+            var inventory = LoadBrowserExtensions().Select(ext => (ext.Id, GetExtensionVersion(ext))).ToArray();
+            // extensionsList already includes updates. A second message clears an open list.
+            return _extensionUpdates.CheckAsync(inventory, () => SendExtensionsToUI());
         }
         private void DeleteExtension(string id)
         {
@@ -7493,7 +7411,7 @@ namespace Doorpi
             store.Save(choice with { Id = string.IsNullOrWhiteSpace(id) ? "none" : id });
         }
 
-        private void SendMediaAppsToUI(List<MediaAppModel> apps)
+        private void SendMediaAppsToUI(List<MediaAppModel> apps, Lazy<AppCacheModel?>? iconCatalog = null)
         {
             if (!_interactiveUserSessionStarted) return;
             if (apps.Count == 0) return;
@@ -7517,7 +7435,7 @@ namespace Doorpi
                 sortedApps.AddRange(others);
             }
 
-            var iconCatalog = new Lazy<AppCacheModel?>(LoadAppCache);
+            iconCatalog ??= new Lazy<AppCacheModel?>(LoadAppCache);
             foreach (MediaAppModel app in sortedApps.Where(app => string.IsNullOrWhiteSpace(app.IconBase64)))
                 app.IconBase64 = ResolveMediaIconBase64(app, iconCatalog);
             var payload = new { type = "nativeAppsLoaded", apps = sortedApps };
@@ -7655,6 +7573,10 @@ namespace Doorpi
             try
             {
                 var running = new List<object>();
+                List<MediaAppModel>? mediaSnapshot = null;
+                MediaAppModel? SessionMedia(string url) => (mediaSnapshot ??= LoadMediaApps()).FirstOrDefault(m =>
+                    string.Equals(m.Url, url, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(m.Id, url, StringComparison.OrdinalIgnoreCase));
                 bool hasDoorpiParentActiveGame =
                     _gameSession is { Active: true } &&
                     string.Equals(_gameSessionParentKind, "doorpi", StringComparison.OrdinalIgnoreCase);
@@ -7683,9 +7605,7 @@ namespace Doorpi
 
                     if (aliveProcess == null || string.IsNullOrWhiteSpace(session.Url)) continue;
 
-                    var media = LoadMediaApps().FirstOrDefault(m =>
-                        string.Equals(m.Url, session.Url, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(m.Id, session.Url, StringComparison.OrdinalIgnoreCase));
+                    var media = SessionMedia(session.Url);
                     var emulator = FindConfiguredEmulatorByExecutablePath(session.Url);
 
                     running.Add(new
@@ -7704,7 +7624,7 @@ namespace Doorpi
 
                 if (_webAppSession is { WebView: not null } && !string.IsNullOrWhiteSpace(_currentWebAppUrl))
                 {
-                    var media = FindMediaAppByUrlOrId(_currentWebAppUrl);
+                    var media = SessionMedia(_currentWebAppUrl);
                     running.Add(new
                     {
                         channel = "media",
@@ -7755,12 +7675,13 @@ namespace Doorpi
                 if (gpuUpdaterRuntime != null)
                     running.Add(gpuUpdaterRuntime);
 
+                bool shouldMuteDoorpiAudio = ShouldMuteDoorpiAudio();
                 webView?.CoreWebView2?.PostWebMessageAsString(JsonSerializer.Serialize(new
                 {
                     type = "runtimeSessionsChanged",
-                    hasPendingSession = ShouldMuteDoorpiAudio(),
-                    hasLiveExternalSession = ShouldMuteDoorpiAudio(),
-                    shouldMuteDoorpiAudio = ShouldMuteDoorpiAudio(),
+                    hasPendingSession = shouldMuteDoorpiAudio,
+                    hasLiveExternalSession = shouldMuteDoorpiAudio,
+                    shouldMuteDoorpiAudio,
                     hasBlockingSession = HasAnyBlockingExternalSession(),
                     running
                 }));
@@ -9199,6 +9120,7 @@ namespace Doorpi
             Dispatcher.BeginInvoke(() =>
             {
                 if (webView?.CoreWebView2 == null) return;
+                bool shouldMuteDoorpiAudio = ShouldMuteDoorpiAudio();
                 webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new
                 {
                     type,
@@ -9206,9 +9128,9 @@ namespace Doorpi
                     heroImage,
                     gridImage,
                     reason,
-                    hasPendingSession = ShouldMuteDoorpiAudio(),
-                    hasLiveExternalSession = ShouldMuteDoorpiAudio(),
-                    shouldMuteDoorpiAudio = ShouldMuteDoorpiAudio(),
+                    hasPendingSession = shouldMuteDoorpiAudio,
+                    hasLiveExternalSession = shouldMuteDoorpiAudio,
+                    shouldMuteDoorpiAudio,
                     hasBlockingSession = HasAnyBlockingExternalSession()
                 }));
             });
@@ -12033,7 +11955,8 @@ namespace Doorpi
         private (List<InstalledApp> Apps, Dictionary<string, long> Timestamps, bool Changed) ScanWatchedFoldersOptimized(
             AppCacheModel cache,
             Action<string, int>? onProgress = null,
-            bool forceFullScan = false)
+            bool forceFullScan = false,
+            List<string>? watchedFolders = null)
         {
             var currentApps = cache.FolderApps ?? new List<InstalledApp>();
             var currentTimestamps = cache.FolderTimestamps ?? new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
@@ -12045,7 +11968,7 @@ namespace Doorpi
                 AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
             string[] junkTerms = { "unins", "crash", "setup", "redist", "update", "cefsubproc", "prereq", "vc_redist", "dxwebsetup", "support" };
 
-            foreach (var rootFolder in GetWatchedFolderPaths())
+            foreach (var rootFolder in watchedFolders ?? GetWatchedFolderPaths())
             {
                 void PreserveRoot()
                 {
@@ -12656,28 +12579,32 @@ namespace Doorpi
             string reason,
             int delayMs = 1400,
             bool requireAfterRunning = false)
+            => ScheduleWatchedFolderRefresh(new FolderRefresh(currentUserId,
+                Interlocked.Read(ref _themeProfileGeneration), reason, Math.Max(0, delayMs)), requireAfterRunning);
+
+        private void ScheduleWatchedFolderRefresh(FolderRefresh request, bool requireAfterRunning)
         {
             CancellationTokenSource scheduleCts;
             lock (_watchedFolderRefreshScheduleLock)
             {
+                if (!IsCurrentSession(request.Owner, request.Generation)) return;
                 if (_watchedFolderRefreshRunning)
                 {
                     if (requireAfterRunning)
                     {
-                        _watchedFolderRefreshPendingAfterRun = true;
-                        _watchedFolderRefreshPendingReason = reason;
-                        _watchedFolderRefreshPendingDelayMs = Math.Min(
-                            _watchedFolderRefreshPendingDelayMs,
-                            Math.Max(0, delayMs));
+                        _pendingFolderRefresh = request with
+                        {
+                            DelayMs = Math.Min(_pendingFolderRefresh?.DelayMs ?? request.DelayMs, request.DelayMs)
+                        };
                     }
-                    Debug.WriteLine($"[WatchedFolders] Varredura já ativa; gatilho agrupado: {reason}.");
+                    Debug.WriteLine($"[WatchedFolders] Varredura já ativa; gatilho agrupado: {request.Reason}.");
                     return;
                 }
 
                 if (!requireAfterRunning &&
                     (DateTime.UtcNow - _lastWatchedFolderRefreshCompletedUtc).TotalSeconds < 8)
                 {
-                    Debug.WriteLine($"[WatchedFolders] Varredura recente; gatilho ignorado: {reason}.");
+                    Debug.WriteLine($"[WatchedFolders] Varredura recente; gatilho ignorado: {request.Reason}.");
                     return;
                 }
 
@@ -12690,20 +12617,16 @@ namespace Doorpi
                 _watchedFolderRefreshScheduleCts = scheduleCts;
             }
 
-            _ = RunScheduledWatchedFolderRefreshAsync(
-                scheduleCts,
-                reason,
-                Math.Max(0, delayMs));
+            _ = RunScheduledWatchedFolderRefreshAsync(scheduleCts, request);
         }
 
         private async Task RunScheduledWatchedFolderRefreshAsync(
             CancellationTokenSource scheduleCts,
-            string reason,
-            int delayMs)
+            FolderRefresh request)
         {
             try
             {
-                await Task.Delay(delayMs, scheduleCts.Token).ConfigureAwait(false);
+                await Task.Delay(request.DelayMs, scheduleCts.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -12722,37 +12645,26 @@ namespace Doorpi
 
             try
             {
-                Debug.WriteLine($"[WatchedFolders] Atualizando após {reason}.");
-                await RefreshWatchedFoldersAfterFileActivityAsync().ConfigureAwait(false);
+                Debug.WriteLine($"[WatchedFolders] Atualizando após {request.Reason}.");
+                await RefreshWatchedFoldersAfterFileActivityAsync(request).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"[WatchedFolders] Falha na atualização após {reason}: {ex.Message}");
+                Debug.WriteLine($"[WatchedFolders] Falha na atualização após {request.Reason}: {ex.Message}");
             }
             finally
             {
-                bool runPending;
-                string pendingReason;
-                int pendingDelayMs;
+                FolderRefresh? pending;
                 lock (_watchedFolderRefreshScheduleLock)
                 {
                     _watchedFolderRefreshRunning = false;
-                    _lastWatchedFolderRefreshCompletedUtc = DateTime.UtcNow;
-                    runPending = _watchedFolderRefreshPendingAfterRun;
-                    pendingReason = _watchedFolderRefreshPendingReason;
-                    pendingDelayMs = _watchedFolderRefreshPendingDelayMs;
-                    _watchedFolderRefreshPendingAfterRun = false;
-                    _watchedFolderRefreshPendingReason = "";
-                    _watchedFolderRefreshPendingDelayMs = 1400;
+                    if (IsCurrentSession(request.Owner, request.Generation))
+                        _lastWatchedFolderRefreshCompletedUtc = DateTime.UtcNow;
+                    pending = _pendingFolderRefresh;
+                    _pendingFolderRefresh = null;
                 }
                 scheduleCts.Dispose();
-                if (runPending)
-                {
-                    ScheduleWatchedFolderRefresh(
-                        pendingReason,
-                        pendingDelayMs,
-                        requireAfterRunning: true);
-                }
+                if (pending != null) ScheduleWatchedFolderRefresh(pending, requireAfterRunning: true);
             }
         }
 
@@ -12781,24 +12693,35 @@ namespace Doorpi
             }
         }
 
-        private async Task RefreshWatchedFoldersAfterFileActivityAsync()
+        private async Task RefreshWatchedFoldersAfterFileActivityAsync(FolderRefresh request)
         {
+            bool Current() => IsCurrentSession(request.Owner, request.Generation);
+            if (!Current()) return;
+            string targetPath = Path.Combine(dataFolder, "users", request.Owner, "appcache.json");
             List<GameModel> removedGames = new();
+            bool changed;
             await _cacheLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                var cache = LoadAppCache() ?? new AppCacheModel();
+                if (!Current()) return;
+                var roots = GetWatchedFolderPaths();
+                if (roots.Count == 0 || !Current()) return;
+                var cache = LoadVersionedAppCache(targetPath, request.Owner);
                 var result = await Task.Run(() =>
-                    ScanWatchedFoldersOptimized(cache, PostScanProgress, forceFullScan: true))
+                    ScanWatchedFoldersOptimized(cache, forceFullScan: true, watchedFolders: roots))
                     .ConfigureAwait(false);
+                if (!Current()) return;
                 result.Apps.ForEach(app => app.Source = "Folder");
                 cache.FolderApps = result.Apps;
                 cache.FolderTimestamps = result.Timestamps;
-                RefreshAutoAddSuppressions(cache);
-                SaveAppCache(cache);
+                changed = RefreshAutoAddSuppressions(cache) || result.Changed;
+                if (!Current()) return;
+                if (changed) SaveAppCache(cache);
                 _lastCacheBuilt = DateTime.Now;
 
+                if (!Current()) return;
                 removedGames.AddRange(ReconcileDoorpiGamesWithPlatformCache(cache));
+                if (!Current()) return;
                 removedGames.AddRange(ReconcileMissingWatchedFolderGames());
             }
             finally
@@ -12806,9 +12729,10 @@ namespace Doorpi
                 _cacheLock.Release();
             }
 
+            if (!Current()) return;
             if (removedGames.Count > 0)
                 PublishRemovedGamesToUI(removedGames);
-            else
+            else if (changed)
                 SendInstalledAppsToUI();
         }
 
@@ -13902,88 +13826,25 @@ namespace Doorpi
         private async Task EnrichPendingPlatformArtworkAsync(string owner, long generation)
         {
             if (!IsCurrentSession(owner, generation)) return;
-            var games = LoadGames();
-
-
-            foreach (var game in games.Where(g => g.AutoAddedByBootstrap && g.IsPendingArtwork).ToList())
+            var pending = LoadGames().Where(g => g.AutoAddedByBootstrap && g.IsPendingArtwork).ToList();
+            if (pending.Count == 0) return;
+            bool useSteamGrid = LoadUserProfile().PreferredArtworkProvider == "steamgrid";
+            foreach (var game in pending)
             {
                 try
                 {
                     await WaitForGameSessionIdleAsync().ConfigureAwait(false);
-                if (!IsCurrentSession(owner, generation)) return;
-
-                    var (gridUrl, horizontalUrl, heroUrl, logoUrl) = await FetchGameArtworkAsync(game.Name, ExtractSteamAppId(new InstalledApp { LaunchUrl = game.LaunchUrl, Source = game.Source, Path = game.Path })).ConfigureAwait(false);
                     if (!IsCurrentSession(owner, generation)) return;
-                    if (gridUrl == null && horizontalUrl == null && heroUrl == null && logoUrl == null)
-                    {
-                        game.GridImage = "";
-                        game.GridStaticImage = "";
-                        game.GridHorizontalImage = "";
-                        game.GridHorizontalStaticImage = "";
-                        game.HeroImage = "";
-                        game.HeroStaticImage = "";
-                        game.LogoImage = "";
-                        game.LogoStaticImage = "";
-                        game.IsPendingArtwork = false;
-                        game.ArtworkSource = "no-art";
-    
-                        SaveGameArtwork(games, game);
-                        _ = Dispatcher.BeginInvoke(() => { if (IsCurrentSession(owner, generation)) SendGameUpdateToUI(game); });
-                        continue;
-                    }
-
-                    string safeName = "auto_" + StableAssetName(game.LaunchUrl + game.Path + game.Name);
-                    var gridTask = gridUrl != null ? DownloadImageAsync(gridUrl, gridFolder, safeName) : Task.FromResult<string?>(null);
-                    var hTask = !string.IsNullOrEmpty(horizontalUrl) ? DownloadImageAsync(horizontalUrl, gridHorizontalFolder, safeName + "_h") : Task.FromResult<string?>(null);
-                    var heroTask = heroUrl != null ? DownloadImageAsync(heroUrl, heroFolder, safeName) : Task.FromResult<string?>(null);
-                    var logoTask = !string.IsNullOrEmpty(logoUrl) ? DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo") : Task.FromResult<string?>(null);
-
-                    await Task.WhenAll(gridTask, hTask, heroTask, logoTask).ConfigureAwait(false);
-                    if (!IsCurrentSession(owner, generation)) return;
-
-                    if (gridTask.Result == null && hTask.Result == null && heroTask.Result == null && logoTask.Result == null)
-                    {
-                        game.GridImage = "";
-                        game.GridStaticImage = "";
-                        game.GridHorizontalImage = "";
-                        game.GridHorizontalStaticImage = "";
-                        game.HeroImage = "";
-                        game.HeroStaticImage = "";
-                        game.LogoImage = "";
-                        game.LogoStaticImage = "";
-                        game.IsPendingArtwork = false;
-                        game.ArtworkSource = "no-art";
-    
-                        SaveGameArtwork(games, game);
-                        _ = Dispatcher.BeginInvoke(() => { if (IsCurrentSession(owner, generation)) SendGameUpdateToUI(game); });
-                        continue;
-                    }
-
-                    game.GridImage = gridTask.Result == null ? "" : $"https://data.local/images/grid/{Path.GetFileName(gridTask.Result)}";
-                    game.GridStaticImage = "";
-                    game.GridHorizontalImage = hTask.Result != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(hTask.Result)}" : "";
-                    game.GridHorizontalStaticImage = "";
-                    game.GridSourceUrl = gridUrl ?? "";
-                    game.GridHorizontalSourceUrl = horizontalUrl ?? "";
-                    game.HeroSourceUrl = heroUrl ?? "";
-                    game.HeroImage = heroTask.Result == null ? "" : $"https://data.local/images/hero/{Path.GetFileName(heroTask.Result)}";
-                    game.HeroStaticImage = "";
-                    game.LogoImage = logoTask.Result != null ? $"https://data.local/images/logo/{Path.GetFileName(logoTask.Result)}" : "";
-                    game.LogoStaticImage = "";
-                    game.IsPendingArtwork = false;
-                    game.ArtworkSource = gridUrl?.StartsWith("https://images.igdb.com/") == true ? "igdb-local" : "provider-local";
-
-
-                    SaveGameArtwork(games, game);
-                    _ = Dispatcher.BeginInvoke(() => { if (IsCurrentSession(owner, generation)) SendGameUpdateToUI(game); });
+                    var steamAppId = ExtractSteamAppId(new InstalledApp { LaunchUrl = game.LaunchUrl, Source = game.Source, Path = game.Path });
+                    var match = steamAppId == null
+                        ? await IdentifyImportedGameAsync(game, "", owner, generation).ConfigureAwait(false) : null;
+                    await CompleteImportArtworkAsync(owner, generation, game, match, useSteamGrid, steamAppId).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     Debug.WriteLine($"[Artwork] Falha ao enriquecer {game.Name}: {ex.Message}");
                 }
             }
-
-
         }
 
         private async Task RefreshSessionLibraryAsync(string owner, long generation)
@@ -14190,24 +14051,31 @@ namespace Doorpi
             long generation = _themeProfileGeneration;
             string dir = Path.Combine(dataFolder,"users",ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
             long revision = Doorpi.Storage.StateStorage.GetRevision(Path.Combine(dir,"user.json"));
-            bool Current() => owner == currentUserId && generation == _themeProfileGeneration;
+            bool Current() => IsCurrentSession(owner, generation);
+            var unresolved = new List<GameModel>();
             await _gameAdditionLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (Current()) await Task.Run(() => AddSelectedGamesAsync(selectedApps,dir,owner,revision,Current)).ConfigureAwait(false);
+                if (Current()) await Task.Run(() => AddSelectedGamesAsync(selectedApps,dir,owner,generation,revision,unresolved)).ConfigureAwait(false);
             }
             finally
             {
                 try { await Dispatcher.InvokeAsync(() => {
-                    if (Current()) webView.CoreWebView2.PostWebMessageAsString("{\"type\":\"clearLoadingCards\",\"tab\":\"games\"}");
+                    if (Current())
+                    {
+                        webView.CoreWebView2.PostWebMessageAsString("{\"type\":\"clearLoadingCards\",\"tab\":\"games\"}");
+                        QueueImportReview(unresolved);
+                    }
                 }); }
                 finally { _gameAdditionLock.Release(); }
             }
 
         }
 
-        private async Task AddSelectedGamesAsync(List<InstalledApp> selectedApps, string dir, string owner, long revision, Func<bool> current)
+        private async Task AddSelectedGamesAsync(List<InstalledApp> selectedApps, string dir, string owner, long generation,
+            long revision, List<GameModel> unresolved)
         {
+            bool current() => IsCurrentSession(owner, generation);
             foreach (var app in selectedApps)
             {
                 if (!current()) return;
@@ -14243,51 +14111,34 @@ namespace Doorpi
                         continue;
                 }
 
-                string? steamAppId = null;
-                if (!string.IsNullOrEmpty(app.LaunchUrl) && app.LaunchUrl.StartsWith("steam://run/", StringComparison.OrdinalIgnoreCase))
-                    steamAppId = app.LaunchUrl.Replace("steam://run/", "").Trim();
-
-
                 var identity = new GameModel { Name=app.Name,Path=app.Path,LaunchUrl=app.LaunchUrl,
                     Source=isEmulatorGame ? "emulator" : NormalizeStorePolicyKey(app.Source),EmulatorId=app.EmulatorId };
+                string stamp = Social.GameExecutable.Stamp(identity);
                 void Progress(string stage) => Dispatcher.Invoke(() => {
                     if (current()) webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new {type="gameAdditionProgress",stage,name=app.Name}));
                 });
                 Progress("addingGameArtwork");
-                var trophies = Task.Run(()=>ReadAdditionTrophiesAsync(identity,dir));
-                var (gridUrl, gridHorizontalUrl, heroUrl, logoUrl) = await FetchGameArtworkAsync(app.Name, steamAppId).ConfigureAwait(false);
-
-                string safeName = StableAssetName(!string.IsNullOrWhiteSpace(app.LaunchUrl) ? app.LaunchUrl : app.Path);
-
-                // DOWNLOAD EM PARALELO DOS 4 ASSETS
-                var tGrid = gridUrl != null ? DownloadImageAsync(gridUrl, gridFolder, safeName) : Task.FromResult<string?>(null);
-                var tHoriz = gridHorizontalUrl != null ? DownloadImageAsync(gridHorizontalUrl, gridHorizontalFolder, safeName + "_h") : Task.FromResult<string?>(null);
-                var tHero = heroUrl != null ? DownloadImageAsync(heroUrl, heroFolder, safeName) : Task.FromResult<string?>(null);
-                var tLogo = logoUrl != null ? DownloadImageAsync(logoUrl, logoFolder, safeName + "_logo") : Task.FromResult<string?>(null);
-
-                await Task.WhenAll(tGrid, tHoriz, tHero, tLogo).ConfigureAwait(false);
-
-                if (!trophies.IsCompleted) Progress("addingGameTrophies");
-                var result = await trophies.ConfigureAwait(false);
+                var result = await Task.Run(()=>ReadAdditionTrophiesAsync(identity,dir)).ConfigureAwait(false);
                 if (!current()) return;
-                NotifySteamGridArtworkFallback(app.Name, gridUrl != null, tGrid.Result != null);
-
-                string iconBase64 = !string.IsNullOrWhiteSpace(app.IconBase64)
+                identity.LocalSteamAppId = result?.App ?? 0;
+                int steamId = Social.SocialSnapshot.SteamId(identity);
+                string? steamAppId = steamId > 0 ? steamId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
+                var match = steamId > 0 ? null : await MatchIgdbAsync(app.Name,
+                    IgdbPlatform(emulatorConfig?.CatalogId ?? "", isEmulatorGame)).ConfigureAwait(false);
+                if (!current()) return;
+                string iconBase64 = isEmulatorGame ? "" : !string.IsNullOrWhiteSpace(app.IconBase64)
                     ? app.IconBase64
                     : (!string.IsNullOrWhiteSpace(app.Path) && File.Exists(app.Path) ? GetCachedIcon(app.Path) : "");
 
                 var game = new GameModel
                 {
                     Name = app.Name,
+                    IgdbId = match?.Id ?? 0,
+                    IgdbExecutableStamp = match == null ? "" : stamp,
                     Path = app.Path,
                     LaunchUrl = app.LaunchUrl,
-                    GridImage = tGrid.Result != null ? $"https://data.local/images/grid/{Path.GetFileName(tGrid.Result)}" : "",
-                    GridHorizontalImage = tHoriz.Result != null ? $"https://data.local/images/grid-horizontal/{Path.GetFileName(tHoriz.Result)}" : "",
-                    GridSourceUrl = gridUrl ?? "",
-                    GridHorizontalSourceUrl = gridHorizontalUrl ?? "",
-                    HeroSourceUrl = heroUrl ?? "",
-                    HeroImage = tHero.Result != null ? $"https://data.local/images/hero/{Path.GetFileName(tHero.Result)}" : "",
-                    LogoImage = tLogo.Result != null ? $"https://data.local/images/logo/{Path.GetFileName(tLogo.Result)}" : "",
+                    IsPendingArtwork = true,
+                    ArtworkSource = "pending",
                     IconBase64 = iconBase64,
                     LastPlayed = DateTime.MinValue,
                     DateAdded = DateTime.Now,
@@ -14304,10 +14155,13 @@ namespace Doorpi
                     LaunchCommand = isEmulatorGame ? app.LaunchCommand : ""
                 };
 
-                await Dispatcher.InvokeAsync(() => {
-                    if (!current()) return;
+                if (emulatorConfig != null) RefreshEmulatorGameIcon(game, emulatorConfig);
+                bool added = await Dispatcher.InvokeAsync(() => {
+                    if (!current()) return false;
                     var latest=LoadGames();
-                    if (!isEmulatorGame && latest.Any(g=>InstalledAppMatchesGame(app,g))) return;
+                    if (isEmulatorGame ? latest.Any(g => g.EmulatorId == game.EmulatorId && g.RomPath == game.RomPath)
+                        : latest.Any(g=>InstalledAppMatchesGame(app,g))) return false;
+                    if (match != null && stamp != Social.GameExecutable.Stamp(game)) throw new OperationCanceledException();
                     CommitGameAddition(latest,game,result,dir,owner,revision);
                     if (isEmulatorGame)
                     {
@@ -14315,7 +14169,20 @@ namespace Doorpi
                             UnsuppressEmulatorGame(app.EmulatorId,discPath);
                     }
                     LoadGamesIntoUI();
+                    return true;
                 });
+                if (!added || !current()) continue;
+                // Storage assigns the persistent key on insertion. Artwork may fail independently.
+                var saved = LoadGames().FirstOrDefault(g => g.Path == game.Path && g.LaunchUrl == game.LaunchUrl &&
+                    g.EmulatorId == game.EmulatorId && g.RomPath == game.RomPath);
+                if (saved == null || !current()) continue;
+                if (Social.LegacyCatalog.Unidentified(saved)) unresolved.Add(saved);
+                try
+                {
+                    await CompleteImportArtworkAsync(owner, generation, saved, match,
+                        LoadUserProfile().PreferredArtworkProvider == "steamgrid", steamAppId, notify: true).ConfigureAwait(false);
+                }
+                catch (Exception ex) { Debug.WriteLine("[Import] " + ex.Message); }
             }
         }
         // ========================= STEAMGRID =========================
@@ -14334,26 +14201,30 @@ namespace Doorpi
 
         private async Task<(string?, string?, string?, string?)> FetchGameArtworkAsync(string gameName, string? steamAppId = null)
         {
+            bool useSteamGrid = LoadUserProfile().PreferredArtworkProvider == "steamgrid";
+            var match = string.IsNullOrEmpty(steamAppId) ? await MatchIgdbAsync(gameName, "").ConfigureAwait(false) : null;
+            return await FetchMatchedArtworkAsync(gameName, steamAppId, match, useSteamGrid).ConfigureAwait(false);
+        }
 
-
+        private async Task<(string? Grid, string? Horizontal, string? Hero, string? Logo)> FetchMatchedArtworkAsync(
+            string gameName, string? steamAppId, Social.IgdbGame? game, bool useSteamGrid, string? igdbBanner = null)
+        {
             string title = PrepareSearchName(gameName);
-            bool hasSteamGrid = !string.IsNullOrWhiteSpace(GetSteamGridApiKey());
-            var igdb = IgdbGamesAsync(title);
             (string? Grid, string? Horizontal, string? Hero, string? Logo) community = default;
-            if (hasSteamGrid)
+            if (useSteamGrid)
             {
                 if (!string.IsNullOrEmpty(steamAppId))
                     community = await TryFetchBySteamAppId(steamAppId);
                 if (community == default)
                     community = await TryFetchByName(title);
             }
-            var game = (await igdb).FirstOrDefault(g => ProfilePhotoGameKey(g.Name) == ProfilePhotoGameKey(title));
-            var vertical = IgdbImage(game?.Cover, "original") ?? community.Grid;
-            var banner = IgdbImage(game?.Landscapes.FirstOrDefault(), "1080p") ?? community.Hero;
+            var vertical = community.Grid ?? IgdbImage(game?.Cover, "cover_big_2x");
+            var banner = community.Hero ?? igdbBanner ?? IgdbImage(game?.Landscapes.FirstOrDefault(), "1080p");
+            var horizontal = community.Horizontal ?? IgdbImage(game?.Landscapes.FirstOrDefault(), "720p");
             (string? Grid, string? Horizontal, string? Hero, string? Logo) steam = default;
             if (!string.IsNullOrEmpty(steamAppId) && (vertical == null || banner == null || community.Horizontal == null || community.Logo == null))
                 steam = await TryFetchFromSteamCDN(steamAppId);
-            return (vertical ?? steam.Grid, community.Horizontal ?? steam.Horizontal, banner ?? steam.Hero, community.Logo ?? steam.Logo);
+            return (vertical ?? steam.Grid, horizontal ?? steam.Horizontal, banner ?? steam.Hero, community.Logo ?? steam.Logo);
         }
 
         private async Task<List<int>> ResolveSteamGridGameIdsAsync(string gameName)
@@ -15497,6 +15368,25 @@ namespace Doorpi
                         return;
                     }
 
+                    if (game.IgdbId > 0 && game.IgdbExecutableStamp.Length > 0 && Social.SocialSnapshot.SteamId(game) == 0 &&
+                        Social.GameExecutable.Stamp(game) is { Length: > 0 } stamp && stamp != game.IgdbExecutableStamp)
+                    {
+                        var launchOwner = currentUserId;
+                        var launchGeneration = _themeProfileGeneration;
+                        await System.Windows.Threading.Dispatcher.Yield();
+                        if (!IsCurrentSession(launchOwner, launchGeneration)) return;
+                        long? reviewed = await ReviewReplacementAsync(game);
+                        if (!IsCurrentSession(launchOwner, launchGeneration)) return;
+                        if (reviewed != game.IgdbId || Social.GameExecutable.Stamp(game) != stamp)
+                        {
+                            SendGameLaunchStatus("gameLaunchDone");
+                            return;
+                        }
+                        game.CatalogLookupHandled = true;
+                        game.CatalogReviewDeferred = false;
+                        game.IgdbExecutableStamp = stamp;
+                        SaveGames(games);
+                    }
                     string launchCommandForSession = game.LaunchCommand;
                     if (!string.IsNullOrWhiteSpace(game.EmulatorId) &&
                         !string.IsNullOrWhiteSpace(requestedDiscPath))
@@ -16119,7 +16009,7 @@ namespace Doorpi
                             ProfileBannerImageUrl = FirstNotBlank(ordered.Select(g => g.HeroSourceUrl)
                                 .Concat(ordered.Select(g => IsRemoteArtworkUrl(g.HeroImage) ? g.HeroImage : ""))),
                             ProfileBannerLocalImage = FirstNotBlank(ordered.Select(g => g.HeroStaticImage).Concat(ordered.Select(g => g.HeroImage))),
-                            IconBase64 = FirstNotBlank(ordered.Select(g => g.IconBase64)),
+                            IconBase64 = FirstNotBlank(ordered.Select(g => g.DisplayIcon)),
                             Source = FirstNotBlank(ordered.Select(g => g.Source))
                         };
                     })
@@ -16231,42 +16121,53 @@ namespace Doorpi
                 ScheduleProfileSync(owner);
             }
         }
-        private Dictionary<string,int> ProfileGameNames(string directory,IEnumerable<GameHistoryEntry> history)
+        private Dictionary<string,int> ProfileGameNames(string directory, IEnumerable<GameHistoryEntry> history,
+            Dictionary<int, Doorpi.Steam.SteamGameData>? catalogs = null)
         {
+            catalogs ??= ReadProfileCatalogs(directory) ?? new();
             var names=history.Select(e=>(e.Name,e.SteamAppId))
-                .Concat((ReadProfileCatalogs(directory) ?? new()).Values.Select(g=>(g.Name,g.AppId)));
+                .Concat(catalogs.Values.Select(g=>(g.Name,g.AppId)));
             return names.Where(p=>p.Item2>0).GroupBy(p=>NormalizeGameName(p.Name))
                 .Where(g=>g.Key.Length>0 && g.Select(p=>p.Item2).Distinct().Take(2).Count()==1)
                 .ToDictionary(g=>g.Key,g=>g.First().Item2);
         }
 
-        private int HistoryAppId(GameModel game,string name,Dictionary<string,int> names)
+        private int HistoryAppId(GameModel game,string? name = null,Dictionary<string,int>? names = null)
         {
-            int official=Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(game.LaunchUrl);
+            if (game.IgdbId > 0 && game.LocalSteamAppId <= 0) return 0;
+            int official=Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(string.IsNullOrWhiteSpace(game.LaunchCommand) ? game.LaunchUrl : game.LaunchCommand);
             if (official>0) return official;
-            if (Doorpi.Steam.LocalSteamCatalog.IsStoreGame(game)) return 0;
-            return game.LocalSteamAppId>0 ? game.LocalSteamAppId : names.GetValueOrDefault(NormalizeGameName(name));
+            if (game.LocalSteamAppId > 0) return game.LocalSteamAppId;
+            if (names == null || name == null || Doorpi.Steam.LocalSteamCatalog.IsStoreGame(game)) return 0;
+            return names.GetValueOrDefault(NormalizeGameName(name));
         }
 
         private void MergeGamesWithHistory(List<GameModel> games, string owner)
         {
             var history = LoadGameHistoryForOwner(owner);
             var originalEntries = history.Select(entry => entry with { }).ToArray();
-            var names=ProfileGameNames(Path.Combine(dataFolder,"users",owner),history);
             var historyByName = history
                 .Where(entry => !string.IsNullOrWhiteSpace(NormalizeGameName(entry.Name)))
                 .GroupBy(entry => NormalizeGameName(entry.Name))
                 .ToDictionary(group => group.Key, group => group.ToList());
+            // Build the identity indexes once per reconciliation, not once per library item.
+            var historyBySteam = history.Where(h => h.SteamAppId > 0).ToLookup(h => h.SteamAppId);
+            var historyByIgdb = history.Where(h => h.SteamAppId == 0 && h.IgdbId > 0).ToLookup(h => h.IgdbId);
+            var historyByLocalKey = history.Where(h => h.SteamAppId == 0 && !string.IsNullOrEmpty(h.LibraryGameKey))
+                .ToLookup(h => h.LibraryGameKey);
+            var installedIgdbIds = games.Where(g => g.IgdbId > 0).Select(g => g.IgdbId).ToHashSet();
 
-            var gameGroups = games
-                .Where(game => !string.IsNullOrWhiteSpace(game.Name))
-                .GroupBy(game =>
-                {
-                    int appId = HistoryAppId(game,game.Name,names);
-                    return appId > 0 ? "steam:" + appId : "name:" + NormalizeGameName(game.Name);
-                })
-                .Where(group => !string.Equals(group.Key, "name:", StringComparison.Ordinal))
-                .ToList();
+            string Identity(GameModel game)
+            {
+                int appId = HistoryAppId(game);
+                if (appId > 0) return "steam:" + appId;
+                if (game.IgdbId > 0) return "igdb:" + game.IgdbId;
+                return "local:" + (game.Id.Length > 0 ? game.Id :
+                    string.Join('\u001f', game.Path, game.LaunchUrl, game.EmulatorId, game.RomPath));
+            }
+            var ambiguousNames = games.GroupBy(g => NormalizeGameName(g.Name))
+                .Where(group => group.Select(Identity).Distinct().Skip(1).Any()).Select(group => group.Key).ToHashSet();
+            var gameGroups = games.Where(game => !string.IsNullOrWhiteSpace(game.Name)).GroupBy(Identity).ToList();
             foreach (var gameGroup in gameGroups)
             {
                 if (string.IsNullOrWhiteSpace(gameGroup.Key)) continue;
@@ -16274,21 +16175,39 @@ namespace Doorpi
                 bool played = group.Any(HasGameBeenPlayed);
                 var newest = group.OrderByDescending(game => game.LastPlayed).First();
                 string nameKey = NormalizeGameName(newest.Name);
-                int steamAppId = group.Select(game => HistoryAppId(game,game.Name,names))
+                int steamAppId = group.Select(game => HistoryAppId(game))
                     .FirstOrDefault(id => id > 0);
                 List<GameHistoryEntry> matches;
                 if (steamAppId > 0)
                 {
-                    matches = history.Where(entry => entry.SteamAppId == steamAppId).ToList();
-                    if (matches.Count == 0 && historyByName.TryGetValue(nameKey, out var sameSteamName))
-                        matches = sameSteamName.Where(entry => entry.SteamAppId == 0).ToList();
+                    matches = historyBySteam[steamAppId].ToList();
+                }
+                else if (newest.IgdbId > 0)
+                {
+                    matches = historyByIgdb[newest.IgdbId].ToList();
                 }
                 else
                 {
-                    matches = historyByName.TryGetValue(nameKey, out var sameName)
-                        ? sameName.Where(entry => entry.SteamAppId == 0).ToList()
-                        : new List<GameHistoryEntry>();
+                    matches = new List<GameHistoryEntry>();
                 }
+                var localKeys = group.Select(g => g.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
+                if (matches.Count == 0 && steamAppId == 0)
+                {
+                    var local = localKeys.SelectMany(key => historyByLocalKey[key]).ToList();
+                    matches = local.Where(h => h.IgdbId == 0 || h.IgdbId == newest.IgdbId).ToList();
+                    // A corrected IGDB match keeps the same local item. Never take history
+                    // from another installed game, a Steam entry or an ambiguous group.
+                    if (matches.Count == 0 && newest.IgdbId > 0 && group.Count == 1 && local.Count == 1 &&
+                        local[0].IgdbId > 0 && !installedIgdbIds.Contains(local[0].IgdbId))
+                    {
+                        local[0].IgdbId = newest.IgdbId;
+                        matches = local;
+                    }
+                }
+                if (matches.Count == 0 && historyByName.TryGetValue(nameKey, out var sameName) &&
+                    !ambiguousNames.Contains(nameKey))
+                    matches = sameName.Where(entry => entry.SteamAppId == 0 && entry.IgdbId == 0 &&
+                        (localKeys.Contains(entry.LibraryGameKey) || entry.LibraryGameKey.Length == 0 && group.Any(entry.MatchesLegacySession))).ToList();
 
                 GameHistoryEntry? entry = matches
                     .OrderByDescending(item => item.TotalPlaytimeMinutes)
@@ -16316,7 +16235,9 @@ namespace Doorpi
                     };
                     history.Add(entry);
                 }
+                if (!string.IsNullOrEmpty(newest.Id)) entry.LibraryGameKey = newest.Id;
                 if (steamAppId > 0) entry.SteamAppId = steamAppId;
+                else if (entry.IgdbId == 0) entry.IgdbId = newest.IgdbId;
                 foreach (GameHistoryEntry duplicate in matches.Where(item => !ReferenceEquals(item, entry)))
                 {
                     entry.TotalPlaytimeMinutes = Math.Max(entry.TotalPlaytimeMinutes, duplicate.TotalPlaytimeMinutes);
@@ -16364,7 +16285,8 @@ namespace Doorpi
                         .Concat(group.Select(game => IsRemoteArtworkUrl(game.HeroImage) ? game.HeroImage : "")));
                 if (string.IsNullOrWhiteSpace(entry.ProfileBannerLocalImage))
                     entry.ProfileBannerLocalImage = FirstNotBlank(group.Select(game => game.HeroStaticImage).Concat(group.Select(game => game.HeroImage)));
-                entry.IconBase64 = FirstNotBlank(group.Select(game => game.IconBase64).Append(entry.IconBase64));
+                entry.IconBase64 = FirstNotBlank(group.Select(game => game.DisplayIcon)
+                    .Append(group.All(game => game.IsEmulated) ? "" : entry.IconBase64));
                 entry.Source = FirstNotBlank(group.Select(game => game.Source).Append(entry.Source));
 
                 foreach (var game in group)
@@ -16389,14 +16311,20 @@ namespace Doorpi
                 List<GameHistoryEntry> history = LoadGameHistoryForOwner(owner);
                 string oldKey = NormalizeGameName(oldName);
                 string newKey = NormalizeGameName(newName);
-                var names=ProfileGameNames(Path.Combine(dataFolder,"users",owner),history);
-                int steamAppId = HistoryAppId(game,newName,names);
-                if (steamAppId==0) steamAppId=HistoryAppId(game,oldName,names);
+                int steamAppId = HistoryAppId(game);
                 List<GameHistoryEntry> matches = steamAppId > 0
                     ? history.Where(entry => entry.SteamAppId == steamAppId ||
                         (entry.SteamAppId == 0 && (NormalizeGameName(entry.Name) == oldKey || NormalizeGameName(entry.Name) == newKey))).ToList()
                     : history.Where(entry => entry.SteamAppId == 0 &&
                         (NormalizeGameName(entry.Name) == oldKey || NormalizeGameName(entry.Name) == newKey)).ToList();
+                if (game.IgdbId > 0 && steamAppId == 0)
+                {
+                    var known = history.Where(item => item.SteamAppId == 0 && item.IgdbId == game.IgdbId).ToList();
+                    matches = known.Count > 0 ? known : matches.Where(item => item.IgdbId == 0 && NormalizeGameName(item.Name) == oldKey).ToList();
+                }
+                else matches.RemoveAll(item => item.IgdbId > 0);
+                matches.RemoveAll(item => item.LibraryGameKey.Length > 0 && item.LibraryGameKey != game.Id &&
+                    item.SteamAppId == 0 && (game.IgdbId == 0 || item.IgdbId != game.IgdbId));
                 if (matches.Count == 0) return;
 
                 GameHistoryEntry target = matches
@@ -16418,6 +16346,7 @@ namespace Doorpi
                 }
                 target.Name = newName;
                 target.SteamAppId = steamAppId;
+                target.IgdbId = steamAppId == 0 ? game.IgdbId : 0;
                 SaveGameHistory(history);
             }
         }
@@ -16579,6 +16508,7 @@ namespace Doorpi
             return new
             {
                 id = !string.IsNullOrEmpty(game.LaunchUrl) ? game.LaunchUrl : game.Path,
+                steamAppId = Social.SocialSnapshot.SteamId(game),
                 name = game.Name,
                 path = game.Path,
                 launchUrl = game.LaunchUrl,
@@ -16616,7 +16546,7 @@ namespace Doorpi
             };
         }
 
-        private void LoadGamesIntoUI()
+        private void LoadGamesIntoUI(Lazy<AppCacheModel?>? iconCatalog = null)
         {
             if (!_interactiveUserSessionStarted) return;
             var allGames = LoadGames();
@@ -16630,7 +16560,7 @@ namespace Doorpi
                 ?? allGames.OrderByDescending(g => g.DateAdded).FirstOrDefault();
 
             var sortedGames = new List<object>();
-            var iconCatalog = new Lazy<AppCacheModel?>(LoadAppCache);
+            iconCatalog ??= new Lazy<AppCacheModel?>(LoadAppCache);
 
             if (featured != null)
             {
@@ -16740,7 +16670,7 @@ namespace Doorpi
 
         private string ResolveGameIconBase64(GameModel game, Lazy<AppCacheModel?>? iconCatalog = null)
         {
-            if (!string.IsNullOrWhiteSpace(game.IconBase64)) return game.IconBase64;
+            if (game.IsEmulated || !string.IsNullOrWhiteSpace(game.IconBase64)) return game.DisplayIcon;
 
             foreach (string candidate in new[]
                      {
@@ -16785,6 +16715,7 @@ namespace Doorpi
             var data = new
             {
                 type = "newGame",
+                steamAppId = Social.SocialSnapshot.SteamId(game),
                 name = game.Name,
                 path = game.Path,
                 launchUrl = game.LaunchUrl,

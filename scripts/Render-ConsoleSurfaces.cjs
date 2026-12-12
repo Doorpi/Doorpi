@@ -111,14 +111,14 @@ async function connect(url){
    assert.ok(await evaluate("(()=>{const r=document.activeElement.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth;})()"),'Last profile/create option scrolls into view');
    await evaluate("_doorpiCloseUserPicker();DoorpiQuickPanel.openMenu();");await sleep(300);
    const menu=await evaluate(`(()=>{const panel=document.getElementById('doorpiQuickPanel'),side=panel.querySelector('.dq-sidebar'),buttons=[...side.querySelectorAll('button')];return {count:buttons.length,title:side.querySelector('h2').textContent,labelSize:parseFloat(getComputedStyle(buttons[0].querySelector('.dq-menu-label')).fontSize),rows:buttons.map(el=>{const r=el.getBoundingClientRect();return {id:el.dataset.section,rect:[r.left,r.top,r.right,r.bottom],overflow:el.scrollWidth>el.clientWidth+1};}),blur:getComputedStyle(side).backdropFilter};})()`);
-   assert.equal(menu.count,7,'All six sections and Power retained');assert.equal(menu.title,'Painel rápido');assert.ok(menu.labelSize>=18);assert.equal(menu.blur,'none');
+   assert.deepEqual(menu.rows.map(row=>row.id),['sound','connectivity','controls','storage','updates','settings','screenshots','files','personalization','power']);assert.equal(menu.title,'Painel rápido');assert.ok(menu.labelSize>=18);assert.equal(menu.blur,'none');
    if(width===2560){
     assert.ok(picker.nameSize<=28,'1440p profile names use a desktop cap');
     assert.ok(menu.labelSize<=26,'1440p menu labels do not scale indefinitely with width');
     assert.ok(menu.rows[0].rect[2]<=550,'1440p menu stays below 550 CSS pixels');
    }
    for(const row of menu.rows)assert.ok(row.rect[0]>=0&&row.rect[2]<width&&row.rect[1]>=0&&row.rect[3]<=height&&!row.overflow,'Menu action visible: '+JSON.stringify(row));
-   assert.equal(await evaluate("document.activeElement.dataset.section"),'updates');
+   assert.equal(await evaluate("document.activeElement.dataset.section"),'sound');
    await capture('quick-menu-'+width+'x'+height);
    await evaluate("document.querySelector('[data-section=connectivity]').click()");await sleep(250);
    assert.equal(await evaluate("document.querySelector('.dq-menu-btn.active')?.dataset.section"),'connectivity');
@@ -302,7 +302,9 @@ async function connect(url){
   server=http.createServer((request,response)=>{
    try{
     if(request.method!=='GET'){response.writeHead(405).end();return;}
-    const pathname=new URL(request.url,'http://127.0.0.1').pathname;
+    // Intro manifests and package assets resolve relative to the document.
+    const requested=new URL(request.url,'http://127.0.0.1').pathname;
+    const pathname=requested.startsWith('/intros/')?'/runtime'+requested:requested;
     if(pathname==='/runtime/intros/active-intro.json'){
      response.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({enabled:true,manifest:'doorpi-neon/manifest.json'}));return;
     }

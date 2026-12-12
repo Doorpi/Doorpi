@@ -26,10 +26,10 @@
             _updateContentFocus();
         });
         body.querySelector('#setBluetooth')?.addEventListener('click', () => {
-            _settingsSubView = 'bluetooth'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'bluetooth'; _contentIdx = 1; _renderContent('settings'); _updateContentFocus();
         });
         body.querySelector('#setSound')?.addEventListener('click', () => {
-            _settingsSubView = 'sound'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'sound'; _contentIdx = 1; _renderContent('settings'); _updateContentFocus();
         });
     }
 
@@ -84,7 +84,7 @@
     function _renderSettingsBluetooth(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackBluetooth" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackBluetooth" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>Bluetooth</h2>
             </div>
             <div id="navBluetoothHost" style="max-width:920px;"></div>`;
@@ -139,7 +139,7 @@
     function _renderSettingsWifi(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackWifi" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackWifi" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>Wi-Fi</h2>
             </div>
             <div id="navWifiHost" style="max-width:920px;"></div>`;
@@ -174,7 +174,7 @@
     function _wireSettingsSound(body, focusSelector = '') {
         const host = body.querySelector('#navSoundHost');
         window.DoorpiSoundUI?.bind?.(host, 'settings', nextFocus => _refreshSettingsSound(body, nextFocus));
-        _contentItems = [body.querySelector('#setBackSound'), ...Array.from(host?.querySelectorAll('.sound-focus') || [])].filter(Boolean);
+        _contentItems = [body.querySelector('#setBackSound'), ...Array.from(host?.querySelectorAll('.sound-focus:not(:disabled)') || [])].filter(Boolean);
         _contentItems.forEach((el, idx) => el.addEventListener('mouseenter', () => {
             _topbarFocus = false; _contentIdx = idx; _updateContentFocus();
         }));
@@ -193,15 +193,15 @@
     function _renderSettingsSound(body) {
         body.innerHTML = `
             <div class="nav-settings-subheader">
-                <button class="nav-back-btn" id="setBackSound" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+                <button class="nav-back-btn" id="setBackSound" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
                 <h2>${_t('soundTitle', 'Som')}</h2>
             </div>
             <div id="navSoundHost" style="width:100%;"></div>`;
-        _refreshSettingsSound(body);
+        _refreshSettingsSound(body, '.sound-focus:not(:disabled,[aria-disabled=true])');
         postToHost?.({ action: 'requestSoundStatus' });
         body.querySelector('#setBackSound')?.addEventListener('click', () => {
             window.DoorpiSoundUI?.closeDrawer?.('settings');
-            _settingsSubView = 'devicesHub'; _contentIdx = 0; _renderContent('settings'); _updateContentFocus();
+            _settingsSubView = 'devicesHub'; _contentIdx = 2; _renderContent('settings'); _updateContentFocus();
         });
     }
 
