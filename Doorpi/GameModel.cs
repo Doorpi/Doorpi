@@ -8,7 +8,12 @@ namespace Doorpi
 {
     public class GameModel
     {
+        internal string HistoryEntryId { get; set; } = "";
         public string Id { get; set; } = "";
+        public long IgdbId { get; set; }
+        public bool CatalogLookupHandled { get; set; }
+        public bool CatalogReviewDeferred { get; set; }
+        public string IgdbExecutableStamp { get; set; } = "";
         public int LocalSteamAppId { get; set; }
         public string Name { get; set; } = "";
         public string Path { get; set; } = "";
@@ -18,6 +23,13 @@ namespace Doorpi
         public string RomPath { get; set; } = "";
         public List<string> EmulatorDiscPaths { get; set; } = new();
         public string EmulatorDetectedName { get; set; } = "";
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? EmulatorIconKey { get; set; }
+
+        internal bool IsEmulated => !string.IsNullOrWhiteSpace(EmulatorId) || !string.IsNullOrWhiteSpace(RomPath) ||
+            string.Equals(Source, "emulator", StringComparison.OrdinalIgnoreCase);
+        // Older library rows may contain the Windows file association instead of a game icon.
+        internal string DisplayIcon => IsEmulated && string.IsNullOrEmpty(EmulatorIconKey) ? "" : IconBase64;
 
         public DateTime DateAdded { get; set; } = DateTime.Now;
         public string GridImage { get; set; } = "";
@@ -46,8 +58,18 @@ namespace Doorpi
 
     public sealed record GameHistoryEntry
     {
+        internal bool MatchesLegacySession(GameModel game) =>
+            string.Equals(Name.Trim(), game.Name.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            TotalPlaytimeMinutes > 0 && TotalPlaytimeMinutes == game.TotalPlaytimeMinutes && LastPlayed == game.LastPlayed &&
+            (string.IsNullOrWhiteSpace(Source) || string.IsNullOrWhiteSpace(game.Source) ||
+             string.Equals(Source, game.Source, StringComparison.OrdinalIgnoreCase));
+
+        public bool CatalogReviewDeferred { get; set; }
+        public bool CatalogLookupHandled { get; set; }
+        public string LibraryGameKey { get; set; } = "";
         public string Id { get; set; } = "";
         public int SteamAppId { get; set; }
+        public long IgdbId { get; set; }
         public string Name { get; set; } = "";
         public long TotalPlaytimeMinutes { get; set; }
         public int LastSessionMinutes { get; set; }

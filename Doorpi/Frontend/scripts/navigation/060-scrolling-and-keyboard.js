@@ -285,6 +285,31 @@ document.addEventListener('keydown', e => {
         return;
     }
 
+    if (isModalOpen && !isEditModalOpen && !isCtxMenuOpen) {
+        if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+            const search = activeViewSearch();
+            if (search) {
+                e.preventDefault();
+                search.focus();
+                search.select();
+                return;
+            }
+        }
+        if (e.target?.matches?.('.add-name-search input')) {
+            if (e.isComposing) return;
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                e.target._doorpiVkbCallbacks.onEnter();
+                return;
+            }
+            if (e.key === 'Escape' && clearFocusedAppSearch()) {
+                e.preventDefault();
+                return;
+            }
+            if (!['ArrowUp', 'ArrowDown', 'Escape'].includes(e.key)) return;
+        }
+    }
+
     // TODAS as setas do teclado / C# batem aqui
     const dirMap = { ArrowRight: 'RIGHT', ArrowLeft: 'LEFT', ArrowDown: 'DOWN', ArrowUp: 'UP' };
     if (dirMap[e.key]) {

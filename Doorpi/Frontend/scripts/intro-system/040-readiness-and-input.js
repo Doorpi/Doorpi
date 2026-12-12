@@ -34,7 +34,7 @@
         }
         if (isConsoleShellSkipPending()) return false;
         createAmbient();
-        completeIntro('skip', true);
+        completeIntro('skip');
         return true;
     }
 

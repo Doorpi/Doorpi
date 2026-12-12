@@ -54,6 +54,20 @@
             overlay = document.createElement('div');
             overlay.id = 'doorpiQuickPanel';
             overlay.className = 'doorpi-quick-panel doorpi-manager-overlay';
+            overlay.setAttribute('role', 'dialog');
+            overlay.setAttribute('aria-modal', 'true');
+            overlay.setAttribute('aria-labelledby', 'dq-panel-title');
+            overlay.addEventListener('keydown', event => {
+                if (event.key !== 'Tab' || event.defaultPrevented) return;
+                const scope = event.target.closest('[aria-modal="true"]') || overlay;
+                const items = [...scope.querySelectorAll('button,input,select,[tabindex="0"]')]
+                    .filter(el => el.tabIndex >= 0 && !el.disabled && el.offsetWidth && el.offsetHeight && !el.closest('[inert]'));
+                const index = items.indexOf(document.activeElement);
+                if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
+                    event.preventDefault();
+                    (event.shiftKey ? items.at(-1) : items[0])?.focus();
+                }
+            });
             overlay.dataset.required = 'false';
             overlay.addEventListener('click', (e) => {
                 if (e.target !== overlay) return;
@@ -204,7 +218,7 @@
                 ]]
             ];
             const row = ([id, label]) => `
-                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" tabindex="0">
+                <button class="dq-menu-btn ${section === id ? 'active' : ''}" data-section="${id}" aria-current="${section === id}" tabindex="0">
                     <span class="dq-menu-label">${t(label)}</span>
                     <span class="dq-menu-trailing" aria-hidden="true">
                         ${id === 'updates' ? updateDot : ''}
@@ -213,7 +227,7 @@
                 </button>`;
             return `
                 <aside class="dq-sidebar">
-                    <header class="dq-brand"><h2 class="dq-title">${t('quickPanel')}</h2></header>
+                    <header class="dq-brand"><h2 class="dq-title" id="dq-panel-title">${t('quickPanel')}</h2></header>
                     ${groups.map(([title, entries]) => `
                         <section class="dq-menu" aria-labelledby="dq-group-${title}">
                             <h3 class="dq-menu-group-title" id="dq-group-${title}">${t(title)}</h3>
@@ -283,7 +297,6 @@
         function soundContent() {
             return `
                 <section class="dq-content">
-                    <div class="dq-kicker">${t('quickPanel')}</div>
                     <h1 class="dq-heading">${t('soundTitle')}</h1>
                     ${window.DoorpiSoundUI?.render?.('quick') || ''}
                 </section>
@@ -293,11 +306,13 @@
         function connectivityHub() {
             return `
                 <section class="dq-content">
-                    <div class="dq-kicker">${t('quickPanel')}</div>
                     <h1 class="dq-heading">${t('navSetConnectivity')}</h1>
-                    <p class="dq-sub">${t('quickConnectivityDesc')}</p>
                     <div class="dq-grid connectivity-grid">
-                        <button class="dq-card" data-connectivity-view="bluetooth" tabindex="0"><div><h3>Bluetooth</h3><p>${t('bluetoothSettingsDesc')}</p></div></button>
+                        <button class="dq-card" data-connectivity-view="bluetooth" tabindex="0">
+                            ${iconSvg('connectivity')}
+                            <div><h3>Bluetooth</h3><p>${t('bluetoothSettingsDesc')}</p></div>
+                            ${iconSvg('arrowRight')}
+                        </button>
                     </div>
                 </section>`;
         }

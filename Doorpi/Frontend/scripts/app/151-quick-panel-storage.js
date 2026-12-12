@@ -217,7 +217,7 @@
             });
             requestAnimationFrame(() => {
                 const target = opening && focusAction
-                    ? overlay.querySelector(`[data-confirm-uninstall="${CSS.escape(id)}"]`)
+                    ? overlay.querySelector(`[data-cancel-storage-program="${CSS.escape(id)}"]`)
                     : overlay.querySelector(`[data-storage-program="${CSS.escape(id)}"]`);
                 target?.focus();
             });
@@ -271,9 +271,7 @@
                 selectedStorageProgramId = '';
             const knownProgramBytes = programs.reduce((sum, program) => sum + Math.max(0, Number(program.sizeBytes || 0)), 0);
             return `<section class="dq-content dq-storage-page dq-storage-programs-page">
-                <div class="dq-kicker">Armazenamento</div>
                 <h1 class="dq-heading">${t('quickRemovePrograms')}</h1>
-                <p class="dq-sub">Software registrado no Windows. Selecione um item para ver seus detalhes e opções.</p>
                 <div class="dq-storage-level-toolbar"><button class="dq-storage-back" data-storage-view="overview" tabindex="0">‹ Uso do disco</button><div class="dq-drive-tabs">${drives.map(item => storageDriveTabMarkup(item, drive, true)).join('')}</div><button class="dq-action compact" data-action="refresh-programs" tabindex="0"><span class="dq-action-label">Atualizar</span><span class="dq-action-ico">${iconSvg('refresh')}</span></button></div>
                 <section class="dq-storage-category-detail-panel"><header class="dq-storage-category-detail-head"><div><span class="dq-storage-kicker">Nesta unidade</span><h2 data-storage-program-count aria-live="polite">${programs.length} ${programs.length === 1 ? 'programa' : 'programas'}</h2></div><strong data-storage-program-total>${esc(storageSizeText(knownProgramBytes, 'Tamanho não informado'))}</strong></header>
                     <input class="dq-storage-program-search" data-storage-program-search type="search" autocomplete="off" spellcheck="false" aria-label="${esc(t('storageSearchPrograms'))}" placeholder="${esc(t('storageSearchPrograms'))}" value="${esc(storageProgramQuery)}" />

@@ -1,27 +1,15 @@
     const _TAB_MAP = { 'apps': 0, 'media-apps': 1, 'stores': 2, 'emulators': 3, 'folders': 4 };
     const _VIEW_MAP = { 'apps': 'view-apps', 'media-apps': 'view-media-apps', 'stores': 'view-stores', 'emulators': 'view-emulators', 'folders': 'view-folders' };
-    let _pendingAddModalContentFocus = '';
-    let _addModalUserInteracted = false;
-
-    function focusAddModalContent(tabId, options = {}) {
+    // Only an explicit tab change enters the content. Background refreshes restore their own target.
+    function focusAddModalContent(tabId) {
         if (!isModalOpen) return false;
-        const modal = document.getElementById('addGameContainer');
-        // A abertura pode posicionar o foco uma única vez. Depois que o usuário ou
-        // a navegação por controle já entrou no modal, uma resposta de cache nunca
-        // pode roubar esse foco e mandá-lo para o primeiro card.
-        if (modal?.contains(document.activeElement)) {
-            _pendingAddModalContentFocus = '';
-            return false;
-        }
         const activeView = document.querySelector('.view-section.active')?.id;
-        const allowFallback = options.allowFallback === true;
-        const scrollBehavior = options.behavior || 'instant';
         let target = null;
 
         if (tabId === 'apps' && activeView === 'view-apps') {
-            target = document.querySelector('#appList .app-item:not(.already-added)');
-            if (!target && allowFallback) {
-                target = document.querySelector('.filter-bar .filter-btn.active')
+            target = document.querySelector('#appList .app-item:not(.already-added):not([hidden])');
+            if (!target) {
+                target = document.getElementById('gameNameSearch')
                     || document.querySelector('.filter-bar .filter-btn')
                     || document.querySelector('#view-apps .action-buttons button');
             }
@@ -31,8 +19,8 @@
                     || document.getElementById('webAppUrlInput')
                     || document.querySelector('#mediaAppSubtabs .subtab.active');
             } else {
-                target = document.querySelector('#appListMedia .app-item:not(.already-added)')
-                    || document.getElementById('btnSearchMedia')
+                target = document.querySelector('#appListMedia .app-item:not(.already-added):not([hidden])')
+                    || document.getElementById('exeNameSearch')
                     || document.querySelector('#mediaAppSubtabs .subtab.active');
             }
         } else if (tabId === 'stores' && activeView === 'view-stores') {
@@ -48,8 +36,7 @@
 
         if (!target) return false;
         target.focus({ preventScroll: true });
-        target.scrollIntoView?.({ behavior: scrollBehavior, block: 'nearest', inline: 'nearest' });
-        _pendingAddModalContentFocus = '';
+        target.scrollIntoView?.({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
         return true;
     }
 
@@ -62,20 +49,11 @@
         });
     }
 
-    function queueAddModalContentFocus(tabId) {
-        _pendingAddModalContentFocus = tabId;
-        requestAnimationFrame(() => {
-            if (!_addModalUserInteracted) focusAddModalContent(tabId);
-        });
-        window.setTimeout(() => {
-            if (!_addModalUserInteracted) focusAddModalContent(tabId, { allowFallback: true });
-        }, 160);
-    }
-
     function switchTab(tabId) {
         document.querySelectorAll('.menu-tab').forEach((btn, i) => {
             const id = Object.keys(_TAB_MAP)[i];
             btn.classList.toggle('active', id === tabId);
+            btn.setAttribute('aria-current', String(id === tabId));
         });
         document.querySelectorAll('.view-section').forEach(v => {
             v.classList.remove('active');
@@ -123,7 +101,9 @@
             if (mediaAppActions) mediaAppActions.style.display = 'none';
             window.openEmulatorsView?.();
         }
-        queueAddModalContentFocus(tabId);
+        if (!focusAddModalContent(tabId)) {
+            document.querySelector('#addGameContainer .menu-tab.active')?.focus({ preventScroll: true });
+        }
     }
     /* Seção: Filtros e barra de filtros */
     currentSourceFilter = ['all'];
@@ -145,6 +125,10 @@ window.setInlineScanStatus = function (isScanning, text) {
             statusEl.classList.remove('visible');
         }
     }
+    if (!isScanning && isModalOpen) {
+        const list = document.querySelector('.view-section.active .app-scan-empty')?.parentElement;
+        if (list) _renderEmptyInstalledAppsList(list);
+    }
 };
 
 function buildFilterBar(apps) {
@@ -161,12 +145,15 @@ function buildFilterBar(apps) {
         return appPool.filter(a => sources.includes(a.Source || a.source)).length;
     };
 
+    currentSourceFilter = currentSourceFilter.filter(key => keys.includes(key));
+    if (!currentSourceFilter.length) currentSourceFilter = ['all'];
+
     let html = keys.map(k => {
         const isActive = currentSourceFilter.includes(k);
         const label = typeof t === 'function' ? t('filterLabels.' + k) : k;
         const count = sourceCount(k);
         return `
-                <button class="filter-btn ${isActive ? 'active' : ''}" tabindex="0" data-source="${escapeHtml(k)}" aria-label="${escapeHtml(label)}: ${count}">
+                <button class="filter-btn ${isActive ? 'active' : ''}" tabindex="0" aria-pressed="${isActive}" data-source="${escapeHtml(k)}" aria-label="${escapeHtml(label)}: ${count}">
                     <span class="filter-label">${escapeHtml(label)}</span>
                     <span class="filter-count">${count}</span>
                 </button>
@@ -201,30 +188,57 @@ function buildFilterBar(apps) {
                 if (currentSourceFilter.length === 0) currentSourceFilter = ['all'];
             }
 
-            applyFilterAndRender();
-
-            setTimeout(() => {
-                const alvo = document.querySelector(`.filter-bar .filter-btn[data-source="${clicked}"]`);
-                if (alvo) alvo.focus();
-                else document.querySelector('.filter-bar .filter-btn')?.focus();
-            }, 10);
+            for (const filter of bar.querySelectorAll('.filter-btn')) {
+                const active = currentSourceFilter.includes(filter.dataset.source);
+                filter.classList.toggle('active', active);
+                filter.setAttribute('aria-pressed', String(active));
+            }
+            _filterInstalledRows(document.getElementById('appList'), true);
+            btn.focus({ preventScroll: true });
         })
     );
 }
 
-    function applyFilterAndRender() {
-        let filtered;
+    function _normalizeInstalledName(value) {
+        return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+    }
 
-        if (currentSourceFilter.includes('all')) {
-            filtered = allInstalledApps;
-        } else {
-            const allowedPlatforms = currentSourceFilter.flatMap(f => FILTER_SOURCES[f]);
-            filtered = allInstalledApps.filter(a => allowedPlatforms.includes(a.Source || a.source));
+    // A busca e as lojas alteram a visibilidade. A seleção pertence à lista inteira.
+    function _filterInstalledRows(list, resetScroll = false) {
+        const games = list.id === 'appList';
+        const input = document.getElementById(games ? 'gameNameSearch' : 'exeNameSearch');
+        const query = _normalizeInstalledName(input.value);
+        const sources = games && !currentSourceFilter.includes('all')
+            ? new Set(currentSourceFilter.flatMap(key => FILTER_SOURCES[key] || [])) : null;
+        let matches = 0;
+        for (const row of list.querySelectorAll('.app-item')) {
+            const hidden = (sources && !sources.has(row.dataset.source)) ||
+                !row.dataset.searchName.includes(query);
+            if (row.hidden !== hidden) row.hidden = hidden;
+            if (!hidden) matches++;
         }
+        let empty = list.querySelector('.app-search-empty');
+        if (!matches && !empty) {
+            empty = document.createElement('div');
+            empty.className = 'app-search-empty';
+            empty.setAttribute('role', 'status');
+            empty.textContent = t('noInstalledMatch');
+            list.appendChild(empty);
+        } else if (matches) empty?.remove();
+        if (resetScroll) list.scrollTop = 0;
+    }
 
-        filtered = filtered.filter(a => (a.AddedTo || a.addedTo) !== 'media');
-
-        populateAppModal(filtered);
+    for (const input of document.querySelectorAll('.add-name-search input')) {
+        const list = document.getElementById(input.getAttribute('aria-controls'));
+        const enterResults = () => {
+            const first = list.querySelector('.app-item:not(.already-added):not([hidden])');
+            if (first) focusModalNavigationTarget(first, input);
+            else input.focus();
+        };
+        input.addEventListener('input', () => {
+            if (list.querySelector('.app-item')) _filterInstalledRows(list, true);
+        });
+        input._doorpiVkbCallbacks = { onEnter: enterResults, onCancel: () => input.focus() };
     }
 
     function refreshInstalledAppsView() {
@@ -244,7 +258,7 @@ function buildFilterBar(apps) {
             return;
         }
 
-        applyFilterAndRender();
+        populateAppModal(allInstalledApps.filter(app => (app.AddedTo || app.addedTo) !== 'media'));
         _restoreInstalledAppsModalFocus(focusSnapshot);
     }
 
@@ -265,14 +279,18 @@ function buildFilterBar(apps) {
     }
 
     function _renderEmptyInstalledAppsList(appList) {
+        const scanning = window.isBackgroundScanning;
         appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
+            <div class="app-scan-empty" role="status">
+                ${scanning ? '<div class="app-scan-pulse"></div>' : ''}
                 <div>
-                    <strong>Procurando jogos e aplicativos</strong>
-                    <span>Os primeiros resultados aparecem aqui assim que forem encontrados.</span>
+                    <strong>${scanning ? t(appList.id === 'appListMedia' ? 'inlineScanSearchingApps' : 'inlineScanSearchingGames') : t('noAppsDetected')}</strong>
+                    <span>${t('noAppsDetectedHint')}</span>
                 </div>
             </div>`;
+        const media = appList.id === 'appListMedia';
+        _updateModalSelectionCounter(appList, media ? 'selectionCounterMedia' : 'selectionCounter',
+            media ? 'selectionCounterMediaText' : 'selectionCounterText');
     }
 
     // Respostas da checagem leve não são uma troca de tela. Mantemos o DOM, o scroll
@@ -282,6 +300,10 @@ function buildFilterBar(apps) {
         const appList = document.getElementById('appList');
         if (!modal || modal.style.display === 'none' || !appList) return;
 
+        if (!document.getElementById('view-apps')?.classList.contains('active')) {
+            if (document.querySelector('#view-media-apps.active #subview-exe.active')) refreshInstalledAppsView();
+            return;
+        }
         const focusSnapshot = _captureInstalledAppsModalFocus();
         const nextFilterSignature = _filterBarSignature(allInstalledApps);
         const currentFilterSignature = Array.from(document.querySelectorAll('#filterBar .filter-btn'))
@@ -292,12 +314,7 @@ function buildFilterBar(apps) {
             buildFilterBar(allInstalledApps);
         }
 
-        const filtered = currentSourceFilter.includes('all')
-            ? allInstalledApps
-            : allInstalledApps.filter(app => currentSourceFilter
-                .flatMap(filter => FILTER_SOURCES[filter] || [])
-                .includes(app.Source || app.source));
-        const visibleApps = filtered.filter(app => (app.AddedTo || app.addedTo) !== 'media');
+        const visibleApps = allInstalledApps.filter(app => (app.AddedTo || app.addedTo) !== 'media');
 
         if (visibleApps.length === 0) {
             _renderEmptyInstalledAppsList(appList);
@@ -321,7 +338,6 @@ function openAddModal(kind) {
     isModalOpen = true;
     window.updateDoorpiQuickMenuAvailability?.();
     _modalReady = false;
-    _addModalUserInteracted = false;
 
     const modal = document.getElementById('addGameContainer');
     const modalActions = document.getElementById('modalActions');
@@ -333,14 +349,13 @@ function openAddModal(kind) {
     if (mediaActions) mediaActions.style.display = 'none';
     document.getElementById('gameGrid').style.overflowX = 'hidden';
     modal.classList.remove('is-closing');
+    for (const input of modal.querySelectorAll('.add-name-search input')) {
+        input.value = '';
+        input.placeholder = t('searchInstalledByName');
+        input.setAttribute('aria-label', input.placeholder);
+    }
     resetAddModalScrollPosition();
     modal.style.display = 'flex';
-    if (!modal.dataset.interactionTrackerBound) {
-        modal.dataset.interactionTrackerBound = 'true';
-        ['pointerdown', 'keydown'].forEach(type => {
-            modal.addEventListener(type, () => { _addModalUserInteracted = true; }, true);
-        });
-    }
     requestAnimationFrame(() => {
         if (transitionId === _modalTransitionId) modal.classList.add('is-open');
     });

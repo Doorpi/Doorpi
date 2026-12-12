@@ -22,7 +22,7 @@ let _setupSyncMessage = '';
         align-items: flex-start; justify-content: center;
         background: #0a0a20; backdrop-filter: blur(40px);
         overflow-y: auto; padding: clamp(36px, 5vh, 72px) clamp(24px, 5vw, 80px);
-        box-sizing: border-box; scroll-behavior: auto; align-items: center;
+        box-sizing: border-box; scroll-behavior: auto; align-items: safe center;
     }
     #setupContainer.visible { animation: setupFadeIn 0.35s ease forwards; }
 
@@ -62,7 +62,7 @@ let _setupSyncMessage = '';
     .setup-cloud-playtime-label { color:rgba(255,255,255,.5); font-size:.82rem; font-weight:700; text-transform:uppercase; }
     .setup-cloud-playtime-value { color:#fff; font-size:clamp(1.45rem,2vw,2rem); font-weight:650; white-space:nowrap; }
 
-    .setup-form { position: relative; z-index: 1; width: min(760px, 96vw); display: flex; flex-direction: column; gap: clamp(8px, 1vw, 14px); margin: 0 auto; }
+    .setup-form { position: relative; z-index: 1; width: min(max(760px, calc(920 * var(--doorpi-shell-unit))), 90vw); display: flex; flex-direction: column; gap: clamp(8px, 1vw, 14px); margin: 0 auto; }
     @keyframes setupFadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
     .setup-header { text-align: center; margin-bottom: clamp(16px, 2vw, 28px); }
@@ -72,7 +72,7 @@ let _setupSyncMessage = '';
 
     .setup-section { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.13); border-radius: clamp(14px, 1.6vw, 20px); overflow: hidden; transition: border-color 0.3s, background 0.3s; }
     .setup-section.expanded { background: rgba(255,255,255,0.10); border-color: rgba(255,255,255,0.22); }
-    .setup-section-header { display: flex; align-items: center; gap: clamp(10px, 1.1vw, 16px); padding: clamp(18px, 2vw, 28px) clamp(20px, 2.2vw, 32px); cursor: pointer; outline: none; width: 100%; background: none; border: none; text-align: left; font-family: inherit; transition: background 0.2s; border-radius: clamp(14px, 1.6vw, 20px); filter: drop-shadow(2px 3px 0px black); }
+    .setup-section-header { display: flex; align-items: center; gap: clamp(10px, 1.1vw, 16px); padding: clamp(18px, 2vw, 28px) clamp(20px, 2.2vw, 32px); cursor: pointer; outline: none; width: 100%; background: none; border: none; text-align: left; font-family: inherit; transition: background 0.2s; border-radius: clamp(14px, 1.6vw, 20px); filter: none; }
     .setup-section-header:focus { background: rgba(255,255,255,0.06); box-shadow: inset 0 0 0 2px rgba(255,255,255,0.30); }
     .setup-section.expanded .setup-section-header { border-radius: clamp(14px, 1.6vw, 20px) clamp(14px, 1.6vw, 20px) 0 0; }
     .setup-section-step { font-size: clamp(0.72rem, 0.82vw, 0.98rem); font-weight: 700; letter-spacing: 0.08em; color: rgba(255,255,255,0.28); flex-shrink: 0; width: 2em; text-align: center; transition: color 0.3s; }
@@ -114,7 +114,7 @@ let _setupSyncMessage = '';
     .setup-section-chevron svg { width: 100%; height: 100%; stroke: #fff; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .setup-section.expanded .setup-section-chevron { transform: rotate(90deg); opacity: 0.65; }
 
-    .setup-section-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.4s cubic-bezier(0.22,1,0.36,1); }
+    .setup-section-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.18s cubic-bezier(0.22,1,0.36,1); }
     .setup-section.expanded .setup-section-body { grid-template-rows: 1fr; }
     .setup-section-body-inner { overflow: hidden; }
     .setup-section-content { padding: 0 clamp(20px, 2.2vw, 32px) clamp(20px, 2.2vw, 30px); display: flex; flex-direction: column; gap: clamp(14px, 1.5vw, 20px); }
@@ -158,7 +158,7 @@ let _setupSyncMessage = '';
     .setup-layout-panel { display: grid; gap: clamp(14px, 1.5vw, 20px); }
     .setup-layout-preview {
         position: relative;
-        height: clamp(210px, 25vh, 320px);
+        height: clamp(142px, 22vh, 390px);
         overflow: hidden;
         border-radius: clamp(12px, 1.3vw, 18px);
         border: 1px solid rgba(255,255,255,0.12);
@@ -275,6 +275,55 @@ let _setupSyncMessage = '';
     .setup-footer #btnSetupCancel { min-height: clamp(46px, 3vw, 62px); min-width: clamp(160px, 10vw, 230px); justify-content: center; border-radius: clamp(12px, 1.2vw, 16px); padding: 0 clamp(28px, 2.6vw, 48px); font-size: clamp(0.96rem, 1.05vw, 1.32rem); }
     .setup-finish-btn { background: rgba(255,255,255,0.92); border: 2px solid transparent; border-radius: clamp(12px, 1.2vw, 16px); color: #06060e; font-size: clamp(1rem, 1.15vw, 1.5rem); font-weight: 700; padding: clamp(15px, 1.6vw, 22px) clamp(52px, 5.2vw, 80px); min-width: clamp(260px, 16vw, 390px); cursor: pointer; outline: none; letter-spacing: 0.02em; transition: all 0.2s; box-shadow: 0 6px 24px rgba(0,0,0,0.35); }
     .setup-finish-btn:focus, .setup-finish-btn:hover { background: #fff; transform: translateY(-2px) scale(1.03); box-shadow: 0 0 0 5px rgba(255,255,255,0.2), 0 16px 36px rgba(0,0,0,0.5); }
+    #setupContainer { --setup-text: max(18px, calc(23 * var(--doorpi-shell-unit))); }
+    .setup-header-eyebrow { color: var(--doorpi-shell-muted); letter-spacing: .12em; }
+    #setupContainer :is(.setup-section-label, .setup-input, .setup-finish-btn, .setup-auth-btn, .setup-layout-value) {
+        font-size: var(--setup-text);
+        font-family: inherit;
+        letter-spacing: normal;
+        text-transform: none;
+    }
+    #setupContainer :is(.setup-section-desc, .setup-section-step, .setup-name-wrap label, .setup-pin-hint,
+        .setup-power-btn, .setup-header-subtitle, .setup-auth-copy, .setup-user-pill, .setup-back-auth, .setup-sync-message) {
+        font-size: calc(.86 * var(--setup-text));
+        font-weight: 450;
+        letter-spacing: normal;
+        color: var(--doorpi-shell-muted);
+        text-transform: none;
+    }
+    #setupContainer :is(.setup-auth-btn, .setup-finish-btn, .setup-section-header, .setup-power-btn) {
+        transition: background var(--doorpi-shell-motion-feedback);
+        color: var(--doorpi-shell-ink);
+        background: rgb(255 255 255 / .075);
+        border-radius: var(--doorpi-shell-radius);
+        transform: none;
+    }
+    #setupContainer :is(.setup-auth-btn, .setup-finish-btn, .setup-section-header, .setup-power-btn):focus {
+        background: var(--doorpi-shell-focus);
+        color: #10111d;
+        box-shadow: none;
+        outline: 2px solid transparent;
+    }
+    #setupContainer .setup-section-header:focus :is(.setup-section-label, .setup-section-step, .setup-section-chevron) { color: inherit; }
+    #setupContainer .setup-section-header:focus .setup-section-status.done { color: #184629; border-color: #305a35; }
+    #setupContainer .setup-section-label { font-weight: 550; color: var(--doorpi-shell-ink); }
+    #setupContainer .setup-section { background: rgb(21 24 42 / .84); border-radius: var(--doorpi-shell-radius); }
+    #setupContainer .setup-pin-hint.error { color: #ffb9b9; }
+    #setupContainer .setup-range { min-height: 28px; }
+    #setupContainer .setup-range:focus { outline: 2px solid var(--doorpi-shell-focus); outline-offset: 3px; border-radius: 5px; filter: none; }
+    #setupContainer .setup-input::placeholder { color: #c5c9d9; }
+    @media (max-height: 800px) {
+        .setup-section-header { padding-block: 15px; }
+        .setup-header { margin-bottom: 10px; }
+        .setup-header-title { font-size: 42px; margin-bottom: 6px; }
+        .setup-section-content, .setup-layout-panel { gap: 12px; }
+        .setup-section-content { padding-bottom: 18px; }
+        .setup-user-bar { padding-top: 4px; margin-bottom: 6px; }
+        .setup-finish-btn { padding-block: 12px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        #setupContainer.visible, #setupContainer * { animation: none; transition: none; }
+    }
 `;
     document.head.appendChild(s);
 })();
@@ -350,7 +399,7 @@ let _setupSyncMessage = '';
                             </div>
                             <div class="setup-layout-controls">
                                 <div class="setup-layout-value" id="setupLayoutScaleValue"></div>
-                                <input class="setup-range setup-focusable" id="setupLayoutScale" type="range" min="25" max="180" step="5" tabindex="-1" />
+                                <input class="setup-range setup-focusable" id="setupLayoutScale" aria-labelledby="setupLayoutScaleValue" type="range" min="25" max="180" step="5" tabindex="-1" />
                             </div>
                         </div>
                     </div>
@@ -376,11 +425,11 @@ let _setupSyncMessage = '';
                         <div class="setup-identity-row">
                             <button class="setup-photo-btn setup-focusable" id="setupPhotoBtn" tabindex="-1">${personSvg}</button>
                             <div class="setup-name-wrap">
-                                <span class="setup-field-label" data-i18n="setupNameLabel"></span>
+                                <label class="setup-field-label" for="setupNameInput" data-i18n="setupNameLabel"></label>
                                 <input class="setup-input setup-focusable" id="setupNameInput" type="text" readonly tabindex="-1" />
-                                <span class="setup-field-label" data-i18n="setupPinLabel"></span>
-                                <input class="setup-input setup-focusable" id="setupPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" readonly tabindex="-1" />
-                                <p class="setup-pin-hint" data-i18n="setupPinHint"></p>
+                                <label class="setup-field-label" for="setupPinInput" data-i18n="setupPinLabel"></label>
+                                <input class="setup-input setup-focusable" id="setupPinInput" aria-describedby="setupPinHint" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" readonly tabindex="-1" />
+                                <p class="setup-pin-hint" id="setupPinHint" data-i18n="setupPinHint"></p>
                             </div>
                         </div>
                     </div>
@@ -391,7 +440,7 @@ let _setupSyncMessage = '';
         <div class="setup-section" id="setupSectionApiKey">
             <button class="setup-section-header setup-focusable" data-section="apikey">
                 <span class="setup-section-step">03</span>
-                <span class="setup-section-label" data-i18n="setupSectionApiKey"></span>
+                <span class="setup-section-label" id="setupApiLabel" data-i18n="setupSectionApiKey"></span>
                 <span class="setup-section-status " id="statusApiKey"></span>
                 ${chevron}
             </button>
@@ -402,7 +451,7 @@ let _setupSyncMessage = '';
                         <p class="setup-section-desc" data-i18n="setupApiDesc"></p>
                         <button class="setup-api-link-btn setup-focusable" id="btnSetupApiLink" tabindex="-1"><span data-i18n="setupStep3LinkText"></span></button>
                         <div class="setup-api-row">
-                            <input class="setup-input setup-focusable" id="setupApiInput" type="text" readonly tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="setupApiHint" />
+                            <input class="setup-input setup-focusable" id="setupApiInput" aria-labelledby="setupApiLabel" type="text" readonly tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="setupApiHint" />
                             <button class="setup-icon-btn setup-focusable" id="btnSetupPaste" tabindex="-1"><span data-i18n="setupStep3PasteMode"></span></button>
                         </div>
                         <p class="setup-api-hint" id="setupApiHint" aria-live="polite" data-i18n="setupStep3PasteHint"></p>
@@ -702,6 +751,7 @@ let _currentSection = null;
 function _expandSection(sectionEl) {
     if (_currentSection && _currentSection !== sectionEl) _collapseSection(_currentSection);
     sectionEl.classList.add('expanded');
+    sectionEl.querySelector('.setup-section-header').setAttribute('aria-expanded', 'true');
     _currentSection = sectionEl;
 
     sectionEl.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => { el.tabIndex = 0; });
@@ -709,6 +759,7 @@ function _expandSection(sectionEl) {
 
 function _collapseSection(sectionEl) {
     sectionEl.classList.remove('expanded');
+    sectionEl.querySelector('.setup-section-header').setAttribute('aria-expanded', 'false');
     if (_currentSection === sectionEl) _currentSection = null;
 
     sectionEl.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => { el.tabIndex = -1; });
@@ -720,6 +771,7 @@ function _toggleSection(sectionEl) {
     } else {
         _expandSection(sectionEl);
         setTimeout(() => {
+            if (_currentSection !== sectionEl || !sectionEl.contains(document.activeElement)) return;
             const first = sectionEl.querySelector('.setup-focusable:not(.setup-section-header)');
             first?.focus();
         }, 50);
@@ -740,6 +792,10 @@ function _smoothScrollSetup(container, targetScrollTop, duration = 250) { // <--
         _setupScrollRafId = null;
     }
 
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        container.scrollTop = targetScrollTop;
+        return;
+    }
     const t0 = performance.now();
     const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
@@ -1065,7 +1121,7 @@ function openSetup(isAddingUser = false) {
     }];
     _currUser = _setupUsers[0];
     _currentSection = null;
-    document.querySelectorAll('.setup-section').forEach(sec => sec.classList.remove('expanded'));
+    document.querySelectorAll('.setup-section').forEach(_collapseSection);
     document.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => el.tabIndex = -1);
     _setupApplyPhaseVisibility();
     _setupApplyLayoutScale(Math.round((window.DoorpiLayoutScale?.get?.() || 1) * 100), false);

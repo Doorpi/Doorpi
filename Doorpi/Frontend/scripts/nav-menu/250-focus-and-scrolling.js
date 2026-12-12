@@ -182,6 +182,8 @@
     function _updateTopbarFocusVisual() {
         _syncCategoryVisibility();
         document.querySelectorAll('.nav-cat-item').forEach((el, i) => {
+            if (i === _catIdx) el.setAttribute('aria-current', 'page');
+            else el.removeAttribute('aria-current');
             el.classList.toggle('nav-focused', _topbarFocus && i === _catIdx);
             if (_topbarFocus && i === _catIdx && document.activeElement !== el)
                 el.focus({ preventScroll: true });
@@ -207,7 +209,7 @@
         else if (itemRect.bottom > containerRect.bottom - edge)
             delta = itemRect.bottom - containerRect.bottom + edge;
 
-        if (instant) container.scrollTo({ top:container.scrollTop+delta, behavior:'instant' });
+        if (instant || window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) container.scrollTo({ top:container.scrollTop+delta, behavior:'instant' });
         else if (Math.abs(delta) > 0.5) container.scrollBy({ top:delta, behavior:'smooth' });
     }
 
@@ -321,6 +323,8 @@
                     // scrollIntoView aqui: ele tenta centralizar o item e acaba
                     // deslocando a pagina mesmo quando a opcao ja esta visivel.
                     _revealInsideScrollContainer(focused, focused.closest?.('.nav-settings-home-nav'));
+                } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'sharing') {
+                    _revealInsideScrollContainer(focused, focused.closest('.nav-sharing-apps, .nav-sharing-scroll'), 5, true);
                 } else if (isThemeSettings) {
                     _revealInsideScrollContainer(focused, focused.closest?.('.theme-settings-list'));
                 } else if (focused.closest?.('.startup-settings')) {
@@ -361,7 +365,7 @@
                         }
                     }
                 } else if (!isProfileShowcase) {
-                    focused.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                    focused.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 'instant' : 'smooth' });
                 }
             }
         }

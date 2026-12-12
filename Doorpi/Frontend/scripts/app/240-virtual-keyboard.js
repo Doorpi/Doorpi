@@ -7,19 +7,23 @@
         window._doorpiIsControllerActivation?.() === true;
 
     const VKB = (() => {
+        const actionRows = layer => [
+            ['SHIFT', layer, '.com', 'SPACE', 'BKSP'],
+            ['CURSOR_LEFT', 'CURSOR_RIGHT', 'CANCEL', 'ENTER']
+        ];
         const ALPHA_ROWS = [
-            ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', 'BKSP'],
-            ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '´', 'ENTER'],
-            ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ç', '~', 'CANCEL'],
-            ['SHIFT', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '^', '?'],
-            ['SYM', 'CURSOR_LEFT', 'SPACE', 'CURSOR_RIGHT', '.com']
+            [...'1234567890-@'],
+            [...'qwertyuiop´/'],
+            [...'asdfghjklç~:'],
+            [...'zxcvbnm,.^?_'],
+            ...actionRows('SYM')
         ];
         const SPECIAL_ROWS = [
-            ['!', '@', '#', '$', '%', '&', '*', '(', ')', '_', '+', 'BKSP'],
-            ['/', '\\', '|', '=', '÷', '×', '{', '}', '[', ']', '`', 'ENTER'],
-            [':', ';', '"', "'", '€', '£', '¥', '©', '®', '°', '¨', 'CANCEL'],
-            ['SHIFT', '<', '>', '¿', '¡', '~', '´', '^', ',', '.', '?', '-'],
-            ['ABC', 'CURSOR_LEFT', 'SPACE', 'CURSOR_RIGHT', '.com']
+            ['!', '@', '#', '$', '%', '&', '*', '(', ')', '_', '+', '–'],
+            ['/', '\\', '|', '=', '÷', '×', '{', '}', '[', ']', '`', '°'],
+            [':', ';', '"', "'", '€', '£', '¥', '©', '®', '¢', '¨', '§'],
+            ['<', '>', '¿', '¡', '~', '´', '^', ',', '.', '?', '-', '…'],
+            ...actionRows('ABC')
         ];
         const NUMERIC_ROWS = [
             ['1', '2', '3'],
@@ -42,17 +46,24 @@
         };
         const KEY_UNITS = {
             BKSP: 2,
-            ENTER: 2,
-            CANCEL: 2,
+            ENTER: 4,
+            CANCEL: 4,
             SHIFT: 2,
             SYM: 2,
             ABC: 2,
-            SPACE: 7,
-            CURSOR_LEFT: 1,
-            CURSOR_RIGHT: 1,
+            SPACE: 4,
+            CURSOR_LEFT: 2,
+            CURSOR_RIGHT: 2,
             '.com': 2
         };
 
+        const KEY_ICONS = {
+            SHIFT: 'M12 3 2 14h6v7h8v-7h6Z',
+            BKSP: 'M8 5h14v14H8l-6-7Z M11 9l6 6m0-6-6 6',
+            SPACE: 'M2 10v6h20v-6',
+            CURSOR_LEFT: 'M15 6l-6 6 6 6',
+            CURSOR_RIGHT: 'M9 6l6 6-6 6'
+        };
         let _el = null;
         let _callbacks = {};
         let _returnFocusEl = null;
@@ -64,7 +75,8 @@
 
         function _rowsForMode() {
             if (_mode === 'numeric') return NUMERIC_ROWS;
-            return _mode === 'special' ? SPECIAL_ROWS : ALPHA_ROWS;
+            if (_mode === 'special') return SPECIAL_ROWS;
+            return ALPHA_ROWS;
         }
 
         function _labelForKey(key) {
@@ -89,15 +101,15 @@
         function _buttonHtml(key, row, col) {
             const label = _labelForKey(key);
             const hint = CONTROLLER_HINTS[key] || '';
-            const isAction = !!hint || ['BKSP', 'ENTER', 'CANCEL', 'SHIFT', 'SYM', 'ABC', 'SPACE', 'CURSOR_LEFT', 'CURSOR_RIGHT'].includes(key);
+            const icon = KEY_ICONS[key];
             const classes = ['vkb-key'];
-            if (isAction) classes.push('action');
-            if (key === 'SPACE') classes.push('space-key');
+            if (hint || key === '.com') classes.push('action');
             if (key === _pendingAccent) classes.push('accent-pending');
             if (key === 'SHIFT' && _shifted) classes.push('shifted');
             return `<button class="${classes.join(' ')}" data-key="${_esc(key)}" data-row="${row}" data-col="${col}" style="--vkb-unit:${KEY_UNITS[key] || 1}" tabindex="0">
+                ${icon ? `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icon}"/></svg>` : ''}
                 <span class="vkb-key-label">${_esc(label)}</span>
-                ${hint ? `<span class="vkb-pad-icon ${hint === 'START' ? 'start' : ''}">${_esc(hint)}</span>` : ''}
+                ${hint ? `<span aria-hidden="true" class="vkb-pad-icon ${hint === 'START' ? 'start' : ''}">${_esc(hint === 'START' ? '☰' : hint)}</span>` : ''}
             </button>`;
         }
 
@@ -105,9 +117,20 @@
             if (_el) return;
             _el = document.createElement('div');
             _el.className = 'vkb-overlay';
+            _el.setAttribute('role', 'dialog');
+            _el.setAttribute('aria-modal', 'true');
+            _el.setAttribute('aria-labelledby', 'vkbPreviewLabel');
+            _el.addEventListener('keydown', event => {
+                if (event.key !== 'Tab') return;
+                event.preventDefault();
+                event.stopPropagation();
+                const keys = [..._el.querySelectorAll('.vkb-key')];
+                const current = keys.indexOf(document.activeElement);
+                keys[(current + (event.shiftKey ? -1 : 1) + keys.length) % keys.length]?.focus();
+            });
             _el.innerHTML = `
                 <div class="vkb-preview-wrap">
-                    <span class="vkb-preview-label">${t('vkbPreviewLabel')}</span>
+                    <span class="vkb-preview-label" id="vkbPreviewLabel">${t('vkbPreviewLabel')}</span>
                     <div class="vkb-preview-text" id="vkbPreview"></div>
                 </div>
                 <div class="vkb-grid"></div>
@@ -281,7 +304,12 @@
             const left = previewVal.substring(0, _cursorPos);
             const right = previewVal.substring(_cursorPos);
             const accent = _pendingAccent ? `<span class="vkb-pending-accent">${_esc(_pendingAccent)}</span>` : '';
-            el.innerHTML = `${formatHtml(left)}<span class="vkb-cursor"></span>${formatHtml(right)}${accent}`;
+            el.innerHTML = `${formatHtml(left)}${accent}<span class="vkb-cursor"></span>${formatHtml(right)}`;
+            const caret = el.querySelector('.vkb-cursor');
+            const inset = 18;
+            const offset = caret.offsetLeft - el.scrollLeft;
+            if (offset < inset) el.scrollLeft += offset - inset;
+            else if (offset > el.clientWidth - inset) el.scrollLeft += offset - el.clientWidth + inset;
         }
 
         function _moveCursor(dir) {
@@ -310,30 +338,29 @@
             if (!_el || !_inputEl || _el.style.display === 'none') return;
             const anchor = _callbacks.anchorElement?.isConnected ? _callbacks.anchorElement : _inputEl;
             const rect = anchor.getBoundingClientRect();
-            const margin = 14;
+            const margin = Math.max(16, window.innerHeight * .03);
             const numeric = _mode === 'numeric';
+            const scale = Math.max(1, parseFloat(getComputedStyle(_el).getPropertyValue('--doorpi-shell-unit')) || 1);
             const width = numeric
-                ? Math.min(360, Math.max(280, window.innerWidth - 32))
-                : Math.min(window.innerWidth - 32, Math.max(620, Math.min(1080, window.innerWidth * 0.72)));
+                ? Math.min(380 * scale, window.innerWidth - 32)
+                : Math.min(window.innerWidth - 2 * margin, Math.max(576, Math.min(window.innerHeight * .94, window.innerWidth * .76)));
             _el.style.width = `${Math.round(width)}px`;
-            const measured = _el.getBoundingClientRect();
-            const height = measured.height || 300;
+            const height = _el.offsetHeight || 300;
             const offsetX = Number(_callbacks.offsetX) || 0;
             const desiredCenter = _callbacks.align === 'start'
                 ? rect.left + width / 2
                 : _callbacks.align === 'end'
                     ? rect.right - width / 2
-                    : rect.left + rect.width / 2;
+                    : numeric || _callbacks.anchorElement ? rect.left + rect.width / 2 : window.innerWidth / 2;
             const center = Math.max(16 + width / 2, Math.min(window.innerWidth - 16 - width / 2, desiredCenter + offsetX));
             const above = rect.top - height - margin;
             const below = rect.bottom + margin + (Number(_callbacks.offsetY) || 0);
             const forceBelow = _callbacks.placement === 'below';
             const forceTop = _callbacks.placement === 'top';
-            const top = forceTop
-                ? 12
-                : forceBelow
-                    ? Math.min(Math.max(12, below), Math.max(12, window.innerHeight - height - 12))
-                    : (above >= 12 ? above : Math.min(Math.max(12, below), Math.max(12, window.innerHeight - height - 12)));
+            const bottomLimit = Math.max(margin, window.innerHeight - height - margin);
+            const top = forceTop ? margin
+                : !forceBelow && above >= margin ? above
+                : Math.min(Math.max(margin, below), bottomLimit);
             _el.style.left = `${Math.round(center)}px`;
             _el.style.top = `${Math.round(top)}px`;
         }
@@ -348,19 +375,22 @@
             _pendingAccent = null;
             _build();
             _renderKeys(_callbacks.mode || (window._vkbIsNumericInput?.(_inputEl) ? 'numeric' : 'text'));
-            _el.querySelector('.vkb-preview-label').textContent = t('vkbPreviewLabel');
+            _el.querySelector('.vkb-preview-label').textContent =
+                _inputEl.getAttribute('aria-label') || _inputEl.labels?.[0]?.textContent.trim() || t('vkbPreviewLabel');
 
             _cursorPos = _inputEl.selectionStart ?? (_inputEl.value || '').length;
             _cursorPos = Math.max(0, Math.min((_inputEl.value || '').length, _cursorPos));
             _inputEl.classList.add('vkb-active');
             if (typeof _editOverlay !== 'undefined' && _editOverlay) _editOverlay.classList.add('vkb-active');
 
+            _el.inert = false;
             _el.style.display = 'block';
+            _positionOverlay();
             _renderPreview();
             _syncCursorToInput();
-            _positionOverlay();
 
             requestAnimationFrame(() => {
+                if (!_inputEl || (targetInput && _inputEl !== targetInput)) return;
                 _positionOverlay();
                 _el.classList.add('visible');
                 window._vkbIsOpen = true;
@@ -377,6 +407,7 @@
             _pendingAccent = null;
             window._vkbIsOpen = false;
             _el.classList.remove('visible');
+            _el.inert = true;
             if (immediate) _el.style.display = 'none';
 
             if (_inputEl) { _inputEl.classList.remove('vkb-active'); _inputEl = null; }
@@ -385,7 +416,8 @@
             const returnTo = _returnFocusEl;
             _returnFocusEl = null;
             if (restoreFocus) {
-                setTimeout(() => { returnTo?.focus?.(); window.updateNavHint?.(); }, 180);
+                if (returnTo?.isConnected) returnTo.focus();
+                window.updateNavHint?.();
             } else {
                 window.resetDoorpiGamepadInputState?.();
             }
@@ -436,7 +468,7 @@
         }
 
         window.addEventListener('resize', () => {
-            if (window._vkbIsOpen) _positionOverlay();
+            if (window._vkbIsOpen) { _positionOverlay(); _renderPreview(); }
         });
 
         const _closeForPageTransition = () => {

@@ -99,6 +99,7 @@ public partial class MainWindow
             }
         }
         game.LocalSteamAppId = result?.App ?? 0;
+        game.CatalogLookupHandled = game.IgdbId > 0 || Social.SocialSnapshot.SteamId(game) > 0;
         games.Add(game);
         SaveGames(games,writes,revisions);
         if (result is {App: >0})
@@ -427,11 +428,13 @@ public partial class MainWindow
         return StateStorage.Exists(path) ? JsonSerializer.Deserialize<Dictionary<int,SteamGameData>>(StateStorage.ReadAllText(path)) ?? throw new InvalidDataException("Catálogo inválido.") : null;
     }
 
-    private List<SteamGameData> ProfileTrophyGames(string directory,SteamProfileData? profile)
+    private List<SteamGameData> ProfileTrophyGames(string directory, SteamProfileData? profile,
+        Dictionary<int, SteamGameData>? localCatalogs = null)
     {
+        localCatalogs ??= ReadProfileCatalogs(directory) ?? new();
         var official=(profile?.Games ?? []).ToDictionary(g=>g.AppId);
         var catalogs=official.Values.Where(g=>g.AchievementsCheckedUtc.HasValue && g.Name!=$"Steam {g.AppId}").ToDictionary(g=>g.AppId);
-        foreach(var (app,catalog) in ReadProfileCatalogs(directory) ?? new()) catalogs[app]=catalog;
+        foreach(var (app,catalog) in localCatalogs) catalogs[app]=catalog;
         var ledger=ReadLocalTrophies(LocalTrophyLedger(directory));
         var games=new List<SteamGameData>();
         foreach(var (app,catalog) in catalogs)

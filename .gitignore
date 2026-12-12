@@ -85,6 +85,16 @@ artifacts/
 /docs/architecture/current-inventory.json
 /Doorpi/Frontend/style-inventory.json
 
+# Local Rockstar/RDR2 studies and diagnostics (never publish)
+/scripts/rdr2-*
+/scripts/Test-Rdr2ReferenceIcons.ps1
+/docs/rdr2-rockstar-study.md
+/scripts/Compare-WelcomeBoot.ps1
+/scripts/Read-WelcomeTrace.ps1
+/scripts/Set-BootWelcomeScreen.ps1
+/scripts/WelcomeTrace.cs
+/Doorpi/Properties/launchSettings.json
+
 # Private engineering instructions and working documentation stay local.
 AGENTS.md
 /.internal-docs/

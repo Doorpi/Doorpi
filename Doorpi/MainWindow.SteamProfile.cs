@@ -86,22 +86,26 @@ public partial class MainWindow
                     !request.TryGetInt32(out int requestId))
                     return true;
 
-                var progress = ProfileTrophyGames(directory, ReadSteamPresentation(directory, generation))
+                var catalogs = ReadProfileCatalogs(directory) ?? new();
+                var progress = ProfileTrophyGames(directory, ReadSteamPresentation(directory, generation), catalogs)
                     .Where(game => game.Achievements.Count > 0)
                     .Select(game => new { appId = game.AppId, earned = game.Achievements.Count(item => item.Unlocked), total = game.Achievements.Count })
                     .ToArray();
                 var knownApps = progress.Select(game => game.appId).ToHashSet();
-                var libraryAliases = CatalogOwnerMatches
+                var libraryAliases = knownApps.Count > 0 && CatalogOwnerMatches
                     ? _sessionTrophyIds.Where(item => knownApps.Contains(item.Value.App))
                         .ToDictionary(item => item.Key, item => item.Value.App)
                     : new Dictionary<string, int>();
-                var names=ProfileGameNames(directory,LoadGameHistoryForOwner(owner));
-                foreach (var game in LoadGames())
+                if (knownApps.Count > 0)
                 {
-                    int historyId=HistoryAppId(game,game.Name,names);
-                    if (!knownApps.Contains(historyId)) continue;
-                    foreach(var alias in new[]{game.Id,game.Path,game.LaunchUrl})
-                        if (!string.IsNullOrEmpty(alias)) libraryAliases.TryAdd(alias,historyId);
+                    var names = ProfileGameNames(directory, LoadGameHistoryForOwner(owner), catalogs);
+                    foreach (var game in LoadGames())
+                    {
+                        int historyId = HistoryAppId(game, game.Name, names);
+                        if (!knownApps.Contains(historyId)) continue;
+                        foreach (var alias in new[] { game.Id, game.Path, game.LaunchUrl })
+                            if (!string.IsNullOrEmpty(alias)) libraryAliases.TryAdd(alias, historyId);
+                    }
                 }
                 if (owner == currentUserId && generation == _themeProfileGeneration)
                     PostProfileSyncMessage(new { type = "homeTrophyProgress", profileId = owner, requestId, progress, libraryAliases });

@@ -60,7 +60,7 @@
                         : storageView === 'category'
                             ? patchStorageCategoryDetail()
                             : true;
-                    if (!patched) render('.dq-drive-tab.active');
+                    if (!patched) render(currentFocusSelector() || contentFocusFor(section));
                 }
             },
             setStoragePrograms(status) {

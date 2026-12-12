@@ -53,14 +53,17 @@
         const count = list?.querySelectorAll('.app-item.selected')?.length || 0;
         const counter = document.getElementById(counterId);
         const text = document.getElementById(textId);
-        if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
+        const media = list?.id === 'appListMedia';
+        if (text) text.innerText = media ? t('appsSelected', count) : count === 1 ? t('selectedOne') : t('selectedMany', count);
+        const add = document.getElementById(media ? 'btnConfirmAddMedia' : 'btnConfirmAdd');
+        if (add) add.disabled = !count;
         counter?.classList.toggle('visible', count > 0);
     }
 
     function _bindModalAppSelection(item, options = {}) {
         item.onclick = function () {
             if (this.classList.contains('already-added') || this.classList.contains('admin-locked')) return;
-            this.classList.toggle('selected');
+            this.setAttribute('aria-checked', String(this.classList.toggle('selected')));
             _updateModalSelectionCounter(
                 this.parentElement,
                 options.counterId || 'selectionCounter',
@@ -81,11 +84,15 @@
         const isAdminLocked = !isMedia && (app.IsAdminLocked === true || app.isAdminLocked === true);
         const addState = app.AddState || app.addState || '';
         const isPreparing = !isMedia && (addState === 'preparing' || (app.AddedTo || app.addedTo) === 'preparing-game');
-        const stateLabel = isMedia ? '' : (isPreparing ? 'Preparando capa' : (isAdded ? 'Já adicionado' : ''));
+        const stateLabel = isPreparing ? t('appPreparing') : (isAdded ? t('appAdded') : '');
         const disabled = isAdded || isAdminLocked;
         const wasSelected = item.classList.contains('selected') && !disabled;
 
         item.className = `app-item ${isAdded ? 'already-added' : ''} ${isAdminLocked ? 'already-added admin-locked' : ''} ${isPreparing ? 'preparing-artwork' : ''}`.trim();
+        item.setAttribute('role', 'checkbox');
+        item.setAttribute('aria-checked', String(wasSelected));
+        item.setAttribute('aria-disabled', String(disabled));
+        item.title = name;
         if (disabled) item.removeAttribute('tabindex');
         else item.setAttribute('tabindex', '0');
 
@@ -93,6 +100,7 @@
         item.dataset.path = path;
         item.dataset.launch = launch;
         item.dataset.name = name;
+        item.dataset.searchName = _normalizeInstalledName(name);
         item.dataset.source = source || '';
         item.dataset.iconBase64 = icon || '';
         item.dataset.emulatorId = app.EmulatorId || app.emulatorId || '';
@@ -102,10 +110,11 @@
         item.dataset.emulatorDiscPaths = JSON.stringify(app.EmulatorDiscPaths || app.emulatorDiscPaths || []);
 
         item.innerHTML = `
-            ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
+            ${icon ? `<img class="app-icon" alt="" src="data:image/png;base64,${icon}" />` : `<span class="app-icon" aria-hidden="true">${_modalEscapeHtml(Array.from(name.trim())[0]?.toLocaleUpperCase() || '–')}</span>`}
             <div class="app-item-info">
                 <span class="app-name">${_modalEscapeHtml(name)}</span>
-                ${!isMedia && size ? `<span class="size">${formatBytes(size)}</span>` : ''}
+                ${isMedia && !stateLabel && path && !launch ? `<span class="size">${_modalEscapeHtml(path.split(/[\\/]/).pop())}</span>` : ''}
+                ${!isMedia && !stateLabel && size ? `<span class="size">${formatBytes(size)}</span>` : ''}
                 ${stateLabel ? `<span class="app-state">${_modalEscapeHtml(stateLabel)}</span>` : ''}
             </div>
             ${getPlatformBadge(source)}`;
@@ -159,7 +168,8 @@
         if (!modal || !active || !modal.contains(active)) return null;
 
         const item = active.closest?.('.app-item[data-app-key]');
-        if (item) return { type: 'app', key: item.dataset.appKey || '' };
+        if (item) return { type: 'app', key: item.dataset.appKey, list: item.parentElement,
+            index: Array.prototype.indexOf.call(item.parentElement.children, item) };
 
         if (active.matches?.('.filter-btn[data-source]')) {
             return { type: 'filter', source: active.dataset.source || '' };
@@ -173,23 +183,27 @@
 
         let target = null;
         if (snapshot.type === 'app' && snapshot.key) {
-            target = document.querySelector(`.app-item[data-app-key="${CSS.escape(snapshot.key)}"]`);
+            const items = Array.from(snapshot.list.querySelectorAll('.app-item:not(.already-added):not([hidden])'));
+            target = items.find(item => item.dataset.appKey === snapshot.key)
+                || items[Math.min(snapshot.index, items.length - 1)]
+                || document.getElementById(snapshot.list.id === 'appListMedia' ? 'exeNameSearch' : 'gameNameSearch');
         } else if (snapshot.type === 'filter' && snapshot.source) {
             target = document.querySelector(`.filter-btn[data-source="${CSS.escape(snapshot.source)}"]`);
         } else if (snapshot.type === 'id' && snapshot.id) {
             target = document.getElementById(snapshot.id);
         }
 
+        if (snapshot.type === 'filter') target ||= document.querySelector('#filterBar .filter-btn');
+        if (target?.disabled) target = target.parentElement.querySelector('button:not(:disabled)');
         if (target && !target.disabled && target.offsetWidth > 0 && target.offsetHeight > 0) {
             target.focus({ preventScroll: true });
+            target.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'nearest' });
         }
     }
 
     function _syncModalAppList(appList, apps, options = {}) {
         if (!appList) return;
 
-        const active = document.activeElement;
-        const activeKey = appList.contains(active) ? active?.dataset?.appKey || '' : '';
         const uniqueApps = _dedupeModalApps(apps);
         const selectedKeys = new Set(
             Array.from(appList.querySelectorAll('.app-item.selected[data-app-key]'))
@@ -227,6 +241,7 @@
         appList.querySelectorAll('.app-scan-empty').forEach(el => el.remove());
         appList.appendChild(fragment);
         existing.forEach(el => el.remove());
+        _filterInstalledRows(appList);
 
         _updateModalSelectionCounter(
             appList,
@@ -234,19 +249,10 @@
             options.textId || 'selectionCounterText'
         );
 
-        if (activeKey) {
-            const stillFocused = document.activeElement?.dataset?.appKey === activeKey;
-            if (!stillFocused) {
-                appList.querySelector(`.app-item[data-app-key="${CSS.escape(activeKey)}"]`)
-                    ?.focus({ preventScroll: true });
-            }
-        }
     }
 
     function populateAppModal(apps) {
-        const titleEl = document.getElementById('modalTitle');
-        titleEl.innerText = currentSourceFilter.includes('all') ? t('selectApps') : t('showingStore', currentSourceFilter);
-
+        document.getElementById('modalTitle').textContent = t('selectApps');
         const rebind = (id, fn) => {
             const btn = document.getElementById(id);
             if (!btn) return;
@@ -299,14 +305,7 @@
 
         const appList = document.getElementById('appList');
         if (!apps || apps.length === 0) {
-            appList.innerHTML = `
-            <div class="app-scan-empty">
-                <div class="app-scan-pulse"></div>
-                <div>
-                    <strong>Procurando jogos e aplicativos</strong>
-                    <span>Os primeiros resultados aparecem aqui assim que forem encontrados.</span>
-                </div>
-            </div>`;
+            _renderEmptyInstalledAppsList(appList);
             document.getElementById('modalActions').style.display = 'flex';
             document.getElementById('selectionCounter')?.classList.remove('visible');
             rebindActionButtons();
@@ -321,49 +320,6 @@
             textId: 'selectionCounterText'
         });
         document.getElementById('modalActions').style.display = 'flex';
-        if (false) {
-        appList.innerHTML = apps.map(app => {
-            const isAdded = app.IsAdded === true || app.isAdded === true;
-            const icon = app.IconBase64 || app.iconBase64;
-            const name = app.Name || app.name;
-            const path = app.Path || app.path;
-            const size = app.Size ?? app.size;
-            const launch = app.LaunchUrl || app.launchUrl || '';
-            const source = app.Source || app.source;
-            const isAdminLocked = app.IsAdminLocked === true || app.isAdminLocked === true;
-            const addState = app.AddState || app.addState || '';
-            const isPreparing = addState === 'preparing' || (app.AddedTo || app.addedTo) === 'preparing-game';
-            const stateLabel = isPreparing ? 'Preparando capa' : (isAdded ? 'Já adicionado' : '');
-
-            return `
-            <div class="app-item ${isAdded ? 'already-added' : ''} ${isAdminLocked ? 'already-added admin-locked' : ''} ${isPreparing ? 'preparing-artwork' : ''}" ${isAdded || isAdminLocked ? '' : 'tabindex="0"'}
-                 data-path="${path.replace(/\\/g, '\\\\')}" data-launch="${launch}"
-                 data-name="${name.replace(/"/g, '&quot;')}" data-source="${source || ''}" data-icon-base64="${icon || ''}">
-                ${icon ? `<img class="app-icon" src="data:image/png;base64,${icon}" />` : ''}
-                <div class="app-item-info">
-                    <span class="app-name">${name}</span>
-                    ${size ? `<span class="size">${formatBytes(size)}</span>` : ''}
-                    ${stateLabel ? `<span class="app-state">${stateLabel}</span>` : ''}
-                </div>
-                ${getPlatformBadge(source)}
-            </div>`;
-        }).join('');
-
-        document.getElementById('modalActions').style.display = 'flex';
-        document.getElementById('selectionCounter')?.classList.remove('visible');
-
-        appList.querySelectorAll('.app-item:not(.already-added)').forEach(item =>
-            item.addEventListener('click', function () {
-                this.classList.toggle('selected');
-                const count = appList.querySelectorAll('.app-item.selected').length;
-                const counter = document.getElementById('selectionCounter');
-                const text = document.getElementById('selectionCounterText');
-                if (text) text.innerText = count === 1 ? t('selectedOne') : t('selectedMany', count);
-                counter?.classList.toggle('visible', count > 0);
-            })
-        );
-        }
-
         function rebindAction(id, fn) {
             const btn = document.getElementById(id);
             if (!btn) return;
@@ -420,6 +376,7 @@
         const list = document.getElementById('storeInstallList');
         if (!list) return;
 
+        const active = list.contains(document.activeElement) ? document.activeElement.dataset.storeId : '';
         const stores = supportedStores || [];
         if (!stores.length) {
             list.innerHTML = `
@@ -481,11 +438,13 @@
             });
         });
 
-        requestAnimationFrame(() => {
-            _modalReady = true;
-            (list.querySelector('.store-install-card:not(.installed):not([aria-disabled="true"])')
-                || document.querySelector('#view-stores .action-buttons button'))?.focus();
-        });
+        _modalReady = true;
+        if (active) {
+            const restored = Array.from(list.querySelectorAll('.store-install-card[tabindex="0"]'))
+                .find(item => item.dataset.storeId === active);
+            if (restored) restored.focus();
+            else focusAddModalContent('stores');
+        }
     }
 
     window.setSupportedStoresForModal = function (stores) {

@@ -6,6 +6,18 @@
         let gamepad = readAllGamepadInput();
         if (!gamepad) return;
 
+        if (window.isDoorpiUpdatePromptOpen?.()) {
+            _currentDirection = null;
+            _moveState = 0;
+            if (window._doorpiNativeDialogActive || isDoorpiActionQuarantineActive() || !document.hasFocus()) return;
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL))
+                window.DoorpiUpdatePrompt.back();
+            else if (primaryJustPressed(buttons, GAMEPAD))
+                window.DoorpiUpdatePrompt.confirm();
+            return;
+        }
+
         if (window.DoorpiControls?.isOpen?.() && !isVkbOpenForNavigation()) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
             if (window.DoorpiControls.isCapturing?.()) {
@@ -39,6 +51,13 @@
             });
         }
 
+        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation()) {
+            const { GAMEPAD } = NAV, buttons = gamepad.buttons;
+            _currentDirection = null;
+            if (primaryJustPressed(buttons, GAMEPAD)) window.DoorpiSocialUi.activate();
+            if (buttonJustPressed(buttons[GAMEPAD.BTN_CANCEL], GAMEPAD.BTN_CANCEL)) window.DoorpiSocialUi.back();
+            return;
+        }
         const saveDialog = document.querySelector('#profileSaveDialog[open]');
         if (saveDialog) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
@@ -493,6 +512,16 @@
             if (window.isStoreSessionMenuOpen?.()) {
                 window.hideStoreSessionMenu?.();
                 if (typeof postToHost === 'function') postToHost({ action: 'closeStore' });
+            }
+            else if (isModalOpen && !isEditModalOpen && !isCtxMenuOpen) {
+                const search = activeViewSearch();
+                if (search) {
+                    markDoorpiControllerActivation();
+                    search.focus();
+                    window._vkbOpen(search);
+                    // X abre a pesquisa e só volta a apagar caracteres após ser solto.
+                    _cursorHoldState.sq = -1;
+                } else window.openFocusedEmulatorContextMenu?.();
             }
             else if (window.openFocusedEmulatorContextMenu?.()) { }
             else if (isEditModalOpen) window._editModalClose?.();

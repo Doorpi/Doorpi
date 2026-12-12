@@ -69,7 +69,7 @@
                             </div>
                             <div class="setup-layout-controls">
                                 <div class="setup-layout-value" id="setupLayoutScaleValue"></div>
-                                <input class="setup-range setup-focusable" id="setupLayoutScale" type="range" min="25" max="180" step="5" tabindex="-1" />
+                                <input class="setup-range setup-focusable" id="setupLayoutScale" aria-labelledby="setupLayoutScaleValue" type="range" min="25" max="180" step="5" tabindex="-1" />
                             </div>
                         </div>
                     </div>
@@ -95,11 +95,11 @@
                         <div class="setup-identity-row">
                             <button class="setup-photo-btn setup-focusable" id="setupPhotoBtn" tabindex="-1">${personSvg}</button>
                             <div class="setup-name-wrap">
-                                <span class="setup-field-label" data-i18n="setupNameLabel"></span>
+                                <label class="setup-field-label" for="setupNameInput" data-i18n="setupNameLabel"></label>
                                 <input class="setup-input setup-focusable" id="setupNameInput" type="text" readonly tabindex="-1" />
-                                <span class="setup-field-label" data-i18n="setupPinLabel"></span>
-                                <input class="setup-input setup-focusable" id="setupPinInput" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" readonly tabindex="-1" />
-                                <p class="setup-pin-hint" data-i18n="setupPinHint"></p>
+                                <label class="setup-field-label" for="setupPinInput" data-i18n="setupPinLabel"></label>
+                                <input class="setup-input setup-focusable" id="setupPinInput" aria-describedby="setupPinHint" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" readonly tabindex="-1" />
+                                <p class="setup-pin-hint" id="setupPinHint" data-i18n="setupPinHint"></p>
                             </div>
                         </div>
                     </div>
@@ -110,7 +110,7 @@
         <div class="setup-section" id="setupSectionApiKey">
             <button class="setup-section-header setup-focusable" data-section="apikey">
                 <span class="setup-section-step">03</span>
-                <span class="setup-section-label" data-i18n="setupSectionApiKey"></span>
+                <span class="setup-section-label" id="setupApiLabel" data-i18n="setupSectionApiKey"></span>
                 <span class="setup-section-status " id="statusApiKey"></span>
                 ${chevron}
             </button>
@@ -121,7 +121,7 @@
                         <p class="setup-section-desc" data-i18n="setupApiDesc"></p>
                         <button class="setup-api-link-btn setup-focusable" id="btnSetupApiLink" tabindex="-1"><span data-i18n="setupStep3LinkText"></span></button>
                         <div class="setup-api-row">
-                            <input class="setup-input setup-focusable" id="setupApiInput" type="text" readonly tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="setupApiHint" />
+                            <input class="setup-input setup-focusable" id="setupApiInput" aria-labelledby="setupApiLabel" type="text" readonly tabindex="-1" spellcheck="false" autocomplete="off" aria-describedby="setupApiHint" />
                             <button class="setup-icon-btn setup-focusable" id="btnSetupPaste" tabindex="-1"><span data-i18n="setupStep3PasteMode"></span></button>
                         </div>
                         <p class="setup-api-hint" id="setupApiHint" aria-live="polite" data-i18n="setupStep3PasteHint"></p>

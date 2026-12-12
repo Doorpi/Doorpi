@@ -31,8 +31,6 @@
         height: min(28vh, 205px);
     }
 
-    .home-controls-bar {
-        display: none;
-    }
+    .home-controls-bar { min-height: 30px; }
 }
 

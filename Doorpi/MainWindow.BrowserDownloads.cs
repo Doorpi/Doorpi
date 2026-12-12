@@ -207,10 +207,20 @@ namespace Doorpi
                     _genericBrowserDownloads.RemoveRange(100, _genericBrowserDownloads.Count - 100);
                 SaveGenericBrowserDownloadHistory();
 
+                string owner = currentUserId;
+                long generation = Interlocked.Read(ref _themeProfileGeneration);
+                int progressQueued = 0;
                 operation.BytesReceivedChanged += (_, _) =>
-                    Dispatcher.BeginInvoke(() => UpdateGenericBrowserDownloadProgress(item));
+                {
+                    if (Interlocked.Exchange(ref progressQueued, 1) != 0) return;
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        Interlocked.Exchange(ref progressQueued, 0);
+                        UpdateGenericBrowserDownloadProgress(item);
+                    }, System.Windows.Threading.DispatcherPriority.Background);
+                };
                 operation.StateChanged += (_, _) =>
-                    Dispatcher.BeginInvoke(() => UpdateGenericBrowserDownloadState(item));
+                    Dispatcher.BeginInvoke(() => UpdateGenericBrowserDownloadState(item, owner, generation));
 
                 UpdateGenericBrowserDownloadsButton();
                 RenderGenericBrowserDownloadsPanel();
@@ -235,29 +245,44 @@ namespace Doorpi
             RenderGenericBrowserDownloadsPanel();
         }
 
-        private void UpdateGenericBrowserDownloadState(GenericBrowserDownloadItem item)
+        private void UpdateGenericBrowserDownloadState(GenericBrowserDownloadItem item, string owner, long generation)
         {
             CoreWebView2DownloadOperation? operation = item.Operation;
             if (operation == null) return;
 
             item.BytesReceived = operation.BytesReceived;
             item.TotalBytes = NormalizeGenericBrowserDownloadTotal(operation.TotalBytesToReceive);
-            item.State = operation.State switch
+            var state = operation.State;
+            item.State = state switch
             {
                 CoreWebView2DownloadState.Completed => "completed",
                 CoreWebView2DownloadState.Interrupted => "interrupted",
                 _ => "inProgress"
             };
-            item.InterruptReason = operation.State == CoreWebView2DownloadState.Interrupted
+            item.InterruptReason = state == CoreWebView2DownloadState.Interrupted
                 ? operation.InterruptReason.ToString()
                 : "";
-            if (operation.State == CoreWebView2DownloadState.Completed)
+            if (state == CoreWebView2DownloadState.Completed)
+            {
+                item.Operation = null;
                 item.CompletedUtc = DateTime.UtcNow;
+                try
+                {
+                    if (IsCurrentSession(owner, generation) &&
+                        BrowserDownloadPolicy.IsInWatchedFolder(item.FilePath, GetWatchedFolderPaths()))
+                        ScheduleWatchedFolderRefresh(new FolderRefresh(owner, generation, "download concluído", 1400),
+                            requireAfterRunning: true);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[DoorpiBrowser] Falha ao verificar pastas monitoradas: {ex.Message}");
+                }
+            }
 
             SaveGenericBrowserDownloadHistory();
             UpdateGenericBrowserDownloadsButton();
             RenderGenericBrowserDownloadsPanel();
-            if (operation.State != CoreWebView2DownloadState.InProgress)
+            if (state != CoreWebView2DownloadState.InProgress)
                 OpenGenericBrowserDownloadsPopup();
         }
 

@@ -4,6 +4,11 @@
     --doorpi-shell-motion-panel: 180ms;
     /* Stop desktop surfaces growing after 1080p; reserve a separate step for 4K. */
     --doorpi-shell-unit: clamp(.8px, .05208333vw, 1.1px);
+    /* A área útil já reflete DPI e zoom. A parcela fixa evita que a variação
+       do viewport anule o zoom. A largura extra de um ultrawide não amplia a UI. */
+    --doorpi-menu-extent: min(1vw, 1.77778vh);
+    --doorpi-menu-base: clamp(.8px, .4px + var(--doorpi-menu-extent) / 32, 1.1px);
+    --doorpi-menu-unit: clamp(var(--doorpi-menu-base), var(--doorpi-menu-extent) / 16 - .5px, 1.7px);
     --doorpi-shell-ink: #f3f3fa;
     --doorpi-shell-muted: #bbc0d0;
     --doorpi-shell-accent: #b9b2ed;

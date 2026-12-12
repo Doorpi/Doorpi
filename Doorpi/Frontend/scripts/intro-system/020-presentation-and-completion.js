@@ -155,7 +155,9 @@
         // same short dissolve as completion instead of tearing away the cover.
         const pickerReady = isElementReady(document.getElementById('doorpiUserPicker'));
         const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-        const fadeMs = reducedMotion || immediate ? 0 : Math.max(0, Number(state.config?.exitFadeMs ?? (pickerReady ? 320 : 520)));
+        const fadeMs = reducedMotion || immediate ? 0
+            : reason === 'skip' ? 180
+            : Math.max(0, Number(state.config?.exitFadeMs ?? (pickerReady ? 320 : 520)));
         const fromHandoff = state.config?.revealOnHandoff && reason === 'message';
         window._doorpiIntroInputBlockUntil = performance.now() + fadeMs + 450;
 

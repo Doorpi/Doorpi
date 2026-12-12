@@ -73,7 +73,13 @@
 }
 
 .home-library-rail .card .title {
-    padding: 0 clamp(8px, .7vw, 13px) clamp(8px, .7vw, 13px);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    margin: 0 clamp(8px, .7vw, 13px) clamp(8px, .7vw, 13px);
+    padding: 0;
     font-size: max(12px, calc(14 * var(--doorpi-shell-unit)));
     color: var(--doorpi-text-primary);
     text-align: center;

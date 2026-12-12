@@ -407,6 +407,11 @@ public partial class MainWindow
 
         if (!committed) return;
 
+        // Horas jogadas precisam chegar ao Social sem depender de outro evento
+        // (trocar de perfil, abrir configurações etc.). O snapshot é debounced
+        // e o digest evita reenvios quando nada mudou.
+        if (updatedTotalPlaytimeMinutes > 0)
+            ScheduleSocialSync(currentUserId);
 
         DeleteActiveGameplayJournal();
         lock (_sessionPlaytimeLock)

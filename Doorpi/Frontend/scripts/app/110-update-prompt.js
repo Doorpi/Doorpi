@@ -3,6 +3,7 @@
         let latestStatus = null;
         let retryTimer = 0;
         let isVisible = false;
+        let returnFocus = null;
 
         function esc(value) {
             return String(value ?? '')
@@ -99,7 +100,7 @@
             badge.id = 'doorpiUpdateBadge';
             badge.className = 'doorpi-update-badge';
             badge.type = 'button';
-            badge.tabIndex = 0;
+            badge.tabIndex = -1;
             badge.innerHTML = `
                 <span class="doorpi-update-badge-dot"></span>
                 <span class="doorpi-update-badge-text">${t('updateBadgeText')}</span>
@@ -134,6 +135,8 @@
             prompt.setAttribute('role', 'dialog');
             prompt.setAttribute('aria-modal', 'true');
             prompt.setAttribute('aria-labelledby', 'doorpiUpdatePromptTitle');
+            prompt.setAttribute('aria-describedby', 'doorpiUpdatePromptSubtitle');
+            prompt.inert = true;
             prompt.innerHTML = `
                 <div class="doorpi-update-shell">
                     <div class="doorpi-update-header">
@@ -166,26 +169,6 @@
                 hide(true);
             });
 
-            prompt.addEventListener('keydown', (e) => {
-                if (!isVisible) return;
-                const buttons = Array.from(prompt.querySelectorAll('button'))
-                    .filter(btn => !btn.hidden && !btn.disabled);
-                const current = buttons.indexOf(document.activeElement);
-                if (e.key === 'Escape' || e.key === 'Backspace') {
-                    e.preventDefault();
-                    if (latestStatus?.forceUpdate) return;
-                    dismissCurrentTarget();
-                    hide(true);
-                    return;
-                }
-                if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-                    e.preventDefault();
-                    const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
-                    const next = buttons[(Math.max(0, current) + dir + buttons.length) % buttons.length];
-                    next?.focus();
-                }
-            });
-
             return prompt;
         }
 
@@ -197,7 +180,7 @@
         function focusPromptPrimary() {
             const prompt = ensurePrompt();
             const active = document.activeElement;
-            if (prompt.contains(active)) return;
+            if (!isVisible || (prompt.contains(active) && !active.disabled && !active.hidden)) return;
             prompt.querySelector('#doorpiUpdateStartBtn')?.focus({ preventScroll: true });
         }
 
@@ -212,6 +195,7 @@
             e.preventDefault();
             e.stopImmediatePropagation();
 
+            if (e.repeat && ['Escape', 'Backspace', 'Enter', ' '].includes(e.key)) return true;
             if (e.key === 'Escape' || e.key === 'Backspace') {
                 if (latestStatus?.forceUpdate) {
                     focusPromptPrimary();
@@ -222,10 +206,14 @@
                 return true;
             }
 
+            if (e.key === 'Tab') {
+                buttons[(current + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+                return true;
+            }
             if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
                 const dir = (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 1;
                 const idx = current >= 0 ? current : 0;
-                buttons[(idx + dir + buttons.length) % buttons.length]?.focus({ preventScroll: true });
+                buttons[Math.max(0, Math.min(buttons.length - 1, idx + dir))]?.focus();
                 return true;
             }
 
@@ -284,10 +272,10 @@
 
             if (versions) {
                 const doorpi = status.doorpiUpdateAvailable
-                    ? `<span>Doorpi ${esc(status.localDoorpiVersion || '--')} -> ${esc(status.remoteDoorpiVersion || '--')}</span>`
+                    ? `<span>Doorpi ${esc(status.localDoorpiVersion || '--')} → ${esc(status.remoteDoorpiVersion || '--')}</span>`
                     : '';
                 const updater = status.updaterUpdateAvailable
-                    ? `<span>Updater ${esc(status.localUpdaterVersion || '--')} -> ${esc(status.remoteUpdaterVersion || '--')}</span>`
+                    ? `<span>Updater ${esc(status.localUpdaterVersion || '--')} → ${esc(status.remoteUpdaterVersion || '--')}</span>`
                     : '';
                 versions.innerHTML = [doorpi, updater].filter(Boolean).join('');
             }
@@ -307,6 +295,8 @@
             window.DoorpiProfileSync?.deferConflictForUpdate?.();
             renderPrompt();
             const prompt = ensurePrompt();
+            if (!isVisible) returnFocus = document.activeElement;
+            prompt.inert = false;
             isVisible = true;
             prompt.classList.add('is-visible');
             document.body.classList.add('doorpi-update-modal-open');
@@ -320,17 +310,25 @@
 
         function hide(refocus = false, resumeProfileConflict = true) {
             const prompt = document.getElementById('doorpiUpdatePrompt');
+            const origin = returnFocus;
+            returnFocus = null;
             isVisible = false;
+            if (prompt) prompt.inert = true;
             prompt?.classList.remove('is-visible');
             document.body.classList.remove('doorpi-update-modal-open');
             window.updateDoorpiQuickMenuAvailability?.();
-            if (refocus) setTimeout(() => recoverGlobalFocus?.(), 60);
+            if (refocus) {
+                if (origin?.isConnected && origin.offsetWidth && origin !== document.body)
+                    origin.focus({ preventScroll: true });
+                if (document.activeElement === document.body || prompt?.contains(document.activeElement))
+                    recoverGlobalFocus?.();
+            }
             if (resumeProfileConflict) window.DoorpiProfileSync?.resumePendingConflict?.();
         }
 
         function evaluate() {
             if (!hasUpdate(latestStatus)) {
-                hide(false);
+                hide(isVisible);
                 return;
             }
             updateBadge();
@@ -370,6 +368,17 @@
             setStatus,
             evaluate,
             show: () => show(true),
+            back() {
+                if (!isVisible || latestStatus?.forceUpdate) return;
+                dismissCurrentTarget();
+                hide(true);
+            },
+            confirm() {
+                if (!isVisible) return;
+                const button = ensurePrompt().querySelector('button:focus:not(:disabled):not([hidden])');
+                if (button) button.click();
+                else focusPromptPrimary();
+            },
             hide: () => hide(true),
             hasPendingUpdate: () => hasUpdate(latestStatus) && (
                 !!latestStatus?.forceUpdate || targetKey(latestStatus) !== dismissedTarget()

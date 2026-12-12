@@ -663,16 +663,88 @@
     .emulator-open-btn { grid-column: 1 / -1; }
 }
 
-#emulatorDiscSelector .emulator-disc-option:focus,
-#emulatorDiscSelector .emulator-disc-option:hover {
-    outline: none;
-    border-color: rgba(255, 255, 255, 0.88) !important;
-    background: rgba(255, 255, 255, 0.16) !important;
-    box-shadow: 0 0 0 3px rgba(116, 157, 255, 0.22);
-    transform: translateX(3px);
+#emulatorDiscSelector {
+    position: fixed;
+    inset: 0;
+    z-index: 10050;
+    display: grid;
+    place-items: center;
+    background: rgb(4 6 11 / .70);
 }
-
-#emulatorDiscSelector button {
-    transition: border-color 120ms ease, background 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+.disc-picker {
+    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+    width: min(90vw, 44em);
+    max-height: 86vh;
+    display: flex;
+    gap: 1.5em;
+    padding: 1.6em;
+    background: var(--doorpi-shell-surface);
+    border-radius: var(--doorpi-shell-radius);
+    border: 1px solid var(--doorpi-shell-edge);
+    color: var(--doorpi-shell-ink);
 }
-
+.disc-picker > img {
+    align-self: start;
+    width: min(26%, 32vh);
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: .45em;
+}
+.disc-picker-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.disc-picker-body > span { color: var(--doorpi-shell-muted); }
+.disc-picker-body h2 {
+    flex: none;
+    margin: .2em 0 .65em;
+    font-size: 1.5em;
+    font-weight: 620;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+}
+.disc-picker-list {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: .3em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: .3em;
+    padding: .25em;
+    margin: -.25em;
+}
+.disc-picker button {
+    display: flex;
+    align-items: center;
+    gap: 1em;
+    font: inherit;
+    padding: .72em .85em;
+    border: 1px solid transparent;
+    border-radius: .34em;
+    background: rgb(255 255 255 / .055);
+    color: inherit;
+    cursor: pointer;
+}
+.disc-picker strong { flex: none; font-weight: 600; }
+.disc-picker .emulator-disc-option span {
+    font-size: .86em;
+    color: var(--doorpi-shell-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#emulatorDiscSelectorCancel { margin-top: 1em; align-self: flex-end; }
+.disc-picker button:hover { background: var(--doorpi-shell-focus-fill); }
+.disc-picker button:focus {
+    outline: 2px solid transparent;
+    background: var(--doorpi-shell-focus);
+    color: #10111d;
+}
+.disc-picker .emulator-disc-option:focus span { color: #373948; }
+#emulatorDiscSelectorCancel:focus .gp-hint {
+    background: transparent !important;
+    border-color: currentColor !important;
+    color: inherit !important;
+    box-shadow: none !important;
+}
+@media (max-width: 720px) {
+    .disc-picker > img { display: none; }
+}

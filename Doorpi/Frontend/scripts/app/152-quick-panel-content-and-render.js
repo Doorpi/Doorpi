@@ -59,11 +59,14 @@
             const el = document.activeElement;
             if (!el?.closest?.('#doorpiQuickPanel')) return null;
             if (el.matches('.dq-release-notes')) return '.dq-release-notes';
+            if (el.dataset?.updaterId) return `[data-action="${el.dataset.action}"][data-updater-id="${CSS.escape(el.dataset.updaterId)}"]`;
             if (el.dataset?.action) return `[data-action="${el.dataset.action}"]`;
             if (el.dataset?.updateView) return `[data-update-view="${el.dataset.updateView}"]`;
             if (el.dataset?.storageView) return `[data-storage-view="${el.dataset.storageView}"]`;
             if (el.dataset?.storageRoot) return `[data-storage-root="${CSS.escape(el.dataset.storageRoot)}"]`;
             if (el.dataset?.storageCategory) return `[data-storage-category="${CSS.escape(el.dataset.storageCategory)}"]`;
+            if (el.dataset?.storageOpenCategory) return `[data-storage-open-category="${CSS.escape(el.dataset.storageOpenCategory)}"]`;
+            if (el.matches('[data-storage-open-programs]')) return '[data-storage-open-programs]';
             if (el.matches('[data-storage-program-search]')) return '[data-storage-program-search]';
             if (el.dataset?.storageProgram) return `[data-storage-program="${CSS.escape(el.dataset.storageProgram)}"]`;
             if (el.dataset?.cancelStorageProgram) return `[data-cancel-storage-program="${CSS.escape(el.dataset.cancelStorageProgram)}"]`;
@@ -149,6 +152,7 @@
                 window.DoorpiControls?.open?.();
                 return;
             }
+            if (section === 'storage' && !sameSection) storageView = 'overview';
             if (section === 'connectivity' && !sameSection) connectivityView = 'hub';
             if (section === 'updates' && !sameSection) updateView = 'hub';
             if (section === 'screenshots') {
@@ -158,8 +162,9 @@
                 return;
             }
             depth = 'content';
-            if (sameSection && depth === 'content') {
-                const target = document.getElementById('doorpiQuickPanel')?.querySelector(contentFocusFor(section));
+            if (sameSection) {
+                const overlay = document.getElementById('doorpiQuickPanel');
+                const target = contentTarget(overlay.querySelector('.dq-content'), overlay.dataset.returnFocus);
                 if (target) {
                     target.focus();
                     return;
@@ -169,8 +174,21 @@
             requestSectionStatusAfterPaint(section);
         }
 
+        function contentTarget(root, selector) {
+            if (!root) return null;
+            const enabled = query => query && [...root.querySelectorAll(query)]
+                .find(el => !el.disabled && !el.hidden && !el.closest('[hidden],[inert]') && el.tabIndex >= 0);
+            const action = enabled(selector) || enabled(contentFocusFor(section));
+            if (action) return action;
+            // Keep focus inside loading or unavailable pages until a control becomes ready.
+            const heading = root.querySelector('h1');
+            if (heading) heading.tabIndex = -1;
+            return heading;
+        }
+
         function render(focusSelector) {
             const overlay = ensure();
+            delete overlay.dataset.returnFocus;
             overlay.classList.toggle('is-menu-only', !section);
             const previousNotes = overlay.querySelector('.dq-release-notes');
             const notesOffset = previousNotes?.scrollTop || 0;
@@ -183,12 +201,14 @@
                 sidebarEl.addEventListener('animationend', () => overlay.classList.add('has-opened'), { once: true });
             }
             const requested = focusSelector ? overlay.querySelector(focusSelector) : null;
-            const target = requested && !requested.disabled && !requested.hidden ? requested :
-                overlay.querySelector('.dq-tab.active, .dq-menu-btn.active') || overlay.querySelector('button');
+            const target = requested?.matches('.dq-menu-btn') ? requested :
+                contentTarget(overlay.querySelector('.dq-content'), focusSelector) || overlay.querySelector('button');
             requestAnimationFrame(() => {
                 const executionLockOpen = document.getElementById('gameLaunchOverlay')
                     ?.classList.contains('execution-lock-visible');
-                if (!window.isSessionConflictPopupOpen?.() && !executionLockOpen) target?.focus();
+                if (!api.isOpen() || window.isSessionConflictPopupOpen?.() || executionLockOpen) return;
+                if (target?.isConnected) target.focus();
+                else if (document.activeElement === document.body) contentTarget(overlay.querySelector('.dq-content'), focusSelector)?.focus();
             });
         }
 

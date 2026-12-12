@@ -13,20 +13,24 @@
             window.DoorpiSoundUI?.bind?.(root, 'quick', focusSelector => render(focusSelector));
         }
 
-        function patchBluetoothContent() {
+        function replaceDeviceContent(markup, bind) {
             const overlay = document.getElementById('doorpiQuickPanel');
             const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'connectivity' || connectivityView !== 'bluetooth') return;
+            if (!current || !api.isOpen()) return;
+            const restore = current.contains(document.activeElement);
             const focusSelector = currentFocusSelector();
             const template = document.createElement('template');
-            template.innerHTML = bluetoothContent().trim();
+            template.innerHTML = markup().trim();
             const next = template.content.firstElementChild;
             current.replaceWith(next);
-            wireBluetooth(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.bluetooth-focus');
-                target?.focus();
-            });
+            bind(next);
+            // A status refresh must not pull the cursor back from the sidebar or a modal.
+            if (restore && document.activeElement === document.body) contentTarget(next, focusSelector)?.focus();
+        }
+
+        function patchBluetoothContent() {
+            if (section === 'connectivity' && connectivityView === 'bluetooth')
+                replaceDeviceContent(bluetoothContent, wireBluetooth);
         }
 
         function scheduleBluetoothContentPatch(immediate = false) {
@@ -45,35 +49,12 @@
         }
 
         function patchWifiContent() {
-            const overlay = document.getElementById('doorpiQuickPanel');
-            const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'connectivity' || connectivityView !== 'wifi') return;
-            const focusSelector = currentFocusSelector();
-            const template = document.createElement('template');
-            template.innerHTML = wifiContent().trim();
-            const next = template.content.firstElementChild;
-            current.replaceWith(next);
-            wireWifi(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.wifi-focus');
-                target?.focus();
-            });
+            if (section === 'connectivity' && connectivityView === 'wifi')
+                replaceDeviceContent(wifiContent, wireWifi);
         }
 
         function patchSoundContent() {
-            const overlay = document.getElementById('doorpiQuickPanel');
-            const current = overlay?.querySelector('.dq-content');
-            if (!current || section !== 'sound') return;
-            const focusSelector = currentFocusSelector();
-            const template = document.createElement('template');
-            template.innerHTML = soundContent().trim();
-            const next = template.content.firstElementChild;
-            current.replaceWith(next);
-            wireSound(next);
-            requestAnimationFrame(() => {
-                const target = (focusSelector && next.querySelector(focusSelector)) || next.querySelector('.sound-focus');
-                target?.focus();
-            });
+            if (section === 'sound') replaceDeviceContent(soundContent, wireSound);
         }
 
         function wireStorageCategoryButtons(root) {
@@ -139,6 +120,9 @@
             const categories = Array.isArray(drive.categories) ? drive.categories : [];
             const consoleList = contentEl.querySelector('.dq-storage-console-list');
             if (consoleList) {
+                const previous = consoleList.querySelectorAll('[data-storage-overview-category]');
+                if (previous.length !== categories.length || categories.some((item, i) => item.key !== previous[i].dataset.storageOverviewCategory))
+                    return false;
                 const categoryMap = new Map(categories.map(category => [category?.key || '', category]));
                 consoleList.querySelectorAll('[data-storage-overview-category]').forEach(row => {
                     const category = categoryMap.get(row.dataset.storageOverviewCategory || '');
@@ -231,16 +215,20 @@
             const total = contentEl.querySelector('[data-storage-program-total]');
             if (count) count.textContent = `${programs.length} ${programs.length === 1 ? 'programa' : 'programas'}`;
             if (total) total.textContent = storageSizeText(bytes, 'Tamanho não informado');
-            const focusedId = document.activeElement?.closest?.('.dq-program-row')?.querySelector('[data-storage-program]')?.dataset.storageProgram || '';
+            const focusedRow = document.activeElement?.closest?.('.dq-program-row');
+            const focusedId = focusedRow?.querySelector('[data-storage-program]')?.dataset.storageProgram || '';
+            const focusedIndex = focusedRow ? Array.from(list.children).indexOf(focusedRow) : -1;
+            const selector = focusedRow && currentFocusSelector();
             const scrollTop = resetScroll ? 0 : list.scrollTop;
             list.innerHTML = storageProgramListMarkup(programs);
             list.scrollTop = scrollTop;
-            if (focusedId) requestAnimationFrame(() => {
-                const next = list.querySelector(`[data-storage-program="${CSS.escape(focusedId)}"]`)
-                    || list.querySelector('[data-storage-program]')
+            if (focusedId && document.activeElement === document.body) {
+                const next = (selector && list.querySelector(selector + ':not(:disabled)'))
+                    || list.querySelector(`[data-storage-program="${CSS.escape(focusedId)}"]`)
+                    || list.children[Math.min(focusedIndex, programs.length - 1)]?.querySelector('[data-storage-program]')
                     || contentEl.querySelector('[data-storage-program-search]');
                 next?.focus();
-            });
+            }
             return true;
         }
 
@@ -252,7 +240,6 @@
             if (icon) icon.innerHTML = iconSvg('refresh', 'dq-spin');
             const sub = document.getElementById('doorpiQuickPanel')?.querySelector('.dq-sub');
             if (sub && message) sub.textContent = message;
-            btn.focus();
         }
 
         function patchCheckingStatus(kind, status) {

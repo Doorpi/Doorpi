@@ -26,6 +26,7 @@ public partial class MainWindow
 
     private string BootPresentationScript() =>
         IntroChoiceScript() +
+        $"window.__doorpiSocialEnabled = {(SocialEnabled ? "true" : "false")}; " +
         $"window.__doorpiBootstrapManaged = {((BootSessionClient.IsPresentationManaged || _useNativeBootIntro) ? "true" : "false")}; " +
         $"window.__doorpiSkipBootIntro = {((BootSessionClient.SkipIntro || Volatile.Read(ref _bootInteractiveReady) == 1) ? "true" : "false")}; " +
         $"window.__doorpiPresentationReleased = {(Volatile.Read(ref _bootInteractiveReady) == 1 ? "true" : "false")};";

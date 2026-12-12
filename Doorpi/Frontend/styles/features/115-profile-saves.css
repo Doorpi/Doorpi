@@ -9,7 +9,7 @@
     border: 1px solid var(--doorpi-shell-edge);
     border-radius: var(--doorpi-shell-radius);
     box-shadow: 0 20px 65px rgb(0 0 0 / .36);
-    font-size: max(17px, calc(20 * var(--doorpi-shell-unit)));
+    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
     text-align: start;
 }
 
@@ -74,9 +74,13 @@
 .profile-save-action strong { font-weight: 620; }
 .profile-save-action small { margin-top: .16em; font-size: .84em; color: var(--doorpi-shell-muted); }
 .profile-save-action.is-danger strong { color: #efb5af; }
-.profile-save-dialog .profile-save-action:focus-visible {
-    background: var(--doorpi-shell-focus-fill);
-    outline: 2px solid var(--doorpi-shell-focus);
+.profile-save-action:hover { border-color: var(--doorpi-shell-muted); }
+.profile-save-action:focus small { color: #373948; }
+.profile-save-action.is-danger:focus strong { color: #831d29; }
+.profile-save-dialog .profile-save-action:focus {
+    background: var(--doorpi-shell-focus);
+    color: #10111d;
+    outline: 2px solid transparent;
     outline-offset: 1px;
 }
 

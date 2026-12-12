@@ -47,6 +47,40 @@
             return best;
         }
 
+        function handleQuickFocus(event) {
+            const overlay = event.currentTarget;
+            const target = event.target;
+            if (!(target instanceof HTMLElement)) return;
+            if (target.closest('.dq-sidebar')) {
+                depth = 'menu';
+                return;
+            }
+            if (!target.closest('.dq-content')) return;
+            depth = 'content';
+            overlay.dataset.returnFocus = currentFocusSelector() || '';
+            requestAnimationFrame(() => {
+                if (target !== document.activeElement) return;
+                const programList = target.closest('.dq-storage-vertical-list');
+                if (programList) {
+                    const row = target.closest('.dq-program-row');
+                    const itemRect = (row && row.offsetHeight <= programList.clientHeight ? row : target).getBoundingClientRect();
+                    const listRect = programList.getBoundingClientRect();
+                    const maxScroll = Math.max(0, programList.scrollHeight - programList.clientHeight);
+                    const top = Math.max(0, Math.min(maxScroll,
+                        programList.scrollTop + itemRect.top - listRect.top
+                        - (programList.clientHeight - itemRect.height) / 2));
+                    programList.scrollTop = top;
+                    return;
+                }
+                const screenshotCard = target.closest('.shot-game-card, .shot-photo-card, [data-shot-back-games], [data-shot-folder]');
+                if (screenshotCard) {
+                    window.DoorpiScreenshotGallery?.revealFocus?.(screenshotCard);
+                    return;
+                }
+                target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+            });
+        }
+
         function wire(overlay) {
             window.DoorpiScreenshotGallery?.wire?.(overlay.querySelector('.dq-screenshot-shell'), 'quick');
             wireBluetooth(overlay.querySelector('.dq-content'));
@@ -61,29 +95,7 @@
                     patchStorageProgramsList(true);
                 });
             }
-            overlay.onfocusin = event => {
-                const target = event.target;
-                if (!(target instanceof HTMLElement) || !target.closest('.dq-content')) return;
-                requestAnimationFrame(() => {
-                    const programList = target.closest('.dq-storage-vertical-list');
-                    if (programList) {
-                        const itemRect = target.getBoundingClientRect();
-                        const listRect = programList.getBoundingClientRect();
-                        const maxScroll = Math.max(0, programList.scrollHeight - programList.clientHeight);
-                        const top = Math.max(0, Math.min(maxScroll,
-                            programList.scrollTop + itemRect.top - listRect.top
-                            - (programList.clientHeight - itemRect.height) / 2));
-                        programList.scrollTop = top;
-                        return;
-                    }
-                    const screenshotCard = target.closest('.shot-game-card, .shot-photo-card, [data-shot-back-games], [data-shot-folder]');
-                    if (screenshotCard) {
-                        window.DoorpiScreenshotGallery?.revealFocus?.(screenshotCard);
-                        return;
-                    }
-                    target.scrollIntoView?.({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-                });
-            };
+            overlay.addEventListener('focusin', handleQuickFocus);
             overlay.querySelectorAll('[data-section]').forEach(btn => {
                 btn.addEventListener('click', () => {
                     enterSection(btn.dataset.section || 'updates');

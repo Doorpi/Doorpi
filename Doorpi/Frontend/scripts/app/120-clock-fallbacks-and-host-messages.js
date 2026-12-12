@@ -868,6 +868,7 @@
                         const input = document.getElementById('webAppUrlInput');
                         if (input) {
                             input.value = data.text.trim();
+                            input.dispatchEvent(new Event('input', { bubbles: true }));
                             setTimeout(() => document.getElementById('btnAddWebApp')?.focus(), 80);
                         }
                     }

@@ -97,6 +97,7 @@
         });
     }
 
+    let _settingsHomeReturn = null;
     function _renderSettings(body) {
         body.classList.toggle('settings-home-active', !_settingsSubView);
         if (_settingsSubView === 'personalization') { _renderPersonalization(body); return; }
@@ -115,9 +116,13 @@
         const svgUpdate = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v6h-6"/></svg>`;
         const svgExt = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`;
 
+        const icon = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+        const svgTheme = icon('<path d="M12 3a9 9 0 0 0 0 18c1.7 0 2.3-1.4 1.5-2.7C12 16 13 14 15.5 14H18c2 0 3-1.6 3-3.5C21 6.4 17 3 12 3Z"/><circle cx="7" cy="12" r=".8"/><circle cx="10" cy="8" r=".8"/><circle cx="15" cy="8" r=".8"/>');
+        const svgCapture = icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="9" r="1.5"/>');
+        const svgPermissions = icon('<path d="m12 2 8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5l8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>');
         const entries = [
             {
-                id: 'setThemes', group: 'Experiência', icon: svgVideo,
+                id: 'setThemes', group: 'Experiência', icon: svgTheme,
                 title: 'Personalização do sistema', short: 'Temas, introdução e som de conquistas',
                 description: 'Escolha o que aparece ao ligar o Doorpi e personalize o visual da interface.',
                 scope: ['Introdução', 'Vídeo personalizado', 'Temas', 'Som de conquistas'], action: 'personalization'
@@ -139,7 +144,7 @@
                 action: 'controls'
             },
             {
-                id: 'setScreenshots', group: 'Experiência', icon: svgVideo,
+                id: 'setScreenshots', group: 'Experiência', icon: svgCapture,
                 title: _t('screenshotGalleryTitle', 'Galeria de capturas'),
                 short: _t('screenshotGalleryShort', 'Capturas de gameplay agrupadas por jogo'),
                 description: _t('screenshotGalleryDescription', 'Revise, organize e remova capturas feitas durante suas partidas.'),
@@ -187,7 +192,7 @@
                 action: 'updates'
             },
             {
-                id: 'setWebPermissions', group: 'Sistema', icon: svgUser,
+                id: 'setWebPermissions', group: 'Sistema', icon: svgPermissions,
                 title: _t('webPermissionsTitle', 'Permissões dos apps'),
                 short: _t('webPermissionsShort', 'Câmera e microfone por aplicativo e site'),
                 description: _t('webPermissionsDescription', 'Câmera e microfone autorizados ou bloqueados neste perfil. Streamings integrados, localização e notificações continuam bloqueados.'),
@@ -227,24 +232,33 @@
             </div>`;
 
         const preview = body.querySelector('#navSettingsHomePreview');
+        const list = body.querySelector('.nav-settings-home-nav');
         const renderPreview = entry => {
-            if (!preview || !entry) return;
+            if (!preview || !entry || preview.dataset.entry === entry.id) return;
+            preview.dataset.entry = entry.id;
             preview.innerHTML = `
                 <div class="nav-settings-home-preview-main">
-                    <div class="nav-settings-home-preview-icon">${entry.icon}</div>
-                    <span class="nav-settings-home-kicker">${entry.group}</span>
+                    <div class="nav-settings-home-preview-icon" aria-hidden="true">${entry.icon}</div>
                     <h3>${entry.title}</h3>
                     <p>${entry.description}</p>
                     <div class="nav-settings-home-scope">
                         ${entry.scope.map(item => `<span>${item}</span>`).join('')}
                     </div>
                 </div>
-                <div class="nav-settings-home-action"><kbd>A</kbd><span>Abrir configuração</span></div>`;
+                ${_settingsActionHints()}`;
         };
 
         // Groups determine the displayed order; navigation must use that same order.
         const entriesById = new Map(entries.map(entry => [entry.id, entry]));
         _contentItems = Array.from(body.querySelectorAll('.nav-settings-home-item'));
+        if (_settingsHomeReturn && _sameId(_settingsHomeReturn.user, _menuDataUserId)) {
+            const index = _contentItems.findIndex(item => item.id === _settingsHomeReturn.id);
+            if (index >= 0) {
+                _contentIdx = index;
+                list.scrollTop = _settingsHomeReturn.scroll;
+            }
+        }
+        _settingsHomeReturn = null;
         renderPreview(entriesById.get(_contentItems[Math.max(0, Math.min(_contentItems.length - 1, _contentIdx))]?.id));
 
         const openSystemDetail = detail => {
@@ -252,7 +266,8 @@
             _settingsSubView = 'system';
             _systemSubView = detail;
             if (detail === 'updates') _systemUpdatesSubView = 'hub';
-            _contentIdx = detail === 'updates' ? 1 : 0;
+            if (detail === 'storage') _storageView = 'overview';
+            _contentIdx = detail === 'video' ? 2 : 1;
             _renderContent('settings');
             _updateContentFocus();
         };
@@ -260,13 +275,20 @@
         _contentItems.forEach((button, index) => {
             const entry = entriesById.get(button.id);
             button.addEventListener('focus', () => renderPreview(entry));
-            button.addEventListener('mouseenter', () => {
+            button.addEventListener('mousemove', () => {
+                if (!_topbarFocus && _contentIdx === index) return;
                 _topbarFocus = false;
                 _contentIdx = index;
-                renderPreview(entry);
                 _updateContentFocus();
             });
             button.addEventListener('click', () => {
+                if (_topbarFocus || _contentIdx !== index) {
+                    _contentIdx = index;
+                    _setTopbarFocus(false);
+                }
+                if (entry.action !== 'controls') {
+                    _settingsHomeReturn = { id: entry.id, user: _menuDataUserId, scroll: list.scrollTop };
+                }
                 switch (entry.action) {
                     case 'personalization':
                         _startPersonalization(false);

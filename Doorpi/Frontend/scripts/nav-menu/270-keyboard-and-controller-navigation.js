@@ -92,6 +92,7 @@
     };
 
     document.addEventListener('keydown', e => {
+        if (window.DoorpiSocialUi?.isOpen() && !window._vkbIsOpen) return;
         if (window.isDoorpiFileBrowserOpen?.()) return;
         // Modais de sincronizacao ficam acima do nav-menu e recebem a navegacao primeiro.
         // O controlador global trata as setas; nao as consuma neste listener de captura.
@@ -131,6 +132,7 @@
         }
 
         if (window._vkbIsOpen) {
+            if (e.key === 'Tab' && e.target?.closest?.('.vkb-overlay')) return;
             e.preventDefault();
             e.stopImmediatePropagation();
             if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
@@ -189,39 +191,23 @@
     }, true);
 
     function _accountDirectionTarget(current, key) {
-        const back = document.getElementById('setBack');
-        const first = document.querySelector('[data-art-part=avatar]');
-        if (current === back) return key === 'ArrowDown' ? first : null;
-        const column = current?.closest('.nav-profile-avatar-sec,.nav-profile-fields');
-        if (!column) return null;
-        const panels = Array.from(column.parentElement.children);
-        const other = panels.find(panel => panel !== column);
-        const stacked = other.getBoundingClientRect().top >= column.getBoundingClientRect().bottom ||
-            column.getBoundingClientRect().top >= other.getBoundingClientRect().bottom;
-        const controls = _contentItems.filter(item => item !== back && (stacked || column.contains(item)));
-        // Within a column, overlapping controls belong to the same visual row.
-        const rows = [];
-        for (const item of controls) {
-            const rect = item.getBoundingClientRect();
-            let row = rows.find(r => rect.top < r.bottom - 2 && rect.bottom > r.top + 2);
-            if (!row) rows.push(row = {top:rect.top,bottom:rect.bottom,items:[]});
-            row.items.push(item);
+        if (!current) return null;
+        const back = _contentItems[0];
+        if (current === back) return key === 'ArrowDown' ? _contentItems[1] : null;
+        const rect = current.getBoundingClientRect();
+        const horizontal = key === 'ArrowLeft' || key === 'ArrowRight';
+        const sign = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+        const candidates = [];
+        for (const item of _contentItems) {
+            if (item === current || item === back) continue;
+            const other = item.getBoundingClientRect();
+            const sameRow = Math.min(rect.bottom, other.bottom) - Math.max(rect.top, other.top) > 2;
+            if (sameRow !== horizontal) continue;
+            const distance = sign * (horizontal ? other.left - rect.left : other.top - rect.top);
+            if (distance > 0) candidates.push({item, distance, offset:Math.abs(other.left - rect.left)});
         }
-        rows.sort((a,b)=>a.top-b.top);
-        const index = rows.findIndex(row=>row.items.includes(current));
-        if (index < 0) return null;
-        const row = rows[index].items;
-        const slot = row.indexOf(current);
-        if (key === 'ArrowDown' || key === 'ArrowUp') {
-            const next = rows[index + (key === 'ArrowDown' ? 1 : -1)]?.items;
-            return next ? next[Math.min(slot,next.length-1)] : key === 'ArrowUp' ? back : null;
-        }
-        const right = key === 'ArrowRight';
-        const neighbor = row[slot + (right ? 1 : -1)];
-        if (neighbor || stacked) return neighbor;
-        if (right !== (column === panels[0])) return null;
-        const candidates = _contentItems.filter(item=>other.contains(item));
-        return findSpatialCandidate(candidates,current,right ? 'RIGHT' : 'LEFT') || candidates[0];
+        candidates.sort((a,b) => a.distance - b.distance || a.offset - b.offset);
+        return candidates[0]?.item || (key === 'ArrowUp' ? back : null);
     }
 
     function _navTopbar(key) {
@@ -244,7 +230,7 @@
                             ? _rememberedLibraryContentIndex(catId, actionCount, cards)
                             : 0;
                     } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'account') {
-                        _contentIdx = Math.max(0,_contentItems.findIndex(item=>item.dataset.artPart === 'avatar'));
+                        _contentIdx = Math.min(1, _contentItems.length - 1);
                     } else if (CATS[_catIdx]?.id === 'profile' && _profileSubView !== 'history') {
                         const editIndex = _contentItems.findIndex(item => item?.id === 'btnEditProfileHub');
                         _contentIdx = editIndex >= 0 ? editIndex : 0;
@@ -611,6 +597,11 @@
         }
 
         if (CATS[_catIdx]?.id === 'settings' && _settingsSubView === 'sharing') {
+            if ((key === 'Escape' || key === 'Backspace') && _contentItems[_contentIdx]?.closest('.nav-sharing-panel')) {
+                _contentIdx = _contentItems.indexOf(document.querySelector('.nav-sharing-app.active'));
+                _updateContentFocus();
+                return true;
+            }
             if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
                 const current = _contentItems[_contentIdx];
                 const tabs = Array.from(document.querySelectorAll('.nav-sharing-tab'));
@@ -640,7 +631,7 @@
                     if (key === 'ArrowUp') moveTo(idx > 0 ? apps[idx - 1] : activeTab);
                     else if (key === 'ArrowDown') moveTo(apps[Math.min(apps.length - 1, idx + 1)]);
                     else if (key === 'ArrowLeft') moveTo(document.querySelector('#setBackSharing'));
-                    else if (key === 'ArrowRight') moveTo(modes[0] || toggles[0] || save);
+                    else if (key === 'ArrowRight') moveTo(modes.find(mode => mode.classList.contains('active')) || toggles[0] || save);
                 } else if (current?.classList.contains('nav-sharing-mode')) {
                     const idx = modes.indexOf(current);
                     if (key === 'ArrowUp') moveTo(idx > 0 ? modes[idx - 1] : activeTab);
@@ -651,7 +642,7 @@
                     if (key === 'ArrowLeft') moveTo(idx % 2 ? users[idx - 1] : activeApp);
                     else if (key === 'ArrowRight' && idx % 2 === 0) moveTo(users[idx + 1] || current);
                     else if (key === 'ArrowUp') moveTo(idx >= 2 ? users[idx - 2] : modes[modes.length - 1]);
-                    else if (key === 'ArrowDown') moveTo(users[idx + 2] || save || current);
+                    else if (key === 'ArrowDown') moveTo(users[idx + 2] || (idx % 2 && users[idx + 1]) || save || current);
                 } else if (current?.classList.contains('nav-sharing-toggle')) {
                     const idx = toggles.indexOf(current);
                     if (key === 'ArrowUp') moveTo(idx > 0 ? toggles[idx - 1] : activeTab);
@@ -803,7 +794,7 @@
 
                     if (active === back) {
                         if (key === 'ArrowUp' || key === 'ArrowLeft') _setTopbarFocus(true);
-                        else if (key === 'ArrowDown' || key === 'ArrowRight') moveTo(detailScroll || drives[0] || search || programs[0] || cancel || confirm);
+                        else if (key === 'ArrowDown' || key === 'ArrowRight') moveTo(detailScroll || drives[0] || refresh || openPrograms || search || programs[0] || cancel || confirm);
                         return true;
                     }
 
@@ -847,7 +838,7 @@
                     }
 
                     if (active === openPrograms) {
-                        if (key === 'ArrowUp') moveTo(categories[categories.length - 1] || drives[0] || back);
+                        if (key === 'ArrowUp') moveTo(categories[categories.length - 1] || drives[0] || refresh || back);
                         else if (key === 'ArrowLeft') moveTo(back);
                         return true;
                     }
@@ -1027,6 +1018,7 @@
                 } else if (CATS[_catIdx]?.id === 'profile' && _profileSubView === 'history') {
                     document.getElementById('profileHistoryBack')?.click();
                 } else if (CATS[_catIdx]?.id === 'settings' && _settingsSubView) {
+                    const origin = _settingsSubView;
                     if (_settingsSubView === 'account') {
                         document.getElementById('setBack')?.click();
                         return true;
@@ -1080,7 +1072,7 @@
                         _settingsSubView = (_settingsSubView === 'account' || _settingsSubView === 'sharing') ? 'accountHub' : null;
                         if (_settingsSubView !== 'system') _systemSubView = null;
                     }
-                    _contentIdx = 0;
+                    _contentIdx = origin === 'sound' || origin === 'sharing' ? 2 : 0;
                     _renderContent('settings');
                     _updateContentFocus();
                 } else { _setTopbarFocus(true); }

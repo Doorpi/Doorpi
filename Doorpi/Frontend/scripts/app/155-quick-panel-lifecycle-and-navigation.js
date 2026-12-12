@@ -4,6 +4,7 @@
                 ? initialSection
                 : null;
             section = requestedSection;
+            storageView = 'overview';
             updateView = 'hub';
             connectivityView = 'hub';
             depth = requestedSection ? 'content' : 'menu';
@@ -69,6 +70,11 @@
                 return true;
             }
             if (section === 'storage' && storageView === 'programs') {
+                const expanded = document.querySelector('#doorpiQuickPanel [data-storage-program-detail]');
+                if (expanded && !storageUninstallerIsActive(selectedStorageProgramId)) {
+                    toggleStorageProgramExpansion(document.getElementById('doorpiQuickPanel'), selectedStorageProgramId, false);
+                    return true;
+                }
                 storageView = 'overview';
                 pendingUninstallId = '';
                 render('[data-storage-open-programs]');
@@ -100,9 +106,10 @@
                 return true;
             }
             if (section === 'connectivity' && connectivityView !== 'hub') {
+                const previous = connectivityView;
                 connectivityView = 'hub';
                 depth = 'content';
-                render('.dq-card');
+                render(`[data-connectivity-view="${previous}"]`);
                 return true;
             }
             if (depth === 'content') {
@@ -139,6 +146,15 @@
                 }
             }
             if (section === 'screenshots') return window.DoorpiScreenshotGallery?.moveGalleryFocus?.(direction) === true;
+            // The output action sits below the master slider, but belongs to the right column.
+            if (section === 'sound' && active?.closest('.sound-overview')) {
+                if (direction === 'UP') return true;
+                if (direction === 'DOWN') {
+                    const group = active.closest('.sound-master-panel') ? 'space' : 'control';
+                    active.closest('.sound-main')?.querySelector(`[data-sound-mixer-group="${group}"] .sound-volume-card`)?.focus();
+                    return true;
+                }
+            }
             if (section === 'sound' && window.DoorpiSoundUI?.handleDirection?.('quick', direction)) return true;
             if (section === 'updates' && active?.matches('.dq-release-notes') && (direction === 'DOWN' || direction === 'UP')) {
                 const down = direction === 'DOWN';
@@ -201,7 +217,7 @@
                 const refresh = panel?.querySelector('[data-action="refresh-storage"]');
                 const drives = Array.from(panel?.querySelectorAll('.dq-drive-tab') || []);
                 const activeDrive = panel?.querySelector('.dq-drive-tab.active');
-                const firstCategory = panel?.querySelector('.dq-storage-console-row');
+                const firstCategory = panel?.querySelector('.dq-storage-console-row, .dq-storage-remove-programs');
                 const focusDrive = target => {
                     if (!target) return;
                     target.focus();
@@ -246,7 +262,7 @@
             }
             if (section === 'storage' && active?.classList?.contains('dq-storage-remove-programs') && direction === 'UP') {
                 const rows = Array.from(document.querySelectorAll('#doorpiQuickPanel .dq-storage-console-row'));
-                rows[rows.length - 1]?.focus();
+                (rows.at(-1) || document.querySelector('#doorpiQuickPanel .dq-drive-tab.active'))?.focus();
                 return true;
             }
             if (section === 'storage' && active?.closest?.('.dq-storage-program-manager')) {
@@ -287,7 +303,7 @@
                 }
                 if (direction === 'RIGHT') {
                     const contentItems = getQuickPanelContentItems();
-                    const target = findContentTargetToRight(active, contentItems) || contentItems[0];
+                    const target = findContentTargetToRight(active, contentItems);
                     target?.focus();
                     return true;
                 }

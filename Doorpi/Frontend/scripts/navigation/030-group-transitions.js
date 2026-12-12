@@ -2,11 +2,7 @@ function getGroupTransition(direction, groupName, groups, current) {
     const { sidebar, filters, apps, actions, folderBtns, subtabs, inputs, storeBtns, emulatorItems, emulatorMenus, activeTab } = groups;
     const firstVisible = (arr) => arr.find(el => el.offsetWidth > 0 && el.offsetHeight > 0);
 
-    const bestSidebar = () => {
-        const navigable = sidebar.filter(el => !el.classList.contains('active'));
-        if (_lastFocusedSidebar && navigable.includes(_lastFocusedSidebar)) return _lastFocusedSidebar;
-        return navigable[0] || null;
-    };
+    const bestSidebar = () => sidebar.find(el => el.classList.contains('active')) || firstVisible(sidebar);
 
     const bestFilter = () => {
         const navigableFilters = filters.filter(el => el.offsetWidth > 0 && el.offsetHeight > 0);
@@ -23,7 +19,7 @@ function getGroupTransition(direction, groupName, groups, current) {
 
         if (groupName === 'filter') {
             if (direction === 'UP') return current;
-            if (direction === 'DOWN') return bestApp();
+            if (direction === 'DOWN') return bestApp() || actions[0];
             if (direction === 'LEFT' || direction === 'RIGHT') {
                 const target = findSpatialCandidate(filters, current, direction);
                 if (target) return target;
@@ -31,17 +27,14 @@ function getGroupTransition(direction, groupName, groups, current) {
                 return current;
             }
         }
-        if (groupName === 'app') {
-            if (direction === 'DOWN' || direction === 'RIGHT') return actions[0] ?? null;
-            if (direction === 'LEFT') return bestSidebar();
-            if (direction === 'UP') return bestFilter();
-        }
+        if (groupName === 'app') return direction === 'UP' ? bestFilter() : actions[0];
         if (groupName === 'sidebar') {
             if (direction === 'RIGHT') return bestApp() || bestFilter() || actions[0];
             if (direction === 'DOWN') return bestApp();
             if (direction === 'UP') return bestFilter();
         }
-        if (groupName === 'action' && (direction === 'LEFT' || direction === 'UP')) return bestApp();
+        if (groupName === 'action' && direction === 'LEFT') return bestSidebar();
+        if (groupName === 'action' && direction === 'UP') return bestApp() || bestFilter();
 
     } else if (activeTab === 'view-folders') {
         const bestFolderBtn = () => firstVisible(folderBtns);
@@ -71,7 +64,7 @@ function getGroupTransition(direction, groupName, groups, current) {
         };
 
         if (groupName === 'subtab') {
-            if (direction === 'DOWN') return bestInput() || bestApp();
+            if (direction === 'DOWN') return bestInput() || bestApp() || actions[0];
             if (direction === 'LEFT') return bestSidebar();
         }
         if (groupName === 'input') {
@@ -80,29 +73,26 @@ function getGroupTransition(direction, groupName, groups, current) {
             const isBrowserBtn = current.id === 'btnWebAppBrowser';
 
             if (direction === 'LEFT') {
-                if ((isPasteBtn || isBrowserBtn) && idx > 0) return inputs[idx - 1];
+                if (isBrowserBtn) return inputs[2];
                 return bestSidebar();
             }
             if (direction === 'RIGHT') {
-                if (inputs[idx + 1]) return inputs[idx + 1];
+                if (isPasteBtn) return inputs[3];
                 return null;
             }
             if (direction === 'UP') {
-                if (isPasteBtn || isBrowserBtn) return inputs[0];
+                if (isPasteBtn || isBrowserBtn) return inputs[1];
                 return idx > 0 ? inputs[idx - 1] : bestSubtab();
             }
             if (direction === 'DOWN') {
                 if (idx === 0) return inputs[1];
+                if (idx === 1) return inputs[2];
                 return actions[0];
             }
         }
-        if (groupName === 'app') {
-            if (direction === 'DOWN' || direction === 'RIGHT') return actions[0] ?? null;
-            if (direction === 'LEFT') return bestSidebar();
-            if (direction === 'UP') return bestSubtab();
-        }
+        if (groupName === 'app') return direction === 'UP' ? bestSubtab() : actions[0];
         if (groupName === 'action') {
-            if (direction === 'UP') return inputs[inputs.length - 1] || bestApp() || bestSubtab();
+            if (direction === 'UP') return inputs[3] || bestApp() || bestSubtab();
             if (direction === 'LEFT') return bestSidebar();
         }
         if (groupName === 'sidebar') {

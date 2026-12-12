@@ -24,7 +24,8 @@ public partial class MainWindow
     private BrowserPermissionContext CreateMediaPermissionContext(MediaWebViewProfileIdentity profile, string name, bool genericBrowser, bool utility)
     {
         bool integratedStreaming = _nativeApps.Any(app => app.Id != DoorpiBrowserAppId && app.Id == profile.AppKey);
-        bool registered = LoadMediaApps().Any(app => GetMediaAppKey(app) == profile.AppKey);
+        bool registered = !utility && !genericBrowser && !integratedStreaming &&
+                          LoadMediaApps().Any(app => GetMediaAppKey(app) == profile.AppKey);
         var kind = BrowserPermissionPolicy.Classify(utility, genericBrowser, integratedStreaming, registered);
         return new BrowserPermissionContext(currentUserId, profile.AppKey,
             string.IsNullOrWhiteSpace(name) ? profile.AppKey : name,

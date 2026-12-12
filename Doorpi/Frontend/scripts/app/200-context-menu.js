@@ -3,50 +3,74 @@
     // Context Menu
     // ══════════════════════════════════════════════════════════════════════════
 
+    // Shared by the library menu and the editor. The button text provides the accessible name.
+    const libraryIcons = {
+        play: '<path d="M7 4.5v15L19 12Z" fill="currentColor"/>',
+        stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+        edit: '<path d="m4 16 12-12a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>',
+        saves: '<path d="M4 3h12l5 5v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM7 3v6h8V3M7 21v-8h10v8"/>',
+        remove: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+        trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/>',
+        share: '<circle cx="6" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 10.5 6.8-4m-6.8 7 6.8 4"/>',
+        extensions: '<path d="M4 6h5a3 3 0 1 1 6 0h4v5a3 3 0 1 1 0 6v4h-5a3 3 0 1 0-6 0H4v-5a3 3 0 1 0 0-6Z"/>',
+        folder: '<path d="M3 7V5h7l2 2h9v12H3ZM3 10h18"/>',
+        image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/>',
+        search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+        link: '<path d="m10 14 4-4m-3-3 3-3a4.3 4.3 0 0 1 6 6l-3 3m-4 4-3 3a4.3 4.3 0 0 1-6-6l3-3"/>',
+        back: '<path d="M20 12H4m7-7-7 7 7 7"/>',
+        controls: '<path d="M8 6h8q4 0 5 5l1 6c.4 3-2.5 4-4 2l-3-4H9l-3 4c-1.5 2-4.4 1-4-2l1-6q1-5 5-5ZM6 11h4m-2-2v4m7-2h.1M18 9h.1"/>',
+        bluetooth: '<path d="m5 6 13 11-6 5V2l6 5L5 18"/>'
+    };
+    const libraryIcon = name => `<svg class="library-action-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${libraryIcons[name]}</svg>`;
+
     const _ctxMenu = (() => {
         const el = document.createElement('div');
         el.className = 'context-menu';
         el.setAttribute('role', 'menu');
+        el.setAttribute('aria-labelledby', 'ctxGameName');
         el.innerHTML = `
             <div class="ctx-game-name" id="ctxGameName"></div>
             <button class="ctx-item ctx-primary-action" id="ctxRuntimeAction" role="menuitem">
-                <span class="ctx-icon">▶</span> <span id="ctxRuntimeActionText">${t('ctxStart')}</span>
+                <span class="ctx-icon"></span> <span id="ctxRuntimeActionText">${t('ctxStart')}</span>
             </button>
-            <button class="ctx-item" id="ctxMoreActions" role="menuitem" aria-expanded="false" data-i18n="ctxMoreActions">${t('ctxMoreActions')}</button>
             <button class="ctx-item ctx-toggle-item" id="ctxStoreGamepadControl" role="menuitem">
                 <span id="ctxStoreGamepadControlText">${t('storeDisableGamepadControl')}</span> <span class="ctx-icon"></span>
             </button>
             <button class="ctx-item ctx-toggle-item" id="ctxStoreAutoAdd" role="menuitem">
                 <span id="ctxStoreAutoAddText">${t('storeAutoAddQuickToggle')}</span> <span class="ctx-icon"></span>
             </button>
-            <div class="ctx-separator"></div>
-            <button class="ctx-item" id="ctxExtensions" role="menuitem">
-                <span class="ctx-icon">+</span> <span data-i18n="manageExtensions">${t('manageExtensions')}</span>
+            <button class="ctx-item" id="ctxEdit" role="menuitem">
+                <span class="ctx-icon"></span><span data-i18n="ctxEditName">${t('ctxEditName')}</span>
+            </button>
+            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">
+                ${libraryIcon('saves')}<span data-i18n="profileSavesTitle">${t('profileSavesTitle')}</span>
+            </button>
+            <button class="ctx-item" id="ctxControls" role="menuitem">
+                ${libraryIcon('controls')}<span data-i18n="controlsSettingsTitle">${t('controlsSettingsTitle')}</span>
             </button>
             <button class="ctx-item" id="ctxSharing" role="menuitem">
-                <span class="ctx-icon">=</span> <span data-i18n="accountSharingLabel">${t('accountSharingLabel')}</span>
+                ${libraryIcon('share')}<span data-i18n="navSetSharing">${t('navSetSharing')}</span>
             </button>
-            <div class="ctx-separator"></div>
-            <button class="ctx-item" id="ctxProfileSaves" role="menuitem">${t('profileSavesTitle')}</button>
-            <button class="ctx-item" id="ctxEdit" role="menuitem">
-                <span class="ctx-icon">✎</span> <span data-i18n="ctxEditName">${t('ctxEditName')}</span>
+            <button class="ctx-item" id="ctxExtensions" role="menuitem">
+                ${libraryIcon('extensions')}<span data-i18n="navSetExt">${t('navSetExt')}</span>
+                <span class="update-dot" hidden></span>
             </button>
             <div class="ctx-separator"></div>
             <button class="ctx-item ctx-danger" id="ctxDelete" role="menuitem">
-                <span class="ctx-icon">✕</span> <span data-i18n="ctxRemoveGame">${t('ctxRemoveGame')}</span>
+                ${libraryIcon('remove')} <span data-i18n="ctxRemoveGame">${t('ctxRemoveGame')}</span>
             </button>
             <button class="ctx-item ctx-danger" id="ctxDeleteMediaPermanent" role="menuitem">
-                <span class="ctx-icon">⊘</span> <span>${t('mediaHistoryDeletePermanent')}</span>
+                ${libraryIcon('trash')} <span>${t('mediaHistoryDeletePermanent')}</span>
             </button>
             <div class="ctx-separator" id="ctxScreenshotSeparator"></div>
             <button class="ctx-item" id="ctxScreenshotShareX" role="menuitem" style="display:none">
-                <span class="ctx-icon">𝕏</span> <span>${t('screenshotShareToX')}</span>
+                ${libraryIcon('share')} <span>${t('screenshotShareToX')}</span>
             </button>
             <button class="ctx-item" id="ctxScreenshotMove" role="menuitem" style="display:none">
-                <span class="ctx-icon">↗</span> <span>${t('screenshotMoveToFolder')}</span>
+                ${libraryIcon('folder')} <span>${t('screenshotMoveToFolder')}</span>
             </button>
             <button class="ctx-item ctx-danger" id="ctxScreenshotDelete" role="menuitem" style="display:none">
-                <span class="ctx-icon">✕</span> <span>${t('screenshotDelete')}</span>
+                ${libraryIcon('trash')} <span>${t('screenshotDelete')}</span>
             </button>
         `;
         document.body.appendChild(el);
@@ -60,6 +84,7 @@
 
     function _closeMediaPermanentDialog(options = {}) {
         if (!_mediaPermanentDialog) return false;
+        _ctxMenu.inert = false;
         _mediaPermanentDialog.remove();
         _mediaPermanentDialog = null;
         if (options.restoreFocus !== false) {
@@ -94,7 +119,8 @@
         });
         document.body.appendChild(overlay);
         _mediaPermanentDialog = overlay;
-        requestAnimationFrame(() => cancel.focus());
+        _ctxMenu.inert = true;
+        cancel.focus();
     }
 
     window._doorpiMediaPermanentDialogIsOpen = () => !!_mediaPermanentDialog;
@@ -107,7 +133,8 @@
             event.stopImmediatePropagation();
             const buttons = Array.from(_mediaPermanentDialog.querySelectorAll('button'));
             const current = buttons.indexOf(document.activeElement);
-            buttons[(current + 1 + buttons.length) % buttons.length]?.focus();
+            const delta = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+            buttons[Math.max(0, Math.min(buttons.length - 1, current + delta))]?.focus();
         } else if (event.key === 'Tab') {
             event.preventDefault();
             event.stopImmediatePropagation();
@@ -202,13 +229,13 @@
     }
 
     function _openCtxMenu(card, x, y) {
-        _ctxMenu.classList.remove('ctx-condensed');
+        if (_ctxCard !== card) _ctxCard?.classList.remove('ctx-active');
         _ctxCard = card;
         _ctxReturnKey = _getCtxReturnKey(card);
         _ctxCard.classList.add('ctx-active');
 
 
-        if (typeof applyI18n === 'function') applyI18n();
+        _ctxMenu.querySelector('#ctxProfileSaves span').textContent = t('profileSavesTitle');
         const updateCount = Object.keys(window._pendingExtensionUpdates || {}).length;
 
         const gameId = card.dataset.gameId || card.dataset.appId || card.dataset.appUrl;
@@ -247,6 +274,7 @@
         const storeId = card.dataset.appId || card.dataset.id || card.dataset.appUrl || '';
         const isRunning = window.isCardRuntimeRunning?.(card) === true;
         const ctxEditText = ctxEditBtn?.querySelector('[data-i18n], span:last-child');
+        ctxEditBtn.querySelector('.ctx-icon').innerHTML = libraryIcon(isHistoryCard ? 'image' : 'edit');
         if (ctxEditText) ctxEditText.textContent = t('ctxEditName');
         if (ctxRuntimeBtn && ctxRuntimeText) {
             ctxRuntimeBtn.classList.toggle('ctx-danger', isRunning);
@@ -259,7 +287,7 @@
                 : (isRunning
                     ? (typeof t === 'function' ? t('ctxCloseRunning') : 'Fechar')
                     : (typeof t === 'function' ? t('ctxStart') : 'Iniciar'));
-            ctxRuntimeBtn.querySelector('.ctx-icon').textContent = isRunning ? '×' : '▶';
+            ctxRuntimeBtn.querySelector('.ctx-icon').innerHTML = libraryIcon(isBluetoothDeviceCard ? 'bluetooth' : isRunning ? 'stop' : 'play');
         }
         if (ctxStoreGamepadBtn && ctxStoreGamepadText) {
             const disabled = card.dataset.disableGamepadControl === 'true';
@@ -282,32 +310,23 @@
         const isBrowserMedia = (card.hasAttribute('data-app-id') || card.closest('#mediaGrid')) &&
             ['browser', 'webview'].includes((card.dataset.appType || 'browser').toLowerCase());
 
-        const dotHtml = updateCount > 0
-            ? `<span class="update-dot" style="display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 6px 0px 5px; background:#ff4444; color:#fff; font-size:11px; font-weight:800; line-height:0; letter-spacing:0; border-radius:10px; margin-left:8px; box-shadow: 0 0 10px rgba(255,68,68,0.4); flex-shrink:0; box-sizing:border-box;">${updateCount}</span>`
-            : '';
-
         const ctxExtensionsBtn = _ctxMenu.querySelector('#ctxExtensions');
+        const badge = ctxExtensionsBtn.querySelector('.update-dot');
+        badge.hidden = !updateCount;
+        badge.textContent = updateCount ? String(updateCount) : '';
 
-        if (ctxExtensionsBtn) {
-            // Recria o conteúdo completo para garantir que o span será inserido
-            const btnText = t('manageExtensions');
-            ctxExtensionsBtn.innerHTML = `
-                <span class="ctx-icon">+</span> 
-                <span>${escapeHtml(btnText)}</span>
-                ${dotHtml}
-            `;
-            console.log("DEBUG: innerHTML do botão:", ctxExtensionsBtn.innerHTML);
-        }
         let ctxCloseBtn = _ctxMenu.querySelector('#ctxClose');
         if (!ctxCloseBtn) {
             ctxCloseBtn = document.createElement('button');
             ctxCloseBtn.className = 'ctx-item';
             ctxCloseBtn.id = 'ctxClose';
-            ctxCloseBtn.innerHTML = `<span class="ctx-icon">↩</span> <span>${t('btnBackLabel')}</span>`;
+            ctxCloseBtn.setAttribute('role', 'menuitem');
+            ctxCloseBtn.innerHTML = `${libraryIcon('back')} <span>${t('btnBackLabel')}</span>`;
             ctxCloseBtn.addEventListener('click', _closeCtxMenu);
             _ctxMenu.appendChild(ctxCloseBtn);
         }
 
+        ctxCloseBtn.lastElementChild.textContent = t('btnBackLabel');
         if (isScreenshot) {
             _ctxMenu.querySelectorAll('.ctx-item').forEach(item => item.style.display = 'none');
             _ctxMenu.querySelectorAll('.ctx-separator').forEach(item => item.style.display = 'none');
@@ -418,43 +437,42 @@
             _ctxMenu.querySelector('#ctxGameName').textContent = card.querySelector('.title, .nav-vertical-card-title')?.innerText?.trim() || '';
         }
 
-        const more = _ctxMenu.querySelector('#ctxMoreActions');
-        const secondary = ['ctxStoreGamepadControl','ctxStoreAutoAdd','ctxExtensions','ctxSharing','ctxDelete','ctxDeleteMediaPermanent']
-            .map(id => _ctxMenu.querySelector('#' + id)).filter(item => item && item.style.display !== 'none');
-        _ctxMenu.querySelectorAll('[data-ctx-secondary]').forEach(item => item.removeAttribute('data-ctx-secondary'));
-        secondary.forEach(item => item.dataset.ctxSecondary = '');
-        const condensed = !isMediaHistoryCard && secondary.length >= 2;
-        more.style.display = condensed ? 'flex' : 'none';
-        more.setAttribute('aria-expanded','false');
-        _ctxMenu.classList.toggle('ctx-condensed', condensed);
-        more.onclick = () => {
-            _ctxMenu.classList.remove('ctx-condensed');
-            more.setAttribute('aria-expanded','true');
-            more.style.display = 'none';
-            _syncCtxMenuSeparators();
-            _ctxMenu.style.top = Math.max(10, Math.min(_ctxMenu.offsetTop, innerHeight - _ctxMenu.offsetHeight - 10)) + 'px';
-            secondary[0]?.focus();
-        };
         document.getElementById('ctxProfileSaves').style.display =
             card.dataset.gameId && !isStoreCard && !isScreenshot && !isHistoryCard && !card.dataset.appId ? 'flex' : 'none';
+        // All rows must be visible before measuring the bottom and right edges.
+        const controlsTarget = !isScreenshot && !isHistoryCard && !isMediaHistoryCard && !isBluetoothDeviceCard && !isGpuUpdaterCard
+            && window.DoorpiControls?.contextTarget?.(card);
+        _ctxMenu.querySelector('#ctxControls').style.display = controlsTarget ? 'flex' : 'none';
         _syncCtxMenuSeparators();
         _ctxMenu.style.display = 'flex';
-        requestAnimationFrame(() => {
-            const w = _ctxMenu.offsetWidth, h = _ctxMenu.offsetHeight, m = 10;
-            _ctxMenu.style.left = Math.min(x, window.innerWidth - w - m) + 'px';
-            _ctxMenu.style.top = Math.min(y, window.innerHeight - h - m) + 'px';
-            _ctxMenu.classList.add('visible');
-            isCtxMenuOpen = true;
-
-            const firstVisibleItem = Array.from(_ctxMenu.querySelectorAll('.ctx-item'))
-                .find(item => _isCtxItemVisible(item));
-            firstVisibleItem?.focus();
-        });
+        _ctxMenu.scrollTop = 0;
+        _ctxMenu.inert = false;
+        isCtxMenuOpen = true;
+        const origin = card.getBoundingClientRect();
+        const gap = Math.round(Math.min(innerWidth, innerHeight) * .035);
+        const width = _ctxMenu.offsetWidth;
+        const maxX = innerWidth - width - gap;
+        // Leave the selected cover visible when opening near the right edge.
+        const left = x > maxX && origin.left >= width + gap + 12 ? origin.left - width - 12 : x;
+        _ctxMenu.style.left = Math.max(gap, Math.min(left, maxX)) + 'px';
+        _ctxMenu.style.top = Math.max(gap, Math.min(y, innerHeight - _ctxMenu.offsetHeight - gap)) + 'px';
+        _ctxMenu.classList.add('visible');
+        _ctxMenu.querySelectorAll('.ctx-item').forEach(item => item.tabIndex = -1);
+        getCtxMenuItems()[0]?.focus({ preventScroll: true });
     }
+
+    _ctxMenu.addEventListener('keydown', event => {
+        if (event.key !== 'Tab') return;
+        event.preventDefault();
+        event.stopPropagation();
+        moveFocus(event.shiftKey ? 'UP' : 'DOWN');
+    });
+
     function _closeCtxMenu(options = {}) {
         const restoreFocus = options.restoreFocus !== false;
         isCtxMenuOpen = false;
         _ctxMenu.classList.remove('visible');
+        _ctxMenu.inert = true;
 
         if (_ctxCard) {
             _ctxCard.classList.remove('ctx-active');
@@ -469,8 +487,7 @@
         _ctxCard = null;
         _ctxReturnKey = null;
         if (restoreFocus) {
-            requestAnimationFrame(() => _restoreCtxReturnFocus(card, key));
-            setTimeout(() => _restoreCtxReturnFocus(card, key), 180);
+            _restoreCtxReturnFocus(card, key);
         }
     }
 
@@ -478,7 +495,7 @@
     window._ctxMenuClose = _closeCtxMenu;
 
     document.addEventListener('mousedown', e => {
-        if (isCtxMenuOpen && !_ctxMenu.contains(e.target)) _closeCtxMenu();
+        if (isCtxMenuOpen && !_mediaPermanentDialog && !_ctxMenu.contains(e.target)) _closeCtxMenu();
     }, true);
 
     document.getElementById('ctxEdit').addEventListener('click', () => {
@@ -494,6 +511,12 @@
     document.getElementById('ctxExtensions').addEventListener('click', () => {
         _closeCtxMenu({ restoreFocus: false });
         openExtensionsManager();
+    });
+
+    document.getElementById('ctxControls').addEventListener('click', () => {
+        const target = window.DoorpiControls?.contextTarget?.(_ctxCard);
+        _closeCtxMenu({ restoreFocus: false });
+        if (target) window.DoorpiControls.open(target);
     });
 
     document.getElementById('ctxSharing').addEventListener('click', () => {

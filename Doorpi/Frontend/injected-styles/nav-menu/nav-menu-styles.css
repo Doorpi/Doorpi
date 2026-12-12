@@ -652,274 +652,6 @@
 .nav-settings-card.nav-focused-el .settings-card-icon { color: #fff; }
 
 /* Hub principal de configurações: navegação vertical de console + contexto. */
-.nav-content-body.settings-home-active {
-    overflow: hidden;
-    padding-top: 0;
-    padding-bottom: clamp(18px, 2.4vh, 36px);
-    padding-left: 0;
-    padding-right: 0;
-}
-.nav-settings-home {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: minmax(390px, .72fr) minmax(560px, 1.28fr);
-    gap: clamp(30px, 3.4vw, 64px);
-    margin: 0;
-    animation: fadeInTop .32s cubic-bezier(.2,.9,.3,1);
-}
-
-/* Diretórios internos: a mesma hierarquia do hub, ancorada à margem do sistema. */
-.nav-settings-directory {
-    width: min(100%, 1480px);
-    min-height: min(520px, 65vh);
-    display: grid;
-    grid-template-columns: minmax(390px, .88fr) minmax(390px, 1.12fr);
-    gap: clamp(32px, 4vw, 72px);
-    align-items: stretch;
-    animation: fadeInTop .3s cubic-bezier(.2,.9,.3,1);
-}
-.nav-settings-directory-list { display: grid; align-content: start; gap: 4px; }
-.nav-settings-directory-item {
-    width: 100%; min-height: clamp(72px, 8vh, 94px);
-    display: grid; grid-template-columns: clamp(38px, 3vw, 50px) minmax(0,1fr) 18px;
-    align-items: center; gap: clamp(14px, 1.3vw, 20px);
-    padding: clamp(11px, 1.2vh, 16px) clamp(15px, 1.35vw, 22px);
-    border: 1px solid transparent; border-radius: 8px; outline: 0;
-    background: transparent; color: #fff; font: inherit; text-align: left; cursor: pointer;
-    transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
-}
-.nav-settings-directory-item .settings-card-icon {
-    width: clamp(34px, 2.8vw, 46px); height: clamp(34px, 2.8vw, 46px);
-    display: grid; place-items: center; color: rgba(255,255,255,.56);
-}
-.nav-settings-directory-item .settings-card-icon svg { width: 72%; height: 72%; }
-.nav-settings-directory-copy { min-width: 0; display: grid; gap: 4px; }
-.nav-settings-directory-copy strong { color: rgba(255,255,255,.92); font-size: clamp(.98rem,1.08vw,1.24rem); font-weight: 540; }
-.nav-settings-directory-copy small { color: rgba(255,255,255,.45); font-size: clamp(.72rem,.77vw,.88rem); line-height: 1.35; }
-.nav-settings-directory-chevron { color: rgba(255,255,255,.28); font-size: 1.35rem; }
-#navMenuOverlay .nav-settings-directory-item.nav-focused-el {
-    background: rgba(255,255,255,.115) !important; border-color: rgba(255,255,255,.76) !important;
-    box-shadow: 0 0 0 2px rgba(255,255,255,.11), 0 14px 34px rgba(0,0,0,.27) !important;
-    transform: translateX(7px);
-}
-.nav-settings-directory-item.nav-focused-el .settings-card-icon,
-.nav-settings-directory-item.nav-focused-el .nav-settings-directory-chevron { color: #fff; }
-.nav-settings-directory-preview {
-    min-width: 0; padding: clamp(28px,3vw,50px); border-left: 1px solid rgba(255,255,255,.14);
-    background: linear-gradient(90deg, rgba(255,255,255,.035), transparent 78%);
-    display: grid; align-content: center;
-}
-.nav-settings-directory-preview .settings-card-icon { width: clamp(64px,5vw,86px); height: clamp(64px,5vw,86px); color: rgba(255,255,255,.8); }
-.nav-settings-directory-preview h3 { margin: 24px 0 10px; color:#fff; font-size: clamp(1.65rem,2.2vw,3rem); font-weight: 340; letter-spacing: -.02em; }
-.nav-settings-directory-preview p { max-width: 660px; margin:0; color:rgba(255,255,255,.57); font-size:clamp(.86rem,.95vw,1.08rem); line-height:1.55; }
-.nav-settings-directory-preview .nav-settings-home-action { margin-top: clamp(32px,4vh,58px); }
-.nav-settings-home-nav {
-    min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding: 2px 8px 34px 3px;
-    scrollbar-width: none;
-}
-.nav-settings-home-nav::-webkit-scrollbar { display: none; }
-.nav-settings-home-group + .nav-settings-home-group { margin-top: clamp(14px, 1.7vh, 24px); }
-.nav-settings-home-group-title {
-    display: block;
-    margin: 0 0 clamp(5px, .7vh, 9px);
-    padding: 0 clamp(15px, 1.1vw, 20px);
-    color: rgba(255,255,255,.39);
-    font-size: clamp(.66rem, .68vw, .78rem);
-    font-weight: 700;
-    letter-spacing: .14em;
-    text-transform: uppercase;
-}
-.nav-settings-home-list { display: grid; gap: 3px; }
-.nav-settings-home-item {
-    width: 100%;
-    min-height: clamp(66px, 7.2vh, 88px);
-    display: grid;
-    grid-template-columns: clamp(38px, 3vw, 50px) minmax(0, 1fr) 18px;
-    align-items: center;
-    gap: clamp(13px, 1.25vw, 20px);
-    padding: clamp(10px, 1.1vh, 15px) clamp(15px, 1.35vw, 22px);
-    box-sizing: border-box;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    outline: 0;
-    background: transparent;
-    color: #fff;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: background .16s ease, border-color .16s ease, transform .16s ease, box-shadow .16s ease;
-}
-.nav-settings-home-icon {
-    width: clamp(34px, 2.8vw, 46px);
-    height: clamp(34px, 2.8vw, 46px);
-    display: grid;
-    place-items: center;
-    color: rgba(255,255,255,.58);
-    transition: color .16s ease, transform .16s ease;
-}
-.nav-settings-home-icon svg { width: 70%; height: 70%; display: block; }
-.nav-settings-home-copy { min-width: 0; display: grid; gap: 3px; }
-.nav-settings-home-copy strong {
-    overflow: hidden;
-    color: rgba(255,255,255,.91);
-    font-size: clamp(.96rem, 1.08vw, 1.25rem);
-    font-weight: 530;
-    line-height: 1.15;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.nav-settings-home-copy small {
-    overflow: hidden;
-    color: rgba(255,255,255,.43);
-    font-size: clamp(.71rem, .76vw, .88rem);
-    line-height: 1.25;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.nav-settings-home-chevron {
-    color: rgba(255,255,255,.27);
-    font-size: 1.35rem;
-    font-weight: 300;
-    transform: translateX(-3px);
-    transition: color .16s ease, transform .16s ease;
-}
-#navMenuOverlay .nav-settings-home-item.nav-focused-el {
-    background: rgba(255,255,255,.115) !important;
-    border-color: rgba(255,255,255,.76) !important;
-    box-shadow: 0 0 0 2px rgba(255,255,255,.12), 0 14px 34px rgba(0,0,0,.28) !important;
-    transform: translateX(7px);
-}
-.nav-settings-home-item.nav-focused-el .nav-settings-home-icon { color: #fff; transform: scale(1.04); }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-copy strong { color: #fff; }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-copy small { color: rgba(255,255,255,.67); }
-.nav-settings-home-item.nav-focused-el .nav-settings-home-chevron { color: #fff; transform: translateX(1px); }
-
-.nav-settings-home-preview {
-    position: relative; z-index: 1;
-    min-width: 0;
-    min-height: 0;
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    overflow: hidden;
-    padding: clamp(30px, 3.3vw, 56px);
-    box-sizing: border-box;
-    border: 1px solid rgba(255,255,255,.09);
-    border-radius: clamp(14px, 1.1vw, 20px);
-    background: linear-gradient(145deg, rgba(255,255,255,.065), rgba(255,255,255,.018) 72%);
-    box-shadow: 0 26px 72px rgba(0,0,0,.2);
-}
-.nav-settings-home-preview::before {
-    content: none;
-}
-.nav-settings-home-preview-main { position: relative; z-index: 1; display: grid; align-content: start; }
-.nav-settings-home-preview-icon {
-    width: clamp(64px, 5.5vw, 92px);
-    height: clamp(64px, 5.5vw, 92px);
-    display: grid;
-    place-items: center;
-    margin-bottom: clamp(25px, 3vh, 42px);
-    color: rgba(255,255,255,.84);
-}
-.nav-settings-home-preview-icon svg { width: 72%; height: 72%; display: block; }
-.nav-settings-home-kicker {
-    color: rgba(255,255,255,.43);
-    font-size: clamp(.68rem, .72vw, .82rem);
-    font-weight: 720;
-    letter-spacing: .16em;
-    text-transform: uppercase;
-}
-.nav-settings-home-preview h3 {
-    margin: 9px 0 0;
-    color: #fff;
-    font-size: clamp(1.65rem, 2.45vw, 3.35rem);
-    font-weight: 330;
-    line-height: 1.04;
-    letter-spacing: -.025em;
-}
-.nav-settings-home-preview p {
-    max-width: 720px;
-    margin: clamp(13px, 1.5vh, 21px) 0 0;
-    color: rgba(255,255,255,.58);
-    font-size: clamp(.86rem, .96vw, 1.12rem);
-    line-height: 1.55;
-}
-.nav-settings-home-scope {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 clamp(16px, 1.4vw, 26px);
-    margin-top: clamp(24px, 3.2vh, 46px);
-    border-top: 1px solid rgba(255,255,255,.09);
-}
-.nav-settings-home-scope span {
-    min-width: 0;
-    padding: clamp(12px, 1.35vh, 18px) 0;
-    border-bottom: 1px solid rgba(255,255,255,.07);
-    color: rgba(255,255,255,.69);
-    font-size: clamp(.75rem, .82vw, .96rem);
-    line-height: 1.25;
-}
-.nav-settings-home-action {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-top: clamp(24px, 2.8vh, 42px);
-    color: rgba(255,255,255,.62);
-    font-size: clamp(.76rem, .82vw, .94rem);
-    font-weight: 560;
-}
-.nav-settings-home-action kbd {
-    width: 27px;
-    height: 27px;
-    display: inline-grid;
-    place-items: center;
-    box-sizing: border-box;
-    border: 1px solid rgba(255,255,255,.43);
-    border-radius: 50%;
-    color: #fff;
-    background: rgba(255,255,255,.08);
-    font: inherit;
-    font-size: .72rem;
-    font-weight: 760;
-}
-
-@media (max-width: 1180px) {
-    .nav-settings-home { grid-template-columns: minmax(350px, .92fr) minmax(340px, 1.08fr); gap: 28px; }
-    .nav-settings-home-preview { padding: clamp(24px, 2.7vw, 38px); }
-}
-@media (max-width: 900px) {
-    .nav-content-body.settings-home-active { overflow-y: auto; }
-    .nav-settings-home { height: auto; grid-template-columns: 1fr; }
-    .nav-settings-home-preview { display: none; }
-    .nav-settings-home-nav { overflow: visible; }
-    .nav-settings-directory { grid-template-columns:1fr; min-height:0; }
-    .nav-settings-directory-preview { display:none; }
-}
-@media (max-height: 780px) {
-    .nav-settings-home { gap: 28px; }
-    .nav-settings-home-group + .nav-settings-home-group { margin-top: 9px; }
-    .nav-settings-home-group-title { margin-bottom: 3px; font-size: .6rem; }
-    .nav-settings-home-list { gap: 1px; }
-    .nav-settings-home-item { min-height: 54px; padding-block: 7px; }
-    .nav-settings-home-icon { width: 31px; height: 31px; }
-    .nav-settings-home-copy strong { font-size: .88rem; }
-    .nav-settings-home-copy small { font-size: .67rem; }
-    .nav-settings-home-preview-icon { margin-bottom: 18px; }
-    .nav-settings-home-scope { margin-top: 20px; }
-    .nav-settings-home-scope span { padding-block: 9px; }
-    .nav-settings-home-action { padding-top: 18px; }
-}
-
 .nav-settings-subheader { display: flex; align-items: center; gap: 24px; margin-bottom: 30px; animation: fadeInTop 0.3s ease; }
 .nav-back-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 30px; padding: 10px 24px; color: #fff; font-family: inherit; font-size: 1rem; cursor: pointer; outline: none; transition: all 0.2s; font-weight: 500; }
 .nav-back-btn.nav-focused-el { background: #fff; color: #000; transform: scale(1.05); }
@@ -1339,20 +1071,6 @@
     }
 }
 
-/* Escala editorial do hub de Configurações para TV e monitor. */
-.nav-settings-home {
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: none;
-    align-self: stretch;
-    position: relative;
-    isolation: isolate;
-    grid-template-columns: minmax(430px, .86fr) minmax(420px, 1.14fr);
-    gap: clamp(34px, 4.2vw, 78px);
-    margin: 0;
-}
-
 #navMenuOverlay.settings-ambient-active .nav-layout::before {
     content: '';
     position: absolute;
@@ -1385,120 +1103,266 @@
     to { transform: translate3d(2.2%, 1.3%, 0) scale(1.025); opacity: .9; }
 }
 
+/* Configurações e diretórios usam as mesmas colunas e o mesmo foco. */
+#navMenuOverlay {
+    --nav-action-size: calc(22 * var(--doorpi-menu-unit));
+    --nav-detail-size: max(14px, calc(17 * var(--doorpi-menu-unit)));
+}
+.nav-cat-list { gap: calc(26 * var(--doorpi-menu-unit)); }
+.nav-cat-item {
+    color: var(--doorpi-shell-muted);
+    padding: .32em .65em;
+    min-height: max(42px, calc(48 * var(--doorpi-menu-unit)));
+    font-size: max(17px, calc(22.5 * var(--doorpi-menu-unit)));
+}
+.nav-cat-label { font-size: inherit; letter-spacing: .01em; }
+#navMenuOverlay .nav-cat-item.nav-focused,
+#navMenuOverlay.settings-ambient-active :is(
+    .nav-settings-home-item, .nav-settings-directory-item, .personalization-choice,
+    .account-page-row, .nav-update-directory .nav-system-tab, .theme-choice, .nav-video-preset, .startup-row,
+    .nav-settings-subheader > .nav-back-btn
+).nav-focused-el {
+    color: #121a29 !important;
+    background: var(--doorpi-shell-focus) !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    transform: none;
+}
+#navMenuOverlay.settings-ambient-active :is(
+    .nav-settings-home-item, .nav-settings-directory-item, .personalization-choice,
+    .account-page-row, .nav-update-directory .nav-system-tab, .theme-choice, .nav-video-preset, .startup-row
+).nav-focused-el :is(strong, small, span, i),
+#navMenuOverlay .nav-update-directory .nav-system-tab.nav-focused-el::after { color: inherit; }
+
+#navMenuOverlay .startup-row.nav-focused-el {
+    --doorpi-shell-accent: #33275e;
+    --doorpi-shell-muted: #485263;
+    --doorpi-shell-surface: #fff;
+}
+#navMenuOverlay .nav-update-directory .nav-system-tab { border-radius: var(--doorpi-shell-radius); }
+#navMenuOverlay .nav-update-directory .nav-system-tab strong,
+#navMenuOverlay .nav-ext-manual-copy strong,
+#navMenuOverlay .theme-choice-name,
+#navMenuOverlay .nav-storage-v3 :is(.nav-storage-v3-drives h3,.nav-storage-v3-breakdown h3,.nav-storage-v3-remove strong),
+#navMenuOverlay .nav-video-preset strong,
+#navMenuOverlay .nav-video-metric strong,
+#navSoundHost :is(.sound-volume-copy,.sound-mixer-group-copy strong,.sound-current-copy strong) {
+    font-size: var(--nav-action-size);
+}
+#navMenuOverlay .nav-update-directory :is(.nav-system-tab small,.nav-update-source-state),
+#navMenuOverlay .nav-update-heading p,
+#navMenuOverlay .nav-ext-hub :is(.nav-ext-manual-copy span,.nav-ext-store-copy p),
+#navMenuOverlay .web-permission-description, #webPermissionList,
+#navMenuOverlay .theme-settings :is(.theme-area,.theme-choice-state,.theme-settings-description,.theme-settings-status),
+#navMenuOverlay .nav-storage-v3 :is(.nav-storage-v3-remove small,.nav-storage-refresh,.nav-storage-v3-category-copy strong,.nav-storage-v3-category-value strong,.nav-storage-drive-card-copy strong),
+#navMenuOverlay .nav-video-panel :is(small,.nav-video-guidance p,.nav-video-description,.nav-video-live-note,.nav-video-range-labels,.nav-video-recommendation,.nav-video-adjustment-title,.nav-video-guide-copy span,.nav-video-guide-copy strong),
+#navSoundHost :is(.sound-eyebrow,.sound-mixer-heading p,.sound-mixer-group-copy small,.sound-current-copy span,.sound-section-head p) {
+    font-size: var(--nav-detail-size);
+}
+#navMenuOverlay .nav-video-panel :is(small,.nav-video-guidance p,.nav-video-description,.nav-video-range-labels,.nav-video-recommendation),
+#navMenuOverlay .nav-ext-hub :is(.nav-ext-manual-copy span,.nav-ext-store-copy p),
+#navSoundHost :is(.sound-eyebrow,.sound-mixer-heading p,.sound-mixer-group-copy small,.sound-current-copy span,.sound-section-head p) {
+    color: var(--doorpi-shell-muted);
+}
+#navMenuOverlay .nav-video-preset[aria-pressed=true] strong::before { content: '✓ '; }
+#navMenuOverlay .nav-storage-v3-remove.nav-focused-el small { color: #26334b; }
+#navSoundHost .sound-volume-card:is(:focus,.nav-focused-el):not(.editing) {
+    outline: 2px solid var(--doorpi-shell-focus);
+    outline-offset: 1px;
+    opacity: 1;
+}
+.settings-ambient-active .nav-content-header {
+    padding-inline: var(--nav-focus-gutter);
+    margin-bottom: clamp(10px, 1.6vh, 22px);
+    animation: none;
+}
+.settings-ambient-active .nav-content-header:has(+ .nav-content-body .nav-settings-subheader),
+.settings-ambient-active .nav-content-subtitle { display: none !important; }
+.settings-ambient-active .nav-content-title,
+.settings-ambient-active .nav-settings-subheader h2 {
+    margin: 0;
+    font-size: calc(36 * var(--doorpi-menu-unit));
+    font-weight: 360;
+    line-height: 1.15;
+    letter-spacing: -.025em;
+}
+.settings-ambient-active .nav-settings-subheader {
+    gap: 1.25em;
+    margin-bottom: 2.5vh;
+    animation: none;
+}
+.settings-ambient-active .nav-settings-subheader > .nav-back-btn {
+    font-size: var(--nav-detail-size);
+    padding: .5em 1em;
+    border-radius: var(--doorpi-shell-radius);
+    transition: background-color .12s, color .12s;
+}
+.nav-content:has(> .settings-home-active),
+.nav-content:has(.nav-sharing-layout) {
+    /* A página ocupa a altura abaixo das abas. Limite apenas a distância
+       lateral em telas panorâmicas, sem centralizar a lista verticalmente. */
+    --settings-unit: clamp(.8px, .3px + var(--doorpi-menu-extent) / 24.5, 1.95px);
+    --nav-action-size: calc(22 * var(--settings-unit));
+    --nav-detail-size: max(14px, calc(17 * var(--settings-unit)));
+    padding-inline: max(24px, 5.6vw - var(--nav-focus-gutter), 50vw - 102vh);
+}
+.nav-content:has(> .settings-home-active) .nav-content-title {
+    font-size: calc(36 * var(--settings-unit));
+}
+.nav-content-body.settings-home-active {
+    overflow: hidden;
+    padding-block: 0 2vh;
+}
+.nav-settings-home, .nav-settings-directory {
+    width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
+    gap: calc(56 * var(--doorpi-menu-unit));
+}
+.nav-settings-home {
+    height: 100%;
+    grid-template-columns: min(40%, 61vh) minmax(0, 1fr);
+    gap: calc(56 * var(--settings-unit));
+}
+.nav-settings-directory { min-height: 65vh; }
 .nav-settings-home-nav {
-    position: relative;
-    z-index: 1;
-    padding: 3px 12px clamp(34px, 4vh, 56px) 4px;
+    min-height: 0;
+    container-type: size;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-inline: 3px 12px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--doorpi-shell-edge) transparent;
 }
-
-.nav-settings-home-group + .nav-settings-home-group {
-    margin-top: clamp(19px, 2.25vh, 32px);
-}
-
+.nav-settings-home-group + .nav-settings-home-group { margin-top: min(1.7cqh, 1em); }
 .nav-settings-home-group-title {
-    margin-bottom: clamp(7px, .95vh, 12px);
-    padding-inline: clamp(17px, 1.28vw, 25px);
-    font-size: clamp(.71rem, .75vw, .86rem);
+    display: block;
+    padding: 0 calc(24 * var(--settings-unit)) .55cqh;
+    font-size: calc(15 * var(--settings-unit));
+    color: var(--doorpi-shell-muted);
+    font-weight: 650;
+    letter-spacing: .12em;
+    text-transform: uppercase;
 }
-
-.nav-settings-home-list {
-    gap: clamp(3px, .45vh, 7px);
+.nav-settings-home-list, .nav-settings-directory-list {
+    display: grid;
+    align-content: start;
+    gap: max(2px, .25vh);
 }
-
-.nav-settings-home-item {
-    min-height: clamp(80px, 8.2vh, 106px);
-    grid-template-columns: clamp(44px, 3.2vw, 57px) minmax(0, 1fr) 18px;
-    gap: clamp(16px, 1.48vw, 24px);
-    padding: clamp(12px, 1.38vh, 19px) clamp(19px, 1.62vw, 28px);
-    border-radius: clamp(8px, .65vw, 12px);
+.nav-settings-home-item, .nav-settings-directory-item {
+    display: grid;
+    grid-template-columns: 1.45em minmax(0,1fr) 1em;
+    align-items: center;
+    gap: 1em;
+    min-height: clamp(40px, 7.3cqh, calc(60 * var(--settings-unit, var(--doorpi-menu-unit))));
+    padding: .32em calc(24 * var(--settings-unit, var(--doorpi-menu-unit)));
+    font: inherit;
+    font-size: var(--nav-action-size);
+    text-align: start;
+    color: var(--doorpi-shell-ink);
+    background: transparent;
+    border: 0;
+    border-radius: var(--doorpi-shell-radius);
+    cursor: pointer;
+    outline: none;
 }
-
-.nav-settings-home-icon {
-    width: clamp(40px, 3.15vw, 55px);
-    height: clamp(40px, 3.15vw, 55px);
+.nav-settings-directory-item { min-height: max(66px, calc(82 * var(--doorpi-menu-unit))); }
+.nav-settings-home-icon, .nav-settings-directory-item .settings-card-icon {
+    display: grid;
+    place-items: center;
+    width: 1.4em;
+    height: 1.4em;
+    color: var(--doorpi-shell-muted);
 }
-
-.nav-settings-home-copy {
-    gap: clamp(4px, .45vh, 7px);
+.nav-settings-home-icon svg, .nav-settings-directory .settings-card-icon svg,
+.nav-settings-home-preview-icon svg { display: block; width: 100%; height: 100%; }
+.nav-settings-home-copy strong, .nav-settings-directory-copy strong { font-weight: 550; }
+.nav-settings-home-copy small, .nav-settings-directory-copy small {
+    display: none;
+    margin-top: .28em;
+    font-size: var(--nav-detail-size);
+    line-height: 1.32;
+    color: var(--doorpi-shell-muted);
 }
-
-.nav-settings-home-copy strong {
-    font-size: clamp(1.03rem, 1.19vw, 1.47rem);
-}
-
-.nav-settings-home-copy small {
-    color: rgba(255,255,255,.52);
-    font-size: clamp(.76rem, .83vw, .97rem);
-}
-
-.nav-settings-home-chevron {
-    font-size: clamp(1.3rem, 1.4vw, 1.62rem);
+.nav-settings-home-chevron, .nav-settings-directory-chevron {
+    font-size: 1.3em;
     justify-self: end;
-    margin-left: 0;
+    line-height: 1;
+    color: var(--doorpi-shell-muted);
 }
-
-#navMenuOverlay .nav-settings-home-item.nav-focused-el {
-    transform: translateX(clamp(7px, .55vw, 11px));
-    box-shadow: 0 0 0 2px rgba(255,255,255,.13), 0 18px 44px rgba(0,0,0,.3), -16px 0 52px rgba(64,119,194,.11) !important;
+.nav-settings-home-preview, .nav-settings-directory-preview {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    justify-content: center;
+    padding: 2vh calc(28 * var(--doorpi-menu-unit)) 2vh calc(68 * var(--doorpi-menu-unit));
+    border-inline-start: 1px solid var(--doorpi-shell-edge);
+    color: var(--doorpi-shell-ink);
 }
-
+.nav-settings-home-preview-main {
+    width: min(100%, 40em);
+    font-size: var(--nav-action-size);
+}
+.nav-settings-home-preview-icon, .nav-settings-directory-preview .settings-card-icon {
+    width: calc(66 * var(--settings-unit, var(--doorpi-menu-unit)));
+    height: calc(66 * var(--settings-unit, var(--doorpi-menu-unit)));
+    margin-bottom: calc(24 * var(--settings-unit, var(--doorpi-menu-unit)));
+    color: var(--doorpi-shell-accent);
+}
+.nav-settings-home-preview h3, .nav-settings-directory-preview h3 {
+    margin: 0;
+    font-size: calc(44 * var(--settings-unit, var(--doorpi-menu-unit)));
+    font-weight: 360;
+    line-height: 1.1;
+    letter-spacing: -.025em;
+    text-wrap: balance;
+}
+.nav-settings-home-preview p, .nav-settings-directory-preview p {
+    max-width: 54ch;
+    margin: 1.8vh 0 0;
+    font-size: var(--nav-action-size);
+    line-height: 1.45;
+    color: var(--doorpi-shell-muted);
+    text-wrap: pretty;
+}
+.nav-settings-home-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 1.3vh 1.6vw;
+    margin-top: 3.5vh;
+    padding-top: 2.5vh;
+    border-top: 1px solid var(--doorpi-shell-edge);
+    font-size: var(--nav-detail-size);
+    line-height: 1.35;
+}
+.nav-settings-home-action {
+    display: flex;
+    gap: 1.3em;
+    margin-top: 6vh;
+    color: var(--doorpi-shell-muted);
+    font-size: var(--nav-detail-size);
+    visibility: hidden;
+}
+.nav-settings-home-action .gp-hint-item { display: inline-flex; align-items: center; gap: .3em; }
+.nav-content-focused :is(.nav-settings-home,.nav-settings-directory):has(.nav-focused-el) .nav-settings-home-action { visibility: visible; }
+@media (max-width: 900px), (max-height: 560px) {
+    .nav-settings-home, .nav-settings-directory { grid-template-columns: minmax(0,1fr); }
+    .nav-settings-home-preview, .nav-settings-directory-preview { display: none; }
+    .nav-settings-home-copy small, .nav-settings-directory-copy small { display: block; }
+    .nav-settings-home-item { padding-block: .6em; }
+}
+@media (max-height: 680px) {
+    .nav-topbar { padding-top: 38px; }
+    body #navHintDown.nav-open, #navMenuOverlay .nav-category-shortcut { top: 8px; }
+    .settings-ambient-active .nav-content-header { margin-bottom: 6px; }
+    .nav-content:has(> .settings-home-active) .nav-content-title { font-size: 24px; }
+    .nav-settings-home-item { padding-block: .22em; }
+    .nav-settings-home-copy small { margin-top: .15em; }
+}
 @media (prefers-reduced-motion: reduce) {
     #navMenuOverlay.settings-ambient-active .nav-layout::before { animation: none; }
-}
-
-.nav-settings-directory {
-    width: 100%;
-    max-width: none;
-    grid-template-columns: minmax(420px, .76fr) minmax(560px, 1.24fr);
-    gap: clamp(28px, 3.1vw, 59px);
-}
-
-.nav-settings-home-preview,
-.nav-settings-directory-preview {
-    padding: clamp(38px, 3.8vw, 72px);
-}
-
-.nav-settings-home-preview-icon {
-    width: clamp(74px, 5.9vw, 106px);
-    height: clamp(74px, 5.9vw, 106px);
-    margin-bottom: clamp(28px, 3.4vh, 49px);
-}
-
-.nav-settings-home-kicker {
-    font-size: clamp(.73rem, .78vw, .91rem);
-}
-
-.nav-settings-home-preview h3 {
-    font-size: clamp(2.04rem, 2.85vw, 3.9rem);
-}
-
-.nav-settings-home-preview p {
-    max-width: 860px;
-    margin-top: clamp(15px, 1.7vh, 25px);
-    font-size: clamp(.94rem, 1.07vw, 1.24rem);
-    line-height: 1.58;
-}
-
-.nav-settings-home-scope {
-    gap: 0 clamp(21px, 1.7vw, 32px);
-    margin-top: clamp(30px, 3.8vh, 55px);
-}
-
-.nav-settings-home-scope span {
-    padding-block: clamp(14px, 1.62vh, 22px);
-    font-size: clamp(.8rem, .9vw, 1.05rem);
-}
-
-.nav-settings-home-action {
-    gap: 12px;
-    padding-top: clamp(28px, 3.3vh, 49px);
-    font-size: clamp(.8rem, .9vw, 1.03rem);
-}
-
-.nav-settings-home-action kbd {
-    width: clamp(28px, 1.9vw, 34px);
-    height: clamp(28px, 1.9vw, 34px);
-    font-size: clamp(.69rem, .74vw, .86rem);
 }
 
 /* Perfil em escala de console: ocupa a área útil sem reduzir as capas. */
@@ -1552,32 +1416,6 @@
 .nav-profile-recent-grid {
     gap: clamp(14px, 1.15vw, 24px);
     padding: 10px 6px clamp(22px, 3vh, 44px);
-}
-
-@media (max-width: 1180px) {
-    .nav-settings-home,
-    .nav-settings-directory {
-        grid-template-columns: minmax(350px, .9fr) minmax(380px, 1.1fr);
-        gap: 28px;
-    }
-}
-
-@media (max-width: 900px) {
-    .nav-settings-home,
-    .nav-settings-directory {
-        grid-template-columns: 1fr;
-    }
-
-    .nav-settings-home {
-        width: 100%;
-        height: auto;
-        max-height: none;
-    }
-
-    .nav-settings-home-preview,
-    .nav-settings-directory-preview {
-        display: none;
-    }
 }
 
 .nav-category-track {

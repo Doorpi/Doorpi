@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Text.Json;
+using Doorpi.Social;
+
+namespace Doorpi;
+
+public partial class MainWindow
+{
+    private sealed class CatalogReview(string owner, long generation, IEnumerable<GameModel> source, bool replacing)
+    {
+        internal string Owner { get; } = owner;
+        internal long Generation { get; } = generation;
+        internal string Id { get; } = Guid.NewGuid().ToString("N");
+        internal GameModel[] Games { get; } = source.ToArray();
+        internal TaskCompletionSource<long?>? Replacement { get; } = replacing
+            ? new(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        internal Dictionary<int,Dictionary<long,IgdbGame>> Results { get; } = [];
+        internal CancellationTokenSource? Search { get; set; }
+        internal bool Saving { get; set; }
+        internal bool Notice { get; init; }
+    }
+
+    private CatalogReview? _catalogReview;
+    private readonly Queue<(string Owner, long Generation, GameModel[] Games)> _importReviews = new();
+
+    private void QueueImportReview(List<GameModel> unresolved)
+    {
+        if (unresolved.Count == 0) return;
+        _importReviews.Enqueue((currentUserId, _themeProfileGeneration, unresolved.ToArray()));
+        ShowNextImportReview();
+    }
+
+    private void ShowNextImportReview()
+    {
+        while (_catalogReview == null && _importReviews.TryDequeue(out var batch))
+        {
+            if (!IsCurrentSession(batch.Owner, batch.Generation)) continue;
+            var saved = LoadGames().ToDictionary(g => g.Id);
+            OpenIgdbReview(batch.Games.Where(g => saved.TryGetValue(g.Id, out var latest) &&
+                latest.Name == g.Name && LegacyCatalog.Unidentified(latest)));
+        }
+    }
+
+    private List<GameModel> PlayedCatalog(bool includeImports = false) =>
+        SocialSnapshot.ProfileGames(LoadGames(), LoadGameHistoryForOwner(currentUserId))
+            .Where(game => includeImports || game.TotalPlaytimeMinutes > 0)
+            .OrderByDescending(game => game.LastPlayed).ToList();
+
+    private bool IsCatalogCurrent(CatalogReview review) =>
+        ReferenceEquals(_catalogReview,review) && IsCurrentSession(review.Owner,review.Generation);
+
+    private void ResetCatalogReview()
+    {
+        var previous = _catalogReview;
+        _catalogReview = null;
+        previous?.Search?.Cancel();
+        previous?.Replacement?.TrySetResult(null);
+        if (previous != null) PostSocialUi(new { type = "catalogClosed", review = previous.Id });
+        if (_importReviews.Count > 0) Dispatcher.InvokeAsync(ShowNextImportReview);
+    }
+
+    private CatalogReview? OpenIgdbReview(IEnumerable<GameModel> source, bool replacing = false)
+    {
+        if (!IsCurrentSession(currentUserId,_themeProfileGeneration)) return null;
+        var games = source.Where(game => game.Id.Length > 0 && (replacing ? game.IgdbId > 0 : LegacyCatalog.Unidentified(game))).ToArray();
+        if (games.Length == 0) return null;
+        ResetCatalogReview();
+        var review = new CatalogReview(currentUserId,_themeProfileGeneration,games,replacing);
+        _catalogReview = review;
+        PostSocialUi(new { type = "catalogOpen", review = review.Id, replacing,
+            games = games.Select(game => new { name = game.Name, minutes = game.TotalPlaytimeMinutes }) });
+        return review;
+    }
+
+    private async Task<long?> ReviewReplacementAsync(GameModel game)
+    {
+        var review = OpenIgdbReview([game],replacing: true);
+        return review?.Replacement is { } pending ? await pending.Task : null;
+    }
+
+    private async Task<bool> ShowCatalogNoticeAsync(string title, string detail, bool confirm = false)
+    {
+        ResetCatalogReview();
+        var review = new CatalogReview(currentUserId,_themeProfileGeneration,[],replacing: true) { Notice = true };
+        _catalogReview = review;
+        PostSocialUi(new { type = "catalogNotice", review = review.Id, title, detail, confirm });
+        return await review.Replacement!.Task == 1;
+    }
+
+    private async Task HandleCatalogUiAsync(string action, JsonElement message)
+    {
+        var review = _catalogReview;
+        if (review == null || !IsCatalogCurrent(review) || GetStr(message,"review") != review.Id) return;
+        if (action == "catalogClose")
+        {
+            if (!review.Saving) ResetCatalogReview();
+            return;
+        }
+        if (review.Notice)
+        {
+            if (action == "catalogApply")
+            {
+                review.Replacement!.TrySetResult(1);
+                ResetCatalogReview();
+            }
+            return;
+        }
+        if (review.Saving || !message.TryGetProperty("index",out var item) || !item.TryGetInt32(out int index) ||
+            index < 0 || index >= review.Games.Length) return;
+        var game = review.Games[index];
+        string request = GetStr(message,"request");
+        if (action == "catalogApply")
+        {
+            if (!message.TryGetProperty("id",out var value) || !value.TryGetInt64(out long id) ||
+                !review.Results.TryGetValue(index,out var results) || !results.TryGetValue(id, out var choice)) return;
+            string error = "";
+            if (review.Replacement != null)
+            {
+                if (game.IgdbId == id)
+                {
+                    review.Replacement.TrySetResult(id);
+                    ResetCatalogReview();
+                    return;
+                }
+                error = "Esse é outro jogo no IGDB. Para manter as horas separadas, adicione-o como um novo jogo.";
+            }
+            else
+            {
+                review.Saving = true;
+                try
+                {
+                    string directory = Path.Combine(dataFolder,"users",review.Owner);
+                    string stamp = GameExecutable.Stamp(game);
+                    await Task.Run(() => LegacyCatalog.Confirm(directory,[(game,stamp,id)],() => IsCatalogCurrent(review)));
+                    if (game.HistoryEntryId.Length == 0 && IsCatalogCurrent(review))
+                        _ = Task.Run(() => ProcessImportArtworkAsync(review.Owner, review.Generation, confirmedKey: game.Id, selected: choice));
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or OperationCanceledException)
+                {
+                    error = "A biblioteca mudou. Reabra a revisão para carregar os dados atuais.";
+                }
+                finally { review.Saving = false; }
+            }
+            if (IsCatalogCurrent(review) && string.IsNullOrEmpty(error)) ScheduleSocialSync(review.Owner);
+            if (IsCatalogCurrent(review)) PostSocialUi(new { type = "catalogSaved", review = review.Id, index, error });
+            return;
+        }
+
+        review.Search?.Cancel();
+        using var search = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        review.Search = search;
+        review.Results.Remove(index);
+        var catalog = LoadEmulatorConfigs().Find(config => config.Id == game.EmulatorId)?.CatalogId ?? "";
+        string query = GetStr(message,"query").Trim();
+        string status = "";
+        List<IgdbGame> matches = [];
+        try
+        {
+            var hints = await Task.Run(() => IgdbHints(game,catalog,review.Replacement != null),search.Token);
+            var titles = query.Length > 0 ? new[] { query } : hints.Titles.Take(review.Replacement != null ? 2 : 1).ToArray();
+            foreach (string title in titles)
+                matches.AddRange(await IgdbGamesAsync(title,search.Token,review: true));
+            matches = IgdbRanking.Order(matches,titles,hints.Platform,hints.Year).Take(4).ToList();
+            if (matches.Count == 0) status = "Nenhum resultado. Tente outro nome.";
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine("[IGDB] Busca na revisão: " + ex.GetType().Name);
+            status = "Não foi possível consultar o IGDB. Tente novamente.";
+        }
+        if (!ReferenceEquals(review.Search,search)) return;
+        review.Search = null;
+        if (!IsCatalogCurrent(review)) return;
+        review.Results[index] = matches.ToDictionary(candidate => candidate.Id);
+        PostSocialUi(new { type = "catalogMatches", review = review.Id, request, index, status,
+            matches = matches.Select(candidate => new { id = candidate.Id, name = candidate.Name, year = candidate.Year,
+                platforms = candidate.Platforms, cover = IgdbImage(candidate.Cover,"cover_big") }) });
+    }
+
+    private static (string[] Titles, string Platform, int Year) IgdbHints(GameModel game, string catalog, bool executableFirst)
+    {
+        var titles = new List<string>();
+        void Add(string? title)
+        {
+            if (!string.IsNullOrWhiteSpace(title) && title.Length <= 160 && title.IndexOfAny(['/', '\\']) < 0)
+                titles.Add(title.Trim());
+        }
+        if (!executableFirst) Add(game.EmulatorDetectedName);
+        if (!executableFirst) Add(game.Name);
+        string executable = GameExecutable.FileForMetadata(game);
+        bool rom = !string.IsNullOrWhiteSpace(game.RomPath);
+        if (rom)
+        {
+            var metadata = ReadEmulatorMetadata(game.RomPath, executable, catalog, catalog);
+            if (metadata.HasResolvedName) Add(metadata.Name);
+            Add(metadata.TitleId);
+            string serial = catalog is "duckstation" or "pcsx2" ? TryReadPlayStationSerial(game.RomPath) : "";
+            if (catalog == "pcsx2") Add(TryReadPcsx2DatabaseTitle(executable, serial));
+            Add(game.EmulatorDetectedName);
+            Add(Path.GetFileNameWithoutExtension(game.RomPath));
+            Add(serial);
+        }
+        else if (!executable.Contains("://"))
+        {
+            try
+            {
+                if (File.Exists(executable))
+                {
+                    var info = FileVersionInfo.GetVersionInfo(executable);
+                    Add(info.ProductName);
+                    Add(info.FileDescription);
+                    Add(Path.GetFileNameWithoutExtension(info.OriginalFilename));
+                }
+                Add(Path.GetFileNameWithoutExtension(executable));
+                Add(Path.GetFileName(Path.GetDirectoryName(executable)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception) { }
+        }
+        Add(game.Name);
+        int.TryParse(Regex.Match(string.Join(" ",titles), @"\b(?:19[7-9]\d|20[0-2]\d)\b").Value, out int year);
+        return (titles.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            game.HistoryEntryId.Length > 0 ? "" : IgdbPlatform(catalog, rom), year);
+    }
+
+    private static string IgdbPlatform(string catalog, bool rom) => catalog switch {
+            "pcsx2" => "PlayStation 2", "duckstation" => "PlayStation", "rpcs3" => "PlayStation 3",
+            "shadps4" => "PlayStation 4", "vita3k" => "PlayStation Vita", "ppsspp" => "PlayStation Portable",
+            "azahar" or "citra" => "Nintendo 3DS", "project64" => "Nintendo 64", "xenia" => "Xbox 360",
+            "snes9x" => "Super Nintendo Entertainment System", "cemu" => "Wii U",
+            "yuzu" or "eden" or "lichii" or "ryujinx" => "Nintendo Switch",
+            _ => rom ? "" : "PC (Microsoft Windows)"
+        };
+
+}

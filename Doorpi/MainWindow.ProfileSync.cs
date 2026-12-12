@@ -755,6 +755,7 @@ public partial class MainWindow
         string id = string.IsNullOrWhiteSpace(profileId) ? currentUserId : profileId;
         if (string.IsNullOrWhiteSpace(id) || id == "default") return;
         if (!string.Equals(id, currentUserId, StringComparison.OrdinalIgnoreCase)) return;
+        ScheduleSocialSync(id);
         if (notifyFailure) _profileSyncConflictDeferred.TryRemove(id, out _);
         else if (_profileSyncConflictDeferred.ContainsKey(id)) return;
 
@@ -940,6 +941,10 @@ public partial class MainWindow
                 return new GameHistoryEntry
                 {
                     Id = string.IsNullOrWhiteSpace(old?.Id) ? Guid.NewGuid().ToString("N") : old.Id,
+                    LibraryGameKey = old?.LibraryGameKey ?? "",
+                    IgdbId = old?.IgdbId ?? 0,
+                    CatalogLookupHandled = old?.CatalogLookupHandled ?? false,
+                    CatalogReviewDeferred = old?.CatalogReviewDeferred ?? false,
                     Name = game.Name,
                     SteamAppId = game.SteamAppId > 0 ? game.SteamAppId : old?.SteamAppId ?? 0,
                     TotalPlaytimeMinutes = game.SteamAppId > 0 || old?.SteamAppId > 0
@@ -1115,6 +1120,7 @@ public partial class MainWindow
                 profileId
             });
 
+            ScheduleSocialSync(profileId);
             ResumeProfileSyncArtworkDownloads(profileId, initialDelayMs: 3500);
             if (remote.Cover?.HasCover == true && result.RemoteProfileCover == null &&
                 !string.IsNullOrWhiteSpace(remote.Cover.ContentHash))

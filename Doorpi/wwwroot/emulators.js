@@ -57,6 +57,7 @@
         return {
             id: prop(raw, 'id', 'Id'),
             name: prop(raw, 'name', 'Name'),
+            detectedName: prop(raw, 'detectedName', 'DetectedName') || prop(raw, 'name', 'Name'),
             romPath: prop(raw, 'romPath', 'RomPath'),
             launchValue: prop(raw, 'launchValue', 'LaunchValue'),
             discPaths: prop(raw, 'discPaths', 'DiscPaths') || [],
@@ -383,7 +384,7 @@
                         <div class="emulator-config-artwork-copy">
                             <strong>${text('emulatorArtworkLabel', 'Arte do emulador')}</strong>
                             <span>${text('emulatorArtworkHint', 'Escolha o grid vertical exibido na lista de emuladores.')}</span>
-                            <button class="modal-btn secondary emulator-nav" id="emulatorChangeArtwork" type="button" tabindex="0">${text('emulatorChangeArtwork', 'Alterar arte no SteamGrid')}</button>
+                            <button class="modal-btn secondary emulator-nav" id="emulatorChangeArtwork" type="button" tabindex="0">${text('emulatorChangeArtwork', 'Alterar arte')}</button>
                         </div>
                     </div>` : ''}
                 </div>
@@ -527,6 +528,9 @@
         if (!art) return;
         art.classList.toggle('loaded', !!game.gridUrl);
         art.innerHTML = game.gridUrl ? `<img src="${esc(game.gridUrl)}" alt="" />` : noArtworkMarkup(game.name);
+        art.querySelector('img')?.addEventListener('error', () => {
+            if (art.isConnected && game.gridUrl === gridUrl) updatePreviewArtwork(gameId, '');
+        }, { once: true });
     }
 
     function openGameEditor(gameId) {
@@ -539,7 +543,7 @@
             <label><span>${text('emulatorNameLabel', 'Nome')}</span><input class="setup-input emulator-nav" id="emulatorEditName" type="text" value="${esc(game.name)}" tabindex="0" /></label>
             <div class="emulator-editor-preview">${game.gridUrl ? `<img src="${esc(game.gridUrl)}" alt="" />` : noArtworkMarkup(game.name)}</div>
             <div class="emulator-editor-actions">
-                <button class="modal-btn secondary emulator-nav" id="emulatorArtworkWizard" type="button" tabindex="0">${text('emulatorChooseArtwork', 'Escolher artes no SteamGrid')}</button>
+                <button class="modal-btn secondary emulator-nav" id="emulatorArtworkWizard" type="button" tabindex="0">${text('emulatorChooseArtwork', 'Escolher artes')}</button>
                 <button class="modal-btn primary emulator-nav" id="emulatorApplyEdit" type="button" tabindex="0" data-gamepad-hint="confirm">${text('emulatorApplyEdit', 'Aplicar')}</button>
                 <button class="modal-btn cancel emulator-nav" id="emulatorCancelEdit" type="button" tabindex="0" data-gamepad-hint="cancel">${text('btnCancelLabel', 'Cancelar')}</button>
             </div>
@@ -557,7 +561,11 @@
                 categories: ['vertical', 'horizontal', 'banner', 'logo'],
                 returnFocus: overlay.querySelector('#emulatorArtworkWizard'),
                 onApplied: images => {
-                    if (images.vertical) game.gridUrl = images.vertical;
+                    if (images.vertical) {
+                        game.gridUrl = images.vertical;
+                        game.gridSelected = true;
+                        game.artworkResolved = true;
+                    }
                     if (images.horizontal) game.horizontalUrl = images.horizontal;
                     if (images.banner) game.heroUrl = images.banner;
                     if (images.logo) game.logoUrl = images.logo;
@@ -567,7 +575,12 @@
             });
         });
         overlay.querySelector('#emulatorApplyEdit')?.addEventListener('click', () => {
-            game.name = overlay.querySelector('#emulatorEditName')?.value.trim() || game.name;
+            const name = overlay.querySelector('#emulatorEditName')?.value.trim() || game.name;
+            if (name !== game.name && !game.gridSelected) {
+                game.gridUrl = '';
+                game.artworkResolved = true;
+            }
+            game.name = name;
             renderPreviewGrid(); close();
         });
         overlay.querySelector('#emulatorCancelEdit')?.addEventListener('click', close);
@@ -657,7 +670,8 @@
             focusSoon(document.querySelector(`.emulator-path-row[data-folder-index="${index}"] .emulator-rom-input`), true);
             return;
         }
-        if (data.requestId && data.requestId !== state.requestId && data.type.startsWith('emulatorLibrary')) return;
+        if (data.requestId && data.requestId !== state.requestId &&
+            (data.type.startsWith('emulatorLibrary') || data.type === 'emulatorGameArtworkFound')) return;
         if (data.type === 'emulatorLibraryDiscovered') {
             state.games = Array.isArray(data.games) ? data.games.map(normalizeGame) : [];
             renderPreviewGrid(); updateSetupState(); return;
@@ -670,7 +684,8 @@
             updateSetupState(); return;
         }
         if (data.type === 'emulatorGameArtworkFound') {
-            updatePreviewArtwork(data.gameId, data.gridUrl);
+            const item = state.games.find(game => game.id === data.gameId);
+            if (item && !item.artworkResolved) updatePreviewArtwork(data.gameId, data.gridUrl);
             const status = document.getElementById('emulatorLibraryStatus');
             if (status && state.games.length) status.textContent = `${text('emulatorArtworkSearching', 'Buscando capas')} ${data.completed}/${data.total} — ${text('emulatorCanAddNow', 'você já pode adicionar')}`;
             return;

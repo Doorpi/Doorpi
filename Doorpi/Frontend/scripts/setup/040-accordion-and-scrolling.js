@@ -3,6 +3,7 @@ let _currentSection = null;
 function _expandSection(sectionEl) {
     if (_currentSection && _currentSection !== sectionEl) _collapseSection(_currentSection);
     sectionEl.classList.add('expanded');
+    sectionEl.querySelector('.setup-section-header').setAttribute('aria-expanded', 'true');
     _currentSection = sectionEl;
 
     sectionEl.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => { el.tabIndex = 0; });
@@ -10,6 +11,7 @@ function _expandSection(sectionEl) {
 
 function _collapseSection(sectionEl) {
     sectionEl.classList.remove('expanded');
+    sectionEl.querySelector('.setup-section-header').setAttribute('aria-expanded', 'false');
     if (_currentSection === sectionEl) _currentSection = null;
 
     sectionEl.querySelectorAll('.setup-focusable:not(.setup-section-header)').forEach(el => { el.tabIndex = -1; });
@@ -21,6 +23,7 @@ function _toggleSection(sectionEl) {
     } else {
         _expandSection(sectionEl);
         setTimeout(() => {
+            if (_currentSection !== sectionEl || !sectionEl.contains(document.activeElement)) return;
             const first = sectionEl.querySelector('.setup-focusable:not(.setup-section-header)');
             first?.focus();
         }, 50);
@@ -41,6 +44,10 @@ function _smoothScrollSetup(container, targetScrollTop, duration = 250) { // <--
         _setupScrollRafId = null;
     }
 
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        container.scrollTop = targetScrollTop;
+        return;
+    }
     const t0 = performance.now();
     const ease = (t) => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 

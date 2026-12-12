@@ -13,7 +13,7 @@
 
         body.innerHTML = `
         <div class="nav-settings-subheader nav-updates-header">
-            <button class="nav-back-btn" id="setBackSystemUpdates" tabindex="-1">‹ ${_t('navBack', 'Voltar')}</button>
+            <button class="nav-back-btn" id="setBackSystemUpdates" tabindex="-1">‹ ${_t('hintBack', 'Voltar')}</button>
             <h2>${active === 'hub' ? _t('updatesTitle') : gpuActive ? _t('videoCardTitle') : windowsActive ? 'Windows' : 'Doorpi'}</h2>
         </div>
 
@@ -118,7 +118,7 @@
             '#navCardOpenWindowsUpdate',
             '#gpuUpdateActionsGrid .nav-gpu-app-card'
         ]);
-        if (active === 'hub') _contentIdx = 1;
+        if (active === 'hub' && !_contentIdx) _contentIdx = 1;
 
         const notes = body.querySelector('#systemUpdateChangelog');
         notes.onclick = () => {

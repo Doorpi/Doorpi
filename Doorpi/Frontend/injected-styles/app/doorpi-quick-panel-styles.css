@@ -5,6 +5,8 @@
                     padding: clamp(42px, 5vh, 72px) clamp(38px, 4.5vw, 86px);
                     display: flex;
                     flex-direction: column;
+                    font-size:var(--dq-body-size);
+                    scroll-padding-block:3vh;
                     gap: 18px;
                     overflow-x: hidden;
                     overflow-y: auto;
@@ -14,13 +16,14 @@
                 .dq-content::-webkit-scrollbar { display:none; }
                 @keyframes dqContentIn { from { opacity:.35; transform:translateX(-10px); } to { opacity:1; transform:none; } }
                 .dq-kicker { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:600; letter-spacing:.14em; text-transform:uppercase; }
-                .dq-heading { margin:0; font-size:calc(36 * var(--doorpi-shell-unit)); line-height:1.12; font-weight:400; letter-spacing:-.02em; }
+                .dq-heading { margin:0; font-size:var(--dq-title-size); line-height:1.12; font-weight:450; letter-spacing:-.02em; }
+                .dq-heading:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:5px; }
                 .dq-sub { margin:0; max-width:48ch; color:var(--doorpi-shell-muted); line-height:1.45; font-size:max(17px, calc(18 * var(--doorpi-shell-unit))); }
                 .dq-grid { display:grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap:16px; width:100%; max-width:980px; margin-top:12px; }
                 .dq-grid.connectivity-grid {
-                    grid-template-columns: minmax(0, 360px);
-                    width: min(100%, 380px);
-                    max-width: 380px;
+                    grid-template-columns: minmax(0,1fr);
+                    width: 100%;
+                    max-width: calc(900 * var(--doorpi-shell-unit));
                     justify-content: start;
                 }
                 .dq-card, .dq-action {
@@ -36,13 +39,17 @@
                 }
                 .dq-card { min-height:178px; padding:22px; display:flex; flex-direction:column-reverse; justify-content:space-between; gap:22px; }
                 .dq-grid.connectivity-grid .dq-card {
-                    flex-direction: column;
-                    justify-content: flex-start;
-                    min-height: 150px;
+                    display:grid;
+                    grid-template-columns:auto minmax(0,1fr) auto;
+                    align-items:center;
+                    min-height:calc(124 * var(--doorpi-shell-unit));
+                    padding:var(--dq-row-inset);
+                    transform:none;
                 }
+                .connectivity-grid .dq-card svg { width:1.5em; stroke-width:1.7; }
+                .connectivity-grid .dq-card p { max-width:none; }
                 .dq-action { min-height:60px; padding:0 18px; display:flex; align-items:center; justify-content:space-between; gap:14px; }
                 .dq-card.nav-focused-el, .dq-action.nav-focused-el, .dq-card:focus, .dq-action:focus {
-                    transform:translateY(-2px);
                     background:var(--doorpi-shell-focus-fill);
                     border-color:var(--doorpi-shell-focus);
                     box-shadow:0 0 0 2px var(--doorpi-shell-focus), inset 0 1px 0 #ffffff24;
@@ -282,14 +289,16 @@
                 .dq-content.dq-storage-page { height:100vh; max-height:100vh; min-height:0; overflow:hidden; }
                 .dq-storage-page .dq-heading { flex:0 0 auto; }
                 .dq-storage-page .dq-sub { flex:0 0 auto; max-width:880px; }
-                .dq-storage-overview-console { width:min(100%,1680px); min-height:0; flex:1; display:grid; grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr); gap:12px; }
-                .dq-storage-overview-console .dq-storage-capacity-panel { min-height:0; padding:clamp(16px,1.6vw,25px); display:grid; grid-template-columns:minmax(300px,.72fr) minmax(520px,1.28fr); grid-template-rows:auto auto auto auto; column-gap:clamp(28px,3vw,52px); row-gap:12px; align-items:center; }
+                .dq-storage-overview-console { width:min(100%,1680px); min-height:0; flex:1; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); gap:12px; }
+                .dq-storage-overview-console .dq-storage-capacity-panel { min-height:0; padding:clamp(16px,1.6vw,25px); display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); grid-template-rows:auto auto auto auto; column-gap:2vw; row-gap:10px; align-items:center; }
+                .dq-storage-overview-console .dq-storage-summary { grid-template-columns:repeat(3,minmax(0,1fr)); }
+                .dq-storage-overview-console .dq-storage-stat { border:0; background:none; padding:0; }
                 .dq-storage-drive-strip { grid-column:1 / -1; grid-row:1; min-width:0; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:clamp(14px,1.5vw,24px); padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.08); }
                 .dq-storage-drive-strip-title { display:grid; gap:4px; min-width:max-content; }
                 .dq-storage-drive-strip-title span { color:rgba(255,255,255,.44); font-size:.68rem; font-weight:720; letter-spacing:.11em; text-transform:uppercase; }
                 .dq-storage-drive-strip-title strong { font-size:1rem; font-weight:590; }
                 .dq-storage-drive-strip .dq-drive-tabs { width:auto; }
-                .dq-storage-drive-strip .dq-drive-tab { flex:0 0 max(240px,calc((100% - 20px)/3)); scroll-snap-align:start; }
+                .dq-storage-drive-strip .dq-drive-tab { flex:0 0 min(100%,max(260px,calc((100% - 20px)/3))); scroll-snap-align:start; }
                 .dq-storage-drive-strip [data-action="refresh-storage"] { min-width:clamp(190px,15vw,250px); min-height:56px; padding-inline:18px; }
                 .dq-storage-overview-console .dq-storage-capacity-main { grid-column:1; grid-row:2 / 4; }
                 .dq-storage-overview-console .dq-storage-capacity-main strong { font-size:clamp(3.2rem,5vw,6rem); white-space:nowrap; }
@@ -334,7 +343,7 @@
                 .dq-storage-category-detail-head>strong { font-size:clamp(1.4rem,2vw,2.25rem); font-weight:420; }
                 .dq-storage-vertical-list { min-height:0; flex:1; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:7px; padding:1px 7px 8px 1px; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.28) transparent; }
                 .dq-storage-vertical-list::-webkit-scrollbar { width:5px; }.dq-storage-vertical-list::-webkit-scrollbar-thumb { background:rgba(255,255,255,.28); border-radius:5px; }
-                .dq-storage-vertical-list[data-storage-detail-scroll]:focus { outline:none; }
+                .dq-storage-vertical-list[data-storage-detail-scroll]:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:3px; }
                 .dq-storage-programs-page .dq-storage-category-detail-panel { padding-right:clamp(18px,2vw,28px); }
                 .dq-storage-programs-page .dq-program-list { width:100%; }
                 .dq-storage-program-search { width:min(100%,420px); min-height:46px; flex:0 0 auto; box-sizing:border-box; padding:0 14px; border:1px solid rgba(255,255,255,.16); border-radius:7px; background:rgba(255,255,255,.05); color:#fff; color-scheme:dark; font:inherit; }
@@ -343,7 +352,7 @@
                 .dq-program-inline-copy { min-width:0; display:grid; gap:7px; align-content:start; }
                 .dq-program-inline-facts { display:flex; flex-wrap:wrap; gap:7px 18px; color:rgba(255,255,255,.55); font-size:.72rem; }
                 .dq-program-inline-note { margin:0; color:rgba(255,255,255,.47); font-size:.7rem; line-height:1.45; }
-                .dq-program-inline-detail .dq-storage-program-actions { width:auto; min-width:330px; margin:0; align-self:center; }
+                .dq-program-inline-detail .dq-storage-program-actions { width:auto; min-width:0; margin:0; align-self:center; }
                 .dq-program-inline-detail .dq-program-action { min-height:54px; padding:0 20px; font-size:.88rem; font-weight:680; transition:background-color .12s ease,color .12s ease,border-color .12s ease,transform .12s ease; }
                 .dq-program-inline-detail .dq-program-action:focus { background:#fff; color:#0b1020; border-color:#fff; outline:3px solid rgba(255,255,255,.42); outline-offset:3px; box-shadow:0 12px 26px rgba(0,0,0,.3); transform:translateY(-2px); }
                 .dq-program-inline-detail .dq-program-action.danger:focus { background:#fff; color:#0b1020; border-color:#fff; }
@@ -428,9 +437,10 @@
                 }
 
 /* Use the same quiet surfaces for system tasks; reserve contrast for navigation. */
-.doorpi-quick-panel .dq-power-list { gap:0; max-width:min(36rem,100%); }
+.doorpi-quick-panel .dq-power-list { gap:2px; max-width:min(34em,100%); }
 .doorpi-quick-panel .dq-power-list .dq-action {
-    justify-content:flex-start; min-height:clamp(44px,5.4vh,78px); border:0; border-radius:2px;
+    justify-content:flex-start; min-height:max(52px,6.4vh); border:0; border-radius:4px;
+    font-size:var(--dq-label-size);
     background:transparent; color:var(--doorpi-shell-ink); box-shadow:none;
 }
 .doorpi-quick-panel .dq-power-list .dq-action:nth-child(4) { margin-top:1rem; border-top:1px solid var(--doorpi-shell-edge); }
@@ -451,7 +461,6 @@
 .doorpi-quick-panel :is(.dq-power-list .dq-action,.dq-storage-console-row,.bt-device-card):is(:focus-visible,.nav-focused-el) :is(span,strong,small,svg) { color:inherit; }
 
 /* Update sources share one navigation strip; the current task precedes its details. */
-.dq-updates-page .dq-heading { font-size:clamp(1.65rem,2.4vw,3rem); }
 .dq-updates-page > :is(.dq-update-tabs,.dq-panel,.dq-list,.dq-actions,.dq-release-notes,.dq-app-grid) { width:min(100%,64rem); }
 .dq-updates-page .dq-update-tabs { gap:clamp(14px,2vw,36px); margin:0; }
 .dq-updates-page .dq-tab { padding-inline:.4rem; }
@@ -472,7 +481,7 @@
 .dq-update-index .dq-update-entry { grid-template-columns:minmax(0,1fr) auto 1rem; align-items:center; justify-items:start; width:100%; padding:1.15rem 1rem; border:0; border-bottom:1px solid var(--doorpi-shell-edge); border-radius:2px; text-align:left; box-shadow:none; background:transparent; }
 .dq-update-index .dq-update-entry:is(:focus,.nav-focused-el) { transform:none; outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; background:var(--doorpi-shell-focus-fill); }
 .dq-update-heading { display:grid; justify-items:start; gap:.8rem; }
-.dq-update-back { font:inherit; color:var(--doorpi-shell-muted); background:none; border:0; padding:.35rem .5rem; }
+.dq-update-back { font:inherit; color:var(--doorpi-shell-muted); background:none; border:0; padding:.45em .6em; min-height:44px; }
 .dq-update-back:focus { outline:2px solid var(--doorpi-shell-focus); }
 .dq-updates-page > :is(.dq-release-notes,.dq-list,.dq-panel,.dq-actions) { width:min(100%,76rem); }
 .dq-updates-page .dq-app-grid { display:grid; width:min(100%,76rem); grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr)); gap:clamp(14px,1.4vw,22px); }
@@ -484,3 +493,75 @@
 .dq-updates-page .dq-app-add { grid-column:1 / -1; grid-template-columns:88px minmax(0,1fr); grid-template-rows:1fr; align-items:center; min-height:0; padding:12px 16px; }
 .dq-updates-page .dq-app-add .dq-app-art { width:88px; aspect-ratio:1; min-height:0; border-radius:6px; }
 .dq-updates-page .dq-app-add .dq-app-copy { padding:0 clamp(8px,1vw,16px); }
+
+/* Use the sidebar scale inside the embedded tools, independent of the Home rem scale. */
+.dq-update-entry h3, .dq-storage-category-title strong, .doorpi-quick-panel .shot-empty strong { font-size:var(--dq-label-size); }
+.dq-update-entry p, .dq-updates-page :is(.dq-meta,.dq-release-entry ul,.dq-app-meta,.dq-gpu-guidance p),
+.dq-program-inline-facts, .dq-program-inline-note, .dq-program-intent small, .dq-program-meta,
+.dq-storage-capacity-main small, .dq-storage-capacity-main span, .dq-storage-message, .dq-storage-stat span, .dq-storage-drive-copy small,
+.dq-storage-node-item, .dq-storage-console-copy small, .dq-storage-drive-strip-title span,
+.doorpi-quick-panel :is(.sound-eyebrow,.sound-section-head p,.sound-current-copy span,.sound-device-copy span,
+    .sound-mixer-group-copy small,.sound-drawer-title small,.bt-toggle-row small,.bt-device-section h3,
+    .bt-device-copy span,.bt-detail-data span,.bt-hint,.bt-empty,.shot-storage-label,.shot-empty p) {
+    font-size:var(--dq-detail-size); color:var(--doorpi-shell-muted);
+}
+.dq-update-entry .dq-pill { align-self:center; padding:0; box-shadow:none; text-transform:none; letter-spacing:normal; font-size:var(--dq-detail-size); font-weight:500; }
+.dq-updates-page :is(.dq-release-title,.dq-app-name,.dq-action), .dq-storage-page .dq-action.compact,
+.dq-storage-console-copy strong, .dq-storage-console-value strong, .dq-storage-remove-programs strong, .dq-storage-drive-copy strong,
+.dq-program-inline-detail .dq-program-action, .dq-program-row .dq-storage-value, .dq-storage-stat strong,
+.doorpi-quick-panel :is(.sound-volume-copy,.sound-current-copy strong,.sound-inline-action,.sound-mixer-group-copy strong,
+    .sound-device-copy strong,.sound-drawer-close,.bt-device-copy strong,.bt-toggle-row strong,.shot-storage-path) {
+    font-size:var(--dq-body-size);
+}
+.doorpi-quick-panel .shot-gallery h1 { font-size:var(--dq-title-size); }
+.dq-drive-tab.compact { flex-basis:min(100%,max(265px,16em)); }
+.dq-storage-drive-copy small { white-space:normal; }
+.dq-storage-console-value { display:flex; align-items:center; gap:.75em; }
+.dq-storage-console-value small { font-size:1.2em; }
+.dq-storage-program-search::placeholder { color:var(--doorpi-shell-muted); }
+.doorpi-quick-panel .shot-empty:focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; }
+.doorpi-quick-panel .bt-toolbar { grid-template-columns:minmax(0,1fr) minmax(0,.7fr); }
+.doorpi-quick-panel .bt-toggle-row > span:first-child { min-width:0; }
+.doorpi-quick-panel .bt-toggle { flex:none; }
+.doorpi-quick-panel .bt-toggle-row:disabled { opacity:.72; }
+.doorpi-quick-panel .bt-button.primary:not(:focus) { background:var(--doorpi-shell-surface); color:var(--doorpi-shell-ink); }
+.doorpi-quick-panel :is(.bt-toggle-row,.bt-device-menu,.dq-program-main,.sound-volume-card):focus { outline:2px solid var(--doorpi-shell-focus); outline-offset:-2px; }
+.doorpi-quick-panel .sound-current-device.empty [data-sound-current-device-volume],
+.doorpi-quick-panel .sound-mixer-heading p { display:none; }
+.doorpi-quick-panel .sound-current-copy strong { white-space:normal; overflow-wrap:anywhere; }
+.doorpi-quick-panel .sound-volume-card.disabled:focus { opacity:.85; }
+.doorpi-quick-panel .sound-volume-copy { color:var(--doorpi-shell-ink); }
+.doorpi-quick-panel .sound-volume-card:focus:not(.disabled) {
+    background:var(--doorpi-shell-focus);
+    box-shadow:none;
+}
+.doorpi-quick-panel .sound-volume-card:focus:not(.disabled) :is(.sound-volume-copy,.sound-volume-copy strong,.sound-volume-label > i) {
+    color:var(--doorpi-shell-surface);
+}
+.doorpi-quick-panel .sound-volume-card:focus .sound-slider-rail { background:#bdc1d4; }
+.doorpi-quick-panel .sound-slider-rail { height:max(6px,.7vh); box-shadow:none; }
+.doorpi-quick-panel .sound-slider-rail i { background:var(--doorpi-shell-accent); box-shadow:none; }
+.doorpi-quick-panel .sound-volume-card:focus .sound-slider-rail i { background:#454d82; }
+.doorpi-quick-panel .sound-mixer-volume:not(:focus):not(.editing) {
+    background:transparent;
+    border-color:transparent;
+    box-shadow:none;
+}
+.doorpi-quick-panel .sound-mixer-volume:not(:focus):hover { background:rgba(255,255,255,.065); }
+.doorpi-quick-panel .sound-mixer-volume { gap:2px; min-height:0; padding:8px 12px; }
+.doorpi-quick-panel .sound-mixer-panel { background:none; padding:6px 0; }
+.doorpi-quick-panel .sound-mixer { gap:10px; }
+/* The input map moves horizontally between the two mixer groups. */
+.doorpi-quick-panel :is(.sound-system-list,.sound-overview) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.doorpi-quick-panel .sound-mixer-group.control { padding:0; border:0; }
+@media (max-height:800px), (max-width:1150px) {
+    .doorpi-quick-panel .sound-panel { gap:7px; padding:12px; }
+    .doorpi-quick-panel .sound-mixer-panel { padding:0; }
+    .doorpi-quick-panel .sound-mixer-heading { padding-bottom:6px; }
+    .doorpi-quick-panel .sound-mixer-group { gap:6px; }
+    .doorpi-quick-panel .sound-current-device { padding:6px; min-height:56px; }
+    .doorpi-quick-panel .sound-mixer-group-copy small { display:none; }
+    .dq-program-inline-detail { padding-inline:12px; gap:10px; }
+    .dq-program-inline-detail .dq-program-action { padding-inline:12px; }
+    .dq-storage-stat span { letter-spacing:normal; text-transform:none; }
+}

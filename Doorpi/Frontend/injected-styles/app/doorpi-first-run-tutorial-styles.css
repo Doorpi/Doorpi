@@ -7,21 +7,19 @@
                     align-items: center;
                     justify-content: center;
                     padding: clamp(28px, 6vw, 92px);
-                    background: radial-gradient(circle at 50% 45%, rgba(32,52,92,.26), transparent 42%), rgba(0,0,8,.74);
-                    backdrop-filter: blur(14px) brightness(.72);
-                    -webkit-backdrop-filter: blur(14px) brightness(.72);
+                    background: rgb(5 7 17 / .92);
                     color: #fff;
                     text-align: center;
                 }
                 .doorpi-first-run-tutorial.visible { display: flex; }
                 .first-run-panel {
-                    width: min(920px, 90vw);
+                    width: min(calc(1080 * var(--doorpi-shell-unit)), 90vw);
                     display: grid;
                     gap: clamp(16px, 2.1vh, 30px);
-                    animation: firstRunIn .36s cubic-bezier(.2,.9,.2,1) both;
+                    animation: firstRunIn var(--doorpi-shell-motion-panel) cubic-bezier(.2,.9,.2,1) both;
                 }
                 @keyframes firstRunIn {
-                    from { opacity: 0; transform: translateY(18px) scale(.985); }
+                    from { opacity: 0; transform: translateY(6px); }
                     to { opacity: 1; transform: none; }
                 }
                 .first-run-title {
@@ -36,9 +34,9 @@
                     display: grid;
                     gap: clamp(10px, 1.35vh, 17px);
                     margin: 0 auto;
-                    max-width: 780px;
+                    max-width: 40em;
                     color: rgba(255,255,255,.82);
-                    font-size: clamp(1rem, 1.28vw, 1.58rem);
+                    font-size: max(19px, calc(26 * var(--doorpi-shell-unit)));
                     line-height: 1.34;
                     font-weight: 340;
                 }
@@ -54,7 +52,7 @@
                     background: rgba(255,255,255,.88);
                     color: #050711;
                     font: inherit;
-                    font-size: clamp(.9rem, 1.02vw, 1.18rem);
+                    font-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
                     font-weight: 760;
                     letter-spacing: .02em;
                     outline: none;
@@ -62,17 +60,10 @@
                     box-shadow: 0 20px 60px rgba(0,0,0,.42), 0 0 34px rgba(125,203,255,.16);
                     transition: transform .16s ease, box-shadow .16s ease, background .16s ease;
                 }
-                .first-run-action:focus,
-                .first-run-action:hover {
-                    transform: translateY(-2px) scale(1.03);
-                    background: #fff;
-                    box-shadow: 0 24px 70px rgba(0,0,0,.52), 0 0 0 5px rgba(255,255,255,.16), 0 0 44px rgba(125,203,255,.26);
-                }
-                .first-run-hint {
-                    color: rgba(255,255,255,.48);
-                    font-size: clamp(.84rem, 1vw, 1.12rem);
-                    letter-spacing: .12em;
-                    text-transform: uppercase;
+                .first-run-action:focus { background: var(--doorpi-shell-focus); outline: 2px solid transparent; }
+                .first-run-action .gp-face-btn { margin-right: .4em; background: #111422; color: white; }
+                @media (prefers-reduced-motion: reduce) {
+                    .first-run-panel { animation: none; }
                 }
                 .doorpi-shortcut-combo {
                     display: inline-flex;

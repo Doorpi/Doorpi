@@ -17,6 +17,12 @@ void Throws(Action action, string message)
     Check(threw, message);
 }
 
+string watched = Path.Combine(directory, "Games");
+Check(!BrowserDownloadPolicy.IsInWatchedFolder(Path.Combine(watched, "item.exe"), []), "No watched folders, no scan");
+Check(BrowserDownloadPolicy.IsInWatchedFolder(Path.Combine(watched, "item.exe"), [watched]), "Direct download in watched folder");
+Check(BrowserDownloadPolicy.IsInWatchedFolder(Path.Combine(watched, "sub", "item.exe"), [watched + Path.DirectorySeparatorChar]), "Nested download under watched folder");
+Check(!BrowserDownloadPolicy.IsInWatchedFolder(Path.Combine(watched + "-other", "item.exe"), [watched]), "Similar folder names do not trigger scans");
+Check(!BrowserDownloadPolicy.IsInWatchedFolder(Path.Combine(watched, "..", "item.exe"), [watched]), "Parent folder is outside the watched tree");
 Check(BrowserPermissionStore.NormalizeOrigin("https://EXAMPLE.com:443/path?x=1#test") == "https://example.com", "Canonical origin");
 Check(BrowserPermissionStore.NormalizeOrigin("https://example.com:8443/other") == "https://example.com:8443", "Nondefault port isolated");
 Check(BrowserPermissionStore.NormalizeOrigin("http://localhost:8080/test") == "http://localhost:8080", "Loopback development origin");
@@ -203,4 +209,54 @@ string intro = "intros/videos/" + Guid.NewGuid().ToString("N") + ".webm";
 Check(LocalStateResourcePolicy.ResolveAsset(intro, true, "", resourceRoot) != null, "Boot video is available before login");
 Check(LocalStateResourcePolicy.ResolveAsset(intro, false, "", resourceRoot) == null, "Boot video is private to the home surface");
 Check(LocalStateResourcePolicy.ResolveAsset("intros/videos/../../storage/doorpi.db", true, "", resourceRoot) == null, "Intro resource is limited to opaque video IDs");
-Console.WriteLine($"PASS: {checks} browser permission and private resource boundary checks. No devices, registry or user profiles accessed.");
+Check(MediaResponsePolicy.SuppliesMetadata("netflix", "/api/metadata?id=1"), "Netflix metadata is retained");
+Check(MediaResponsePolicy.SuppliesMetadata("disneyplus", "/page/entity-123"), "Disney series metadata is retained");
+Check(MediaResponsePolicy.SuppliesMetadata("disneyplus", "/api/deeplink"), "Disney episode metadata is retained");
+Check(!MediaResponsePolicy.SuppliesMetadata("netflix", "/api/events"), "Unrelated JSON is not read");
+using var handler = new ExtensionFixture();
+using var client = new HttpClient(handler);
+var checker = new ExtensionUpdateChecker(client, TimeSpan.FromSeconds(5));
+int publications = 0;
+void Publish() => Interlocked.Increment(ref publications);
+var loginCheck = checker.CheckAsync([("a", "1.0")], Publish);
+await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+var popupCheck = checker.CheckAsync([("a", "1.0")], Publish);
+Check(ReferenceEquals(loginCheck, popupCheck), "Overlapping checks share the same inventory");
+await checker.CheckAsync([("a", "2.0"), ("b", "1.9"), ("broken", "1")], Publish);
+handler.Release.TrySetResult();
+await Task.WhenAll(loginCheck, popupCheck);
+Check(handler.Requests == 4 && publications == 1, "Only the new inventory publishes and the old one runs once");
+Check(checker.Latest.Count == 1 && checker.Latest["b"] == "2.0", "Newer version survives partial failure and late responses");
+var bounded = new ExtensionUpdateChecker(client, TimeSpan.FromMilliseconds(150));
+await bounded.CheckAsync([("slow", "1.0")], Publish).WaitAsync(TimeSpan.FromSeconds(3));
+Check(handler.Cancelled && bounded.Latest.Count == 0, "Stalled update request is cancelled");
+await bounded.CheckAsync([("b", "1.0")], Publish);
+Check(bounded.Latest["b"] == "2.0", "Checks can retry after timeout");
+Console.WriteLine($"PASS: {checks} browser, downloads, HTTP and resource boundary checks. No real network or user profiles accessed.");
+
+sealed class ExtensionFixture : HttpMessageHandler
+{
+    public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Requests;
+    public bool Cancelled;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (Interlocked.Increment(ref Requests) == 1)
+        {
+            Started.SetResult();
+            await Release.Task.WaitAsync(token);
+        }
+        var query = Uri.UnescapeDataString(request.RequestUri!.Query);
+        if (query.Contains("id=slow&"))
+        {
+            try { await Task.Delay(Timeout.Infinite, token); }
+            finally { Cancelled = token.IsCancellationRequested; }
+        }
+        return new HttpResponseMessage
+        {
+            Content = new StringContent(query.Contains("id=broken&") ? "invalid" :
+                "<response xmlns='urn:test'><updatecheck version='2.0'/></response>")
+        };
+    }
+}

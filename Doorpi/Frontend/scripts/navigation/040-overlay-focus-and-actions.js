@@ -1,4 +1,4 @@
-let _lastFocusedApp = null, _lastFocusedFilter = null, _lastFocusedSidebar = null, _lastSetupFocused = null;
+let _lastFocusedApp = null, _lastFocusedFilter = null, _lastSetupFocused = null;
 let _sessionConflictSuppressKeyNavUntil = 0;
 let _sessionConflictLastKeyNavAt = 0;
 

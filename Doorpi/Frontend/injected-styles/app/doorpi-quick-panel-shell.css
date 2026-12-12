@@ -6,7 +6,12 @@
                     display: none;
                     align-items: stretch;
                     justify-content: flex-start;
-                    --dq-sidebar-width: calc(480 * var(--doorpi-shell-unit));
+                    --dq-sidebar-width: clamp(347px, 26vw, calc(486 * var(--doorpi-shell-unit)));
+                    --dq-title-size: calc(38 * var(--doorpi-shell-unit));
+                    --dq-label-size: max(18px, calc(23 * var(--doorpi-shell-unit)));
+                    --dq-body-size: max(16px, calc(20 * var(--doorpi-shell-unit)));
+                    --dq-detail-size: max(14px, calc(17 * var(--doorpi-shell-unit)));
+                    --dq-row-inset: calc(18 * var(--doorpi-shell-unit));
                     background: var(--doorpi-shell-background);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
@@ -22,27 +27,26 @@
                     animation: none;
                 }
                 .doorpi-quick-panel.is-menu-only {
-                    background: rgba(3,5,10,.62);
+                    background: linear-gradient(90deg, rgba(3,5,10,.8), rgba(3,5,10,.42) 78%);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
-                    pointer-events: none;
                 }
                 .dq-sidebar {
                     width: var(--dq-sidebar-width);
                     flex: 0 0 var(--dq-sidebar-width);
                     max-width: 48vw;
                     min-width: 0;
-                    padding: clamp(18px, 2.6vh, 40px) calc(26 * var(--doorpi-shell-unit));
-                    margin:clamp(16px, 2vh, 48px);
+                    padding: clamp(16px, 2.4vh, 48px) calc(22 * var(--doorpi-shell-unit));
+                    margin:clamp(16px, 2.5vh, 54px);
                     border: 1px solid var(--doorpi-shell-edge);
                     border-radius:12px;
-                    background: linear-gradient(165deg, #181b24, #11141c 70%);
+                    background: linear-gradient(165deg, #25283c, #141622 56%, #10121d);
                     backdrop-filter: none;
                     -webkit-backdrop-filter: none;
                     box-shadow: 18px 0 56px rgba(0,0,0,.24);
                     display: flex;
                     flex-direction: column;
-                    gap: clamp(7px, 1.2vh, 22px);
+                    gap: clamp(7px, 1.65vh, 32px);
                     overflow-y: auto;
                     scroll-padding-block: 6px;
                     transform-origin: left center;
@@ -53,25 +57,35 @@
                     from { opacity: 0; transform: translateX(-24px); }
                     to { opacity: 1; transform: translateX(0); }
                 }
-                .dq-brand { display:grid; gap:6px; padding:0 .85rem clamp(6px, 1vh, 16px); }
-                .dq-brand-name { color:var(--doorpi-shell-muted); font-size:max(12px, calc(12 * var(--doorpi-shell-unit))); font-weight:500; letter-spacing:.22em; }
-                .dq-title { margin:0; font-size:calc(28 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.02em; }
-                .dq-menu { display:flex; flex-direction:column; gap:2px; margin:0; flex-shrink:0; }
+                .dq-brand {
+                    display:flex;
+                    gap:calc(13 * var(--doorpi-shell-unit));
+                    align-items:center;
+                    padding:.45vh var(--dq-row-inset) 1.15vh;
+                }
+                .dq-brand::before {
+                    content:"";
+                    width:calc(27 * var(--doorpi-shell-unit));
+                    height:calc(32 * var(--doorpi-shell-unit));
+                    background: url("native-assets/doorpi-mark.png") center / contain no-repeat;
+                }
+                .dq-title { margin:0; font-size:calc(32 * var(--doorpi-shell-unit)); line-height:1.15; font-weight:500; letter-spacing:-.025em; }
+                .dq-menu { display:flex; flex-direction:column; gap:clamp(2px,.28vh,6px); margin:0; flex-shrink:0; }
                 .dq-menu + .dq-menu { padding-top:clamp(6px, 1.1vh, 16px); border-top:1px solid var(--doorpi-shell-edge); }
                 .dq-sidebar-bottom { margin-top:auto; }
                 .dq-menu-group-title {
-                    margin:0 0 2px;
-                    padding-inline:.85rem;
-                    color:var(--doorpi-shell-muted);
-                    font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px);
+                    margin:0 0 .55vh;
+                    padding-inline:var(--dq-row-inset);
+                    color:var(--doorpi-shell-accent);
+                    font-size:var(--dq-detail-size);
                     font-weight:600;
-                    letter-spacing:.06em;
+                    letter-spacing:.025em;
                     line-height:1.25;
                 }
                 .dq-menu-btn {
-                    min-height: clamp(42px, 5.1vh, 84px);
+                    min-height: clamp(42px, 5.96vh, 128px);
                     border: 1px solid transparent;
-                    border-radius: 4px;
+                    border-radius: calc(7 * var(--doorpi-shell-unit));
                     background: transparent;
                     color: var(--doorpi-shell-ink);
                     font: inherit;
@@ -80,20 +94,20 @@
                     align-items: center;
                     justify-content: space-between;
                     gap: 8px;
-                    padding: 5px .85rem;
+                    padding: 5px var(--dq-row-inset);
                     outline: none;
                     cursor: pointer;
                 }
-                .dq-menu-btn.active { background:#2b2c3c; color:var(--doorpi-shell-ink); border-color:var(--doorpi-shell-edge); box-shadow:inset 2px 0 0 var(--doorpi-shell-accent); }
+                .dq-menu-btn.active { background:rgba(255,255,255,.06); box-shadow:inset 3px 0 0 var(--doorpi-shell-accent); }
                 .dq-menu-btn.nav-focused-el, .dq-menu-btn:focus {
-                    background: var(--doorpi-shell-focus-fill);
-                    color: var(--doorpi-shell-ink);
+                    background: var(--doorpi-shell-focus);
+                    color: var(--doorpi-shell-surface);
                     border-color: var(--doorpi-shell-focus);
-                    box-shadow: inset 2px 0 var(--doorpi-shell-focus);
+                    box-shadow:none;
                 }
-                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:max(18px, calc(21 * var(--doorpi-shell-unit))); font-weight:550; line-height:1.2; }
+                .dq-menu-label { min-width:0; overflow-wrap:anywhere; font-size:var(--dq-label-size); font-weight:500; line-height:1.2; }
                 .dq-menu-trailing, .dq-menu-open { display:flex; align-items:center; gap:.45em; flex:none; }
-                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:clamp(13px, calc(14 * var(--doorpi-shell-unit)), 21px); font-weight:600; }
+                .dq-menu-open { visibility:hidden; color:inherit; white-space:nowrap; font-size:var(--dq-detail-size); font-weight:600; }
                 .dq-menu-btn:focus .dq-menu-open { visibility:visible; }
                 .dq-menu-open .gp-face-btn {
                     transition:none;

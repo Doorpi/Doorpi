@@ -61,6 +61,7 @@
         if (_preserveSettingsSubViewOnce) {
             _preserveSettingsSubViewOnce = false;
         } else {
+            _settingsHomeReturn = null;
             _settingsSubView = null;
             _profileSubView = null;
             _systemSubView = null;
