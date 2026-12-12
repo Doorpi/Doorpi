@@ -1,62 +1,68 @@
 {
-  "schemaVersion": 1,
-  "channel": "beta",
-  "manifestVersion": 1796940613525,
-  "publishedAt": "2026-12-10T22:13:37.6781500Z",
-  "expiresAt": "2026-12-24T22:13:37.6781500Z",
-  "minimumSupportedManifestVersion": 1,
-  "doorpi": {
-    "version": "0.10.44",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.10.44/doorpi-0.10.44.doorpiupdate.zip",
-    "sha256": "6115110c67e94495d5381daaa281ef1de8046fed444720a2d5dcce0c70e6a731",
-    "sizeBytes": 141040479,
-    "minUpdaterVersion": "0.1.3",
-    "forceUpdate": false,
-    "allowRollback": false
-  },
-  "updater": {
-    "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.10.44/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "5d708e194c212c0960c968f90de418e7c0d6818b4af2721e7b119e34882df7bf",
-    "sizeBytes": 73573085,
-    "forceUpdate": false,
-    "allowRollback": false
-  },
-  "changelog": [
-    {
-      "version": "0.10.44",
-      "title": "Doorpi 0.10.44",
-      "items": [
-        "Integração com a IGDB para buscar imagens de jogos.",
-        "Não é mais necessário configurar o SteamGridDB para criar uma conta no Doorpi.",
-        "Novo formato de banners e nova inicialização no modo imersivo.",
-        "Integração com o novo launcher da Epic Games."
-      ],
-      "locales": {
-        "pt-BR": {
-          "title": "Doorpi 0.10.44",
-          "items": [
-            "Integração com a IGDB para buscar imagens de jogos.",
-            "Não é mais necessário configurar o SteamGridDB para criar uma conta no Doorpi.",
-            "Novo formato de banners e nova inicialização no modo imersivo.",
-            "Integração com o novo launcher da Epic Games."
-          ]
-        },
-        "en": {
-          "title": "Doorpi 0.10.44",
-          "items": [
-            "Added IGDB integration for game artwork.",
-            "SteamGridDB setup is no longer required to create a Doorpi account.",
-            "New banner format and redesigned immersive startup.",
-            "Added integration with the new Epic Games launcher."
-          ]
-        }
-      }
-    }
-  ],
-  "signature": {
-    "algorithm": "RSA-SHA256-PKCS1",
-    "keyId": "6b65ba1c963d49d6",
-    "value": "LQBACzrvIt38WaVa6RKHml4AIcM7lz61HyRWt7WEc+del/5s2fjEs1eEbw3augDvf83JIugWzvRgT3DCgY6lr0AKjkkwIE49pUNaxCsrfRf4+2FdJ7u+rl5diHNJzUEL18/7tGz1G5FBLY4OA9lGIFHYMcnVL0ZZj2pG9fl3rVT7nGlF11oimEzx0dmaBvfgXAxF0LI6OCoHW+Fg+lT3y3M+YfcyrRW4xAGc0q+K9DiyYy4V0WuldJDlbDUBrkgbxi93Zt8WsPG7Zg4gT5ut5tPkZEmYrivlVVtK8Dcio4emQvshnAIgo6Q+Ot4LEOG3AOnIY5oeA0ysqnF/iboz7T3eKRzDoKepTLLIxaQ0zHKMfcQrMFfs2nu3vNM2XmJy53YMPdavxwr+BcDev+hiUVsOIHuIpfS65UHZOAFs/wKmbbtclPwqwTQcNb7ba+qDXXgnakamDfP6tToPe0Ri/CozrGRm8Kju+58EsA+BtTcWK/uS/gp5M77vz6azC9k3"
-  }
+    "schemaVersion":  1,
+    "channel":  "beta",
+    "manifestVersion":  1797095860807,
+    "publishedAt":  "2026-12-12T17:20:06.5541053Z",
+    "expiresAt":  "2026-12-26T17:20:06.5541053Z",
+    "minimumSupportedManifestVersion":  1,
+    "doorpi":  {
+                   "version":  "0.11.44",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.44/doorpi-0.11.44.doorpiupdate.zip",
+                   "sha256":  "12f73b148f1332bb53707571163bb2855a58429c53d7b71deb9afb1d253f3c94",
+                   "sizeBytes":  138568949,
+                   "minUpdaterVersion":  "0.1.3",
+                   "forceUpdate":  false,
+                   "allowRollback":  false
+               },
+    "updater":  {
+                    "version":  "0.1.3",
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.44/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "0cb4ff0a79063a41fa349d210187f48991f4727b56322de684dab0e917d7df56",
+                    "sizeBytes":  71344827,
+                    "forceUpdate":  false,
+                    "allowRollback":  false
+                },
+    "changelog":  [
+                      {
+                          "version":  "0.11.44",
+                          "title":  "Doorpi 0.11.44",
+                          "items":  [
+                                        "Doorpi Social agora aparece em Conta e perfil, marcado como Em breve.",
+                                        "Identificação de jogos pela IGDB aprimorada, com revisão de jogos duvidosos e capas para ROMs.",
+                                        "Importação de ROMs de emuladores com ícones locais e seletor de disco.",
+                                        "Configurações de conta reorganizadas, com melhorias visuais e de leitura em todo o sistema.",
+                                        "Teclado virtual reposicionado junto ao campo, com navegação por L1/R1 e suporte a múltiplos monitores.",
+                                        "Melhorias de desempenho na inicialização, na troca de perfil e no Quick Panel."
+                                    ],
+                          "locales":  {
+                                          "pt-BR":  {
+                                                        "title":  "Doorpi 0.11.44",
+                                                        "items":  [
+                                                                      "Doorpi Social agora aparece em Conta e perfil, marcado como Em breve.",
+                                                                      "Identificação de jogos pela IGDB aprimorada, com revisão de jogos duvidosos e capas para ROMs.",
+                                                                      "Importação de ROMs de emuladores com ícones locais e seletor de disco.",
+                                                                      "Configurações de conta reorganizadas, com melhorias visuais e de leitura em todo o sistema.",
+                                                                      "Teclado virtual reposicionado junto ao campo, com navegação por L1/R1 e suporte a múltiplos monitores.",
+                                                                      "Melhorias de desempenho na inicialização, na troca de perfil e no Quick Panel."
+                                                                  ]
+                                                    },
+                                          "en":  {
+                                                     "title":  "Doorpi 0.11.44",
+                                                     "items":  [
+                                                                   "Doorpi Social now appears in Account and profile as Coming soon.",
+                                                                   "Improved IGDB game matching, with review for uncertain titles and artwork for ROMs.",
+                                                                   "Emulator ROM import with local icons and a disc picker.",
+                                                                   "Account settings reorganized, with visual and readability improvements across the system.",
+                                                                   "Virtual keyboard repositioned next to the field, with L1/R1 navigation and multi-monitor support.",
+                                                                   "Performance improvements in startup, profile switching, and the Quick Panel."
+                                                               ]
+                                                 }
+                                      }
+                      }
+                  ],
+    "signature":  {
+                      "algorithm":  "RSA-SHA256-PKCS1",
+                      "keyId":  "6b65ba1c963d49d6",
+                      "value":  "TxKfm8qj7AKo/1GiuhBTQbzT8paJ6Ule0YV5FM3XeEILj0ZkjwC5Vi/GKyuIFlPhDgvxL+06q3mZ4HvuqkYEusopa8xGTgs10XJyq7MKtjnYS7au2Y7BfFQJWJi8BFQWRbMot7mSmMKGBtEQjU3nis8xNmnc4UkGx4E1vRaaPi+osKSF3Cinup+C4vSojX59IEYtIiKI9FOiSpCCMcK+53qJUgDnLMgBAAUdN0nDECu3Ajq+rVEUILXU2KA7DaeReh7emouKfLXC4C8pf8BNp8c4Drrva6H/1Rikr1ZszY9ve77lZVArwDVvFQI1VQWFu2iOc8i/GyTsIVoHcwBZjelM/I1dQNWZqCyvvZmLyI+WKf3NKkM/a1kiT6PHKOAHwxFMbtTkLMSdrZpUTMIajfSOn88gS/p+iaZO8GFyY5CTPmjRo4qEGpR4q+qmlDaEdvaTIxFBQhqxxntAbNLosoBCiKVhNP03QemKwtCmZ8aNX6N3LVTY6Cwxqq27+2mB"
+                  }
 }
