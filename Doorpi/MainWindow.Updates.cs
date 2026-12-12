@@ -19,13 +19,12 @@ namespace Doorpi
         private DateTimeOffset _lastUpdateCheckUtc = DateTimeOffset.MinValue;
         private bool _startupUpdateCheckStarted;
         private UpdateProgressWindow? _updateProgressWindow;
-        private WindowsUpdateManager? _windowsUpdateManager;
+        private readonly WindowsUpdateManager WindowsUpdates = new(
+            Path.Combine(DoorpiRuntimePaths.UpdatesFolder, "windows-update-state.json"));
 
         private string ManifestCachePath => Path.Combine(DoorpiRuntimePaths.UpdatesFolder, "manifest-cache.json");
         private string UpdateStatePath => Path.Combine(DoorpiRuntimePaths.UpdatesFolder, "state.json");
         private string ManifestStatePath => Path.Combine(DoorpiRuntimePaths.UpdatesFolder, "manifest-state.json");
-        private string WindowsUpdateStatePath => Path.Combine(DoorpiRuntimePaths.UpdatesFolder, "windows-update-state.json");
-        private WindowsUpdateManager WindowsUpdates => _windowsUpdateManager ??= new WindowsUpdateManager(WindowsUpdateStatePath);
 
         private string DoorpiVersion =>
             Assembly.GetExecutingAssembly()
@@ -282,7 +281,7 @@ namespace Doorpi
             });
 
             _ = Task.Run(() => CheckForUpdatesAsync(userInitiated: false));
-            _ = Task.Run(() => RefreshWindowsUpdateStatusAsync(scan: false));
+            _ = Task.Run(RefreshWindowsUpdateOnStartupAsync);
         }
 
         private async Task StartSystemUpdateAsync()
@@ -567,25 +566,37 @@ namespace Doorpi
             SendUpdateStatusToUI("idle", "Atualizações ainda não verificadas.", null);
         }
 
-        private async Task RefreshWindowsUpdateStatusAsync(bool scan)
+        // A consulta e a instalação já rodam em segundo plano. Entregue os eventos na ordem
+        // em que o gerenciador os produz, sem postar "verificando" depois do resultado final.
+        private sealed class WindowsUpdateProgress(Action<WindowsUpdateStatus> send) : IProgress<WindowsUpdateStatus>
         {
-            var progress = new Progress<WindowsUpdateStatus>(SendWindowsUpdateStatusToUI);
-            var status = await WindowsUpdates.GetStatusAsync(scan, progress).ConfigureAwait(false);
-            SendWindowsUpdateStatusToUI(status);
+            public void Report(WindowsUpdateStatus status) => send(status);
         }
 
-        private async Task StartWindowsUpdateInstallAsync()
+        private async Task RefreshWindowsUpdateOnStartupAsync()
         {
-            var progress = new Progress<WindowsUpdateStatus>(SendWindowsUpdateStatusToUI);
-            var status = await WindowsUpdates.DownloadAndInstallAsync(
-                RunElevatedWindowsUpdateInstallAsync,
-                progress).ConfigureAwait(false);
-            SendWindowsUpdateStatusToUI(status);
+            var status = await RefreshWindowsUpdateStatusAsync(scan: false).ConfigureAwait(false);
+            if (status.Status != "error" || !status.RefreshPending) return;
+
+            // A rede ou o serviço do Windows pode ainda estar iniciando após o reinício.
+            await Task.Delay(TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+            if (_cleanupAndExitStarted == 0 && !WindowsUpdates.IsBusy)
+                await RefreshWindowsUpdateStatusAsync(scan: false).ConfigureAwait(false);
         }
+
+        private Task<WindowsUpdateStatus> RefreshWindowsUpdateStatusAsync(bool scan) =>
+            WindowsUpdates.GetStatusAsync(scan, new WindowsUpdateProgress(SendWindowsUpdateStatusToUI));
+
+        private Task StartWindowsUpdateInstallAsync() =>
+            WindowsUpdates.DownloadAndInstallAsync(RunElevatedWindowsUpdateInstallAsync,
+                new WindowsUpdateProgress(SendWindowsUpdateStatusToUI));
 
         private void SendCachedWindowsUpdateStatusToUI()
         {
-            SendWindowsUpdateStatusToUI(WindowsUpdates.LoadStatus());
+            var status = WindowsUpdates.LoadStatus();
+            SendWindowsUpdateStatusToUI(status);
+            if (status.Status == "checking" && !WindowsUpdates.IsBusy)
+                _ = Task.Run(() => RefreshWindowsUpdateStatusAsync(scan: false));
         }
 
         private void SendWindowsUpdateStatusToUI(WindowsUpdateStatus status)

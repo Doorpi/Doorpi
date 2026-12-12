@@ -228,6 +228,7 @@ try
         StorageMigrationStarted = true, StorageMigrationCompleted = true,
         OperationId = "missing-checkpoint", InstallFolder = install
     }, appData), "Missing completed checkpoint was treated as successful recovery.");
+    await WindowsUpdateChecks.Run(appData, Assert);
 }
 finally
 {

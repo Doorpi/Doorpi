@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Doorpi.UpdateCore\Doorpi.UpdateCore.csproj" />
+    <Compile Include="../Doorpi/WindowsUpdateManager.cs" Link="WindowsUpdateManager.cs" />
   </ItemGroup>
 </Project>

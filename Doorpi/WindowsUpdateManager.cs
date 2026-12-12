@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Doorpi.Storage;
 
 namespace Doorpi;
 
@@ -17,6 +18,9 @@ internal sealed class WindowsUpdateManager
     private const int OrcSucceededWithErrors = 3;
 
     private readonly string _statePath;
+    private readonly Func<bool> _rebootRequired;
+    private readonly Func<List<WindowsUpdateItem>> _search;
+    private readonly DateTimeOffset _bootTime = DateTimeOffset.UtcNow.AddMilliseconds(-Environment.TickCount64);
     private readonly SemaphoreSlim _operationLock = new(1, 1);
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -24,64 +28,76 @@ internal sealed class WindowsUpdateManager
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public WindowsUpdateManager(string statePath)
+    public WindowsUpdateManager(string statePath, Func<bool>? rebootRequired = null,
+        Func<List<WindowsUpdateItem>>? search = null)
     {
         _statePath = statePath;
+        _rebootRequired = rebootRequired ?? ReadRebootRequired;
+        _search = search ?? SearchAvailableUpdates;
     }
 
     public WindowsUpdateStatus LoadStatus()
     {
         try
         {
-            if (File.Exists(_statePath))
+            var status = StateStorage.Exists(_statePath)
+                ? JsonSerializer.Deserialize<WindowsUpdateStatus>(StateStorage.ReadAllText(_statePath), JsonOptions)
+                    ?? throw new InvalidDataException("Estado do Windows Update inválido.")
+                : CreateIdleStatus();
+            bool reboot = IsRebootRequired();
+            // Versões anteriores podiam salvar "reboot-required" com a flag já desativada.
+            bool wasPending = status.RebootRequired || status.Status == "reboot-required";
+            bool oldInstallation = status.LastCheckedAt < _bootTime &&
+                (wasPending || status.Status == "available" || status.OverallPercent == 100);
+            if (!status.RefreshPending && ((wasPending && !reboot) || oldInstallation))
             {
-                var status = JsonSerializer.Deserialize<WindowsUpdateStatus>(
-                    File.ReadAllText(_statePath),
-                    JsonOptions);
-                if (status != null)
-                {
-                    status.RebootRequired = IsRebootRequired();
-                    if (status.RebootRequired && status.Status is "idle" or "up-to-date")
-                    {
-                        status.Status = "reboot-required";
-                        status.Message = "Reinício necessário para concluir as atualizações do Windows.";
-                    }
-
-                    return status;
-                }
+                return CheckingStatus(status.LastCheckedAt, reboot);
             }
+            status.RebootRequired = reboot;
+            if (reboot && status.Status is "idle" or "up-to-date")
+            {
+                status.Status = "reboot-required";
+                status.Message = "Reinício necessário para concluir as atualizações do Windows.";
+            }
+            return status;
         }
         catch (Exception ex)
         {
             Debug.WriteLine("[WindowsUpdate] Falha ao carregar estado: " + ex.Message);
+            return new WindowsUpdateStatus { Status = "error", Error = ex.Message,
+                Message = "Não foi possível ler o estado do Windows Update. Verifique as atualizações novamente." };
         }
-
-        return CreateIdleStatus();
     }
+
+    private static WindowsUpdateStatus CheckingStatus(DateTimeOffset lastCheckedAt, bool reboot) => new()
+    {
+        Status = "checking",
+        Message = "Verificando atualizações do Windows...",
+        LastCheckedAt = lastCheckedAt,
+        RebootRequired = reboot
+    };
+
+    public bool IsBusy => _operationLock.CurrentCount == 0;
 
     public async Task<WindowsUpdateStatus> GetStatusAsync(bool scan, IProgress<WindowsUpdateStatus>? progress = null)
     {
         await _operationLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!scan)
+            var status = LoadStatus();
+            // Sob o semáforo, trabalhos em andamento no cache são de uma execução interrompida.
+            if (!scan && !status.RefreshPending && status.Status is not ("checking" or "downloading" or "installing"))
             {
-                var status = LoadStatus();
-                status.RebootRequired = IsRebootRequired();
-                SaveStatus(status);
                 progress?.Report(status);
                 return status;
             }
 
-            var checking = LoadStatus();
-            checking.Status = "checking";
-            checking.Message = "Verificando atualizações do Windows...";
-            checking.Error = "";
-            checking.PackageProgress = new List<WindowsUpdatePackageProgress>();
-            progress?.Report(checking);
+            var checking = CheckingStatus(status.LastCheckedAt, status.RebootRequired);
+            checking.RefreshPending = !scan || status.RefreshPending;
             SaveStatus(checking);
+            progress?.Report(checking);
 
-            var updates = await Task.Run(SearchAvailableUpdates).ConfigureAwait(false);
+            var updates = await Task.Run(_search).ConfigureAwait(false);
             var rebootRequired = IsRebootRequired();
             var result = new WindowsUpdateStatus
             {
@@ -107,6 +123,7 @@ internal sealed class WindowsUpdateManager
         catch (Exception ex)
         {
             var error = LoadStatus();
+            error.RefreshPending |= !scan;
             error.Status = IsAccessDenied(ex) ? "access-denied" : "error";
             error.Message = IsAccessDenied(ex)
                 ? "O Windows bloqueou a operação automática. Abra o Windows Update para continuar."
@@ -136,7 +153,7 @@ internal sealed class WindowsUpdateManager
             progress?.Report(starting);
             SaveStatus(starting);
 
-            var updates = await Task.Run(SearchAvailableUpdates).ConfigureAwait(false);
+            var updates = await Task.Run(_search).ConfigureAwait(false);
             if (updates.Count == 0)
             {
                 var noUpdates = new WindowsUpdateStatus
@@ -193,7 +210,7 @@ internal sealed class WindowsUpdateManager
                 return failed;
             }
 
-            var finalUpdates = SearchAvailableUpdates();
+            var finalUpdates = _search();
             var rebootRequired = IsRebootRequired() || installResult.RebootRequired;
             var status = new WindowsUpdateStatus
             {
@@ -240,7 +257,9 @@ internal sealed class WindowsUpdateManager
         }
     }
 
-    public bool IsRebootRequired()
+    public bool IsRebootRequired() => _rebootRequired();
+
+    private static bool ReadRebootRequired()
     {
         try
         {
@@ -405,7 +424,7 @@ internal sealed class WindowsUpdateManager
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
-            File.WriteAllText(_statePath, JsonSerializer.Serialize(status, JsonOptions));
+            StateStorage.WriteAllText(_statePath, JsonSerializer.Serialize(status, JsonOptions));
         }
         catch (Exception ex)
         {
@@ -423,6 +442,7 @@ internal sealed class WindowsUpdateManager
 
 internal sealed class WindowsUpdateStatus
 {
+    public bool RefreshPending { get; set; }
     public string Status { get; set; } = "idle";
     public string Message { get; set; } = "";
     public DateTimeOffset LastCheckedAt { get; set; } = DateTimeOffset.MinValue;
