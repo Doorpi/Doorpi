@@ -1,54 +1,51 @@
 {
     "schemaVersion":  1,
     "channel":  "beta",
-    "manifestVersion":  1797098302868,
-    "publishedAt":  "2026-12-12T18:00:12.7343539Z",
-    "expiresAt":  "2026-12-26T18:00:12.7343539Z",
+    "manifestVersion":  1797104554519,
+    "publishedAt":  "2026-12-12T19:44:31.2251987Z",
+    "expiresAt":  "2026-12-26T19:44:31.2251987Z",
     "minimumSupportedManifestVersion":  1,
     "doorpi":  {
-                   "version":  "0.11.45",
-                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.45/doorpi-0.11.45.doorpiupdate.zip",
-                   "sha256":  "d14e9187bd985762eedcf1f61ce645efbc8c9e262dbd3397b25cf37b33bc09c7",
-                   "sizeBytes":  138571611,
+                   "version":  "0.11.46",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.46/doorpi-0.11.46.doorpiupdate.zip",
+                   "sha256":  "3b44a1ef118306803ed0aac968f48d378ad5988005c08756d615cdeeb6c96d23",
+                   "sizeBytes":  138573754,
                    "minUpdaterVersion":  "0.1.3",
                    "forceUpdate":  false,
                    "allowRollback":  false
                },
     "updater":  {
                     "version":  "0.1.3",
-                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.45/updater-0.1.3.doorpiupdate.zip",
-                    "sha256":  "a63f2f8efa8909e41c9fa2d95be7f53f03d7b99d1a6cd8b5c1a841c5dfd13e00",
-                    "sizeBytes":  71344811,
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.46/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "76e59ad2d7ced1ca50fcc1db7a30bf257fd1dcc43a9e0cc27af832e8ead4bd86",
+                    "sizeBytes":  71344796,
                     "forceUpdate":  false,
                     "allowRollback":  false
                 },
     "changelog":  [
                       {
-                          "version":  "0.11.45",
-                          "title":  "Doorpi 0.11.45",
+                          "version":  "0.11.46",
+                          "title":  "Doorpi 0.11.46",
                           "items":  [
-                                        "Sincronização com o Google Drive corrigida para evitar conflitos falsos.",
-                                        "Preferências do dispositivo, capas, avatares e fotos do perfil deixam de interromper a sincronização.",
-                                        "Tela de conflito reorganizada por jogo, com os itens alterados e a versão de cada lado.",
-                                        "Mesclagem de histórico e identidade dos jogos ajustada para preservar as alterações mais recentes."
+                                        "Teclado virtual corrigido para aparecer nos aplicativos web.",
+                                        "Atualizações do Windows passam a ser reconhecidas como instaladas sem verificação manual.",
+                                        "O estado do Windows Update é atualizado automaticamente após o reinício."
                                     ],
                           "locales":  {
                                           "pt-BR":  {
-                                                        "title":  "Doorpi 0.11.45",
+                                                        "title":  "Doorpi 0.11.46",
                                                         "items":  [
-                                                                      "Sincronização com o Google Drive corrigida para evitar conflitos falsos.",
-                                                                      "Preferências do dispositivo, capas, avatares e fotos do perfil deixam de interromper a sincronização.",
-                                                                      "Tela de conflito reorganizada por jogo, com os itens alterados e a versão de cada lado.",
-                                                                      "Mesclagem de histórico e identidade dos jogos ajustada para preservar as alterações mais recentes."
+                                                                      "Teclado virtual corrigido para aparecer nos aplicativos web.",
+                                                                      "Atualizações do Windows passam a ser reconhecidas como instaladas sem verificação manual.",
+                                                                      "O estado do Windows Update é atualizado automaticamente após o reinício."
                                                                   ]
                                                     },
                                           "en":  {
-                                                     "title":  "Doorpi 0.11.45",
+                                                     "title":  "Doorpi 0.11.46",
                                                      "items":  [
-                                                                   "Fixed Google Drive sync to avoid false conflict prompts.",
-                                                                   "Device preferences, covers, avatars and profile photos no longer interrupt synchronization.",
-                                                                   "Conflict screen reorganized by game, showing changed items and each side\u0027s version.",
-                                                                   "History and game identity merging adjusted to preserve the most recent changes."
+                                                                   "Fixed the virtual keyboard not appearing in web apps.",
+                                                                   "Windows updates are now recognized as installed without a manual check.",
+                                                                   "Windows Update status refreshes automatically after restart."
                                                                ]
                                                  }
                                       }
@@ -57,6 +54,6 @@
     "signature":  {
                       "algorithm":  "RSA-SHA256-PKCS1",
                       "keyId":  "6b65ba1c963d49d6",
-                      "value":  "jNkbGYtT9zGqAWzOyw8U0VVTX70nLSNFyAOBD8YHkOeEEYmM8NNbj5y/fPAP26LVFtrozfIrvAFGCqP4hDYSM1Y6YofvN7mguNdrn0l+WJkJqNR6qGHIzbz1ZgE4ZVEzjbqKtrxiMNbF0Nwd45zv7UQjQRTo6iYMJ5BaLQ9Ayb1ajf5qaOAaUGiCHyAQI/6Qdb/8fV8DhFPSTrW8liCoIor8YmdDtNiv6mXqGGuLdOp+6V+qYNUs6p9JbruGw8XU0y+1fIMw4RYF/da8vNvguUNV5Wk5dzRhIZWyggvis5Mvk7FpfEfpmiWBzx8NEt/jhvwrbNnlyPhgEO2GwCO/oH24eChGjapLdGAdC/iUeFljxVK2GNHT3TAMNSyxH1KQrhfdqbjYN9+zszHU2RkkCghVSVRX4C55sEes1dKy88/o+UUhQ7fcOHwuXo77AHfnXx6tl2fWUo8lAp+UWANNaAnLmJvBqzyOQ4ZTOj2kBNM0D7zCCp/L+DfK72hIUYe/"
+                      "value":  "XbWiv2F/WW60Z0koGwz6iWo+6JFwkjh1Xcr3xdnrHH8FdT/o/0soQ5izcgGce1ME+q0wXxZ4cOLbup6zIvHWyTZcP+iPcY94HGcYoeUphTpfJwuBAUXizZKS2ashOpSHa/qJhv8si1mK+wP+tpM68Uq4+6L+UT69memTYhM1Z4WzCk9oYJqlSsq7PVACGxL6hX01T1RiAHmj2hz9xLcMEs1UozKviL+sxrjOdjQ0P/TWP/npynIi0ko2LUH7HEPYZ90cVzndbJs0vsozsKmNNjIQvsXoUu4/+D2Ihkc8/l1/HxvcUdoXMBeVaEQTNtV3Z1c5y5H2qEK/ygLZHVNqDZQhqrlD9LazjORK5NNylolYEdS3iXec9Vg5/Qg4G28WXbUb/wccvnrIUu8m/cC7A5csCzeeg5dF+EVOCv/R6GHPlg9PB/4nZCACrl0No/X1yqx0sQ1t8lxuhu/MxdpQBc7GWV1YJpyGYHh86Cfv87FMjj6CGkb72mwlKJXVNbzd"
                   }
 }
