@@ -265,6 +265,7 @@ public sealed class PendingProfileConflict
     public string RemoteContentHash { get; set; } = "";
     public string RemoteRevision { get; set; } = "";
     public DateTimeOffset DetectedAtUtc { get; set; }
+    public List<string> Paths { get; set; } = new();
 }
 
 public sealed class ProfileDifference
