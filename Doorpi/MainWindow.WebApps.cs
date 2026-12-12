@@ -4767,6 +4767,149 @@ namespace Doorpi
             catch { return false; }
         }
 
+        // Visual do teclado injetado nas páginas. Acompanha 240-virtual-keyboard.js:
+        // mesmas linhas, unidades, ícones e estados de foco.
+        private const string VkbInjectedCss = """
+            .doorpi-vkb-overlay {
+                position: fixed;
+                z-index: 2147483647;
+                left: 50%;
+                top: 50%;
+                right: auto;
+                bottom: auto;
+                display: none;
+                box-sizing: border-box;
+                padding: 0;
+                border: 1px solid rgba(255,255,255,.16);
+                background: #10111a;
+                box-shadow: 0 2vh 6vh #0008, 0 0 0 150vmax rgba(3,5,12,.53);
+                color: #f3f3fa;
+                font-family: 'Outfit', 'Segoe UI', system-ui, sans-serif;
+                user-select: none;
+                opacity: 0;
+                transform: translate(-50%, 8px);
+                transition: opacity .14s ease, transform .14s ease-out;
+                --doorpi-vkb-height: max(44px, min(7.55vh, 6.25vw));
+            }
+            .doorpi-vkb-overlay.visible { opacity: 1; transform: translate(-50%, 0); }
+            .doorpi-vkb-preview-wrap {
+                display: flex;
+                gap: 1em;
+                align-items: center;
+                background: #1b1d29;
+                border-bottom: 1px solid rgba(255,255,255,.16);
+                padding: max(10px, 1.55vh) max(14px, 2.4vh);
+            }
+            .doorpi-vkb-preview-label {
+                flex: none;
+                max-width: 36%;
+                font-size: max(15px, 1.95vh);
+                color: rgba(255,255,255,.55);
+                white-space: nowrap;
+                text-overflow: ellipsis;
+                overflow: hidden;
+            }
+            .doorpi-vkb-preview-text {
+                flex: 1;
+                min-width: 0;
+                position: relative;
+                padding-inline: .15em;
+                white-space: nowrap;
+                overflow: hidden;
+                font-size: max(20px, 2.7vh);
+                line-height: 1.55;
+            }
+            .doorpi-vkb-cursor {
+                display: inline-block;
+                vertical-align: text-bottom;
+                width: max(2px, .11em);
+                margin-inline: 1px;
+                height: 1.15em;
+                background: currentColor;
+                animation: doorpiVkbBlink 1s step-end infinite;
+            }
+            @keyframes doorpiVkbBlink { 50% { opacity: 0; } }
+            .doorpi-vkb-grid { display: grid; padding-top: .6vh; }
+            .doorpi-vkb-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+            .doorpi-vkb-key {
+                position: relative;
+                grid-column: span var(--doorpi-vkb-unit, 1);
+                min-width: 0;
+                height: var(--doorpi-vkb-height);
+                box-sizing: border-box;
+                padding: 0;
+                border: none;
+                border-radius: 0;
+                background: transparent;
+                color: inherit;
+                font: inherit;
+                font-size: max(21px, min(3.4vh, 2.8vw));
+                font-weight: 400;
+                letter-spacing: 0;
+                line-height: 1;
+                text-transform: none;
+                display: grid;
+                place-items: center;
+                cursor: pointer;
+                outline: none;
+            }
+            .doorpi-vkb-key.action {
+                height: max(44px, calc(var(--doorpi-vkb-height) * .9));
+                font-size: max(16px, 2.25vh);
+                font-weight: 500;
+                background: #222430;
+                border: 1px solid #11121b;
+            }
+            .doorpi-vkb-key[data-key="ENTER"] { background: #34374a; font-weight: 600; }
+            .doorpi-vkb-key[data-key=".com"] { font-weight: 400; }
+            .doorpi-vkb-key > * { pointer-events: none; }
+            .doorpi-vkb-key svg {
+                width: 1.45em;
+                fill: none;
+                stroke: currentColor;
+                stroke-width: 2;
+                stroke-linejoin: round;
+            }
+            .doorpi-vkb-key svg + .doorpi-vkb-key-label {
+                position: absolute;
+                width: 1px;
+                height: 1px;
+                overflow: hidden;
+                clip-path: inset(50%);
+            }
+            .doorpi-vkb-key[data-controller-hint]::after {
+                content: attr(data-controller-hint);
+                position: absolute;
+                top: .24em;
+                right: .45em;
+                font-size: max(12px, 1.55vh);
+                font-weight: 500;
+                line-height: 1.1;
+                color: rgba(255,255,255,.55);
+            }
+            .doorpi-vkb-key:hover { background: #36394a; }
+            .doorpi-vkb-key.focused {
+                background: #2c3043;
+                outline: max(2px, .28vh) solid rgba(255,255,255,.92);
+                outline-offset: min(-3px, -.42vh);
+                font-weight: 650;
+                color: #fff;
+                z-index: 1;
+            }
+            .doorpi-vkb-key:is(.shifted, .accent-pending) { box-shadow: inset 0 -4px #bab3f2; }
+            .doorpi-vkb-key.shifted svg { fill: currentColor; }
+            .doorpi-vkb-key:active { background: #464b62; }
+            .doorpi-vkb-overlay.numeric .doorpi-vkb-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+            .doorpi-vkb-overlay.numeric .doorpi-vkb-key { grid-column: span 1; height: var(--doorpi-vkb-height); }
+            .doorpi-vkb-overlay.numeric .doorpi-vkb-preview-wrap { flex-wrap: wrap; gap: .25em; }
+            .doorpi-vkb-overlay.numeric .doorpi-vkb-preview-label { max-width: 100%; width: 100%; }
+            .doorpi-vkb-overlay.numeric .doorpi-vkb-key[data-key="CANCEL"] { grid-column: 1 / -1; }
+            @media (prefers-reduced-motion: reduce) {
+                .doorpi-vkb-overlay { transition: none; }
+                .doorpi-vkb-cursor { animation: none; }
+            }
+            """;
+
         private async Task YtInjectGenericSiteAsync(CoreWebView2 cw, bool useNativeDoorpiKeyboard = false)
         {
             string script = $@"
@@ -5425,103 +5568,45 @@ namespace Doorpi
     (function injectVkbStyles() {{
         if (window.__doorpiVkbStylesInjected) return;
         window.__doorpiVkbStylesInjected = true;
-        const css =[
-            '.doorpi-vkb-overlay{{position:fixed;bottom:0;left:0;right:0;z-index:2147483647;',
-            'padding:0 clamp(24px,4vw,80px) clamp(24px,3vh,48px);',
-            'background:linear-gradient(to top,rgba(18,22,38,.94) 62%,rgba(18,22,38,.76) 86%,transparent 100%);',
-            'transform:translateY(100%);transition:transform 0.32s cubic-bezier(0.25,0.46,0.45,0.94);user-select:none;}}',
-            '.doorpi-vkb-overlay.visible{{transform:translateY(0);}}',
-            '.doorpi-vkb-preview-wrap{{display:flex;align-items:center;gap:12px;margin-bottom:clamp(12px,2vh,22px);padding:0 2px;}}',
-            '.doorpi-vkb-preview-label{{font-size:clamp(10px,1.1vw,14px);font-weight:600;text-transform:uppercase;letter-spacing:0.09em;color:rgba(255,255,255,0.3);white-space:nowrap;flex-shrink:0;}}',
-            '.doorpi-vkb-preview-text{{flex:1;font-size:clamp(16px,1.8vw,26px);font-weight:500;color:#fff;',
-            'padding:clamp(7px,1vh,12px) clamp(12px,1.4vw,18px);background:rgba(255,255,255,0.06);',
-            'border:1px solid rgba(255,255,255,0.12);border-radius:10px;min-height:clamp(38px,5vh,56px);',
-            'display:flex;align-items:center;white-space:nowrap;overflow:hidden;}}',
-            '.doorpi-vkb-cursor{{display:inline-block;width:2px;height:1.1em;background:rgba(255,255,255,0.9);',
-            'margin-left:2px;vertical-align:middle;animation:doorpiVkbBlink 1s step-end infinite;}}',
-            '@keyframes doorpiVkbBlink{{0%,100%{{opacity:1}}50%{{opacity:0}}}}',
-            '.doorpi-vkb-grid{{display:grid;grid-template-columns:repeat(13,clamp(38px,3.25vw,74px));',
-            'gap:clamp(4px,0.5vh,7px) clamp(4px,0.38vw,6px);width:fit-content;margin:0 auto;}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-grid{{grid-template-columns:repeat(3,clamp(64px,5.6vw,120px));}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-key{{width:clamp(64px,5.6vw,120px);height:clamp(54px,5.2vw,86px);font-size:clamp(18px,1.8vw,28px);font-weight:650;}}',
-            '.doorpi-vkb-key{{width:100%;height:clamp(42px,3.8vw,75px);padding:0;position:relative;',
-            'background:rgba(255,255,255,0.095);border:1px solid rgba(255,255,255,0.15);',
-            'border-bottom:3px solid rgba(0,0,0,0.45);border-radius:clamp(7px,0.6vw,10px);',
-            'color:rgba(255,255,255,0.88);font-size:clamp(13px,1.2vw,18px);font-weight:500;font-family:inherit;',
-            'display:flex;align-items:center;justify-content:center;cursor:pointer;outline:none;',
-            'min-width:0;box-sizing:border-box;',
-            'contain:layout paint style;transition:background-color 0.05s,border-color 0.05s,color 0.05s;}}',
-            '.doorpi-vkb-key:hover{{background:rgba(255,255,255,0.13);color:#fff;}}',
-            '.doorpi-vkb-key.focused{{background:rgba(255,255,255,0.97);color:#080810;border-color:transparent;',
-            'border-bottom-color:rgba(0,0,0,0.25);outline:2px solid rgba(255,255,255,0.72);outline-offset:1px;z-index:1;}}',
-            '.doorpi-vkb-key:active{{background:rgba(255,255,255,0.82);}}',
-            '.doorpi-vkb-key[data-controller-hint]::after{{content:attr(data-controller-hint);position:absolute;right:5px;top:4px;font-size:9px;font-weight:800;opacity:.55;}}',
-            '.doorpi-vkb-key.accent-pending{{background:rgba(255,145,45,.4);border-color:rgba(255,175,85,.82);color:#fff;}}',
-            '.doorpi-vkb-key[data-key=BKSP],.doorpi-vkb-key[data-key=ENTER],.doorpi-vkb-key[data-key=CANCEL],.doorpi-vkb-key[data-key=SHIFT],.doorpi-vkb-key[data-key=SYM],.doorpi-vkb-key[data-key=ABC],.doorpi-vkb-key[data-key$=com]{{grid-column:span 2;width:100%;}}',
-            '.doorpi-vkb-key[data-key=SPACE]{{grid-column:span 7;height:clamp(52px,4.8vw,70px);',
-            'font-size:clamp(12px,1.2vw,16px);letter-spacing:0.08em;color:rgba(255,255,255,0.45);width:100%;}}',
-            '.doorpi-vkb-key[data-key=SPACE].focused{{color:rgba(0,0,0,0.65);}}',
-            '.doorpi-vkb-key[data-key=CANCEL]{{height:clamp(52px,4.8vw,70px);',
-            'color:rgba(255,255,255,0.6);font-size:clamp(12px,1.2vw,16px);font-weight:500;width:100%;}}',
-            '.doorpi-vkb-key[data-key=ENTER]{{height:clamp(52px,4.8vw,70px);',
-            'background:rgba(50,110,255,0.32);border-color:rgba(50,110,255,0.55);',
-            'color:rgba(170,205,255,0.95);font-weight:650;font-size:clamp(12px,1.2vw,16px);width:100%;}}',
-            '.doorpi-vkb-key[data-key=ENTER].focused{{background:rgb(50,110,255);color:#fff;border-color:transparent;',
-            'outline-color:rgba(115,165,255,.9);}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-key[data-key=ENTER],.doorpi-vkb-overlay.numeric .doorpi-vkb-key[data-key=BKSP]{{grid-column:span 1!important;width:clamp(64px,5.6vw,120px)!important;height:clamp(54px,5.2vw,86px)!important;}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-key[data-key=CANCEL]{{grid-column:span 3!important;width:100%!important;height:clamp(54px,5.2vw,86px)!important;}}',
-            '.doorpi-vkb-key[data-key=SHIFT]{{font-size:clamp(15px,1.6vw,22px);}}',
-            '.doorpi-vkb-key[data-key=SHIFT].shifted{{background:rgba(255,255,255,0.2);border-color:rgba(255,255,255,0.3);color:#fff;}}',
-            '.doorpi-vkb-overlay{{top:50%;left:50%;right:auto;bottom:auto;width:min(1080px,calc(100vw - 32px));',
-            '--doorpi-vkb-key-h:clamp(42px,5.2vh,54px);--doorpi-vkb-key-font:clamp(14px,1.05vw,18px);',
-            'padding:clamp(10px,1.2vh,16px);background:radial-gradient(ellipse at 78% 0%,rgba(112,146,235,.10),transparent 42%),linear-gradient(135deg,rgba(36,40,60,.96),rgba(17,20,34,.94));border:1px solid rgba(255,255,255,.17);',
-            // O blur do backdrop força o WebView a recompor a página inteira a cada
-            // troca de foco da tecla. Em páginas pesadas isso torna a navegação do
-            // VKB perceptivelmente lenta; a superfície opaca preserva o visual sem
-            // esse custo de composição.
-            'border-radius:clamp(14px,1.1vw,20px);box-shadow:0 18px 42px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.10);will-change:transform,opacity;',
-            'contain:layout paint style;isolation:isolate;opacity:0;transform:translate(-50%,10px) scale(.985);transition:opacity .16s ease,transform .16s ease;}}',
-            '.doorpi-vkb-overlay.visible{{opacity:1;transform:translate(-50%,0) scale(1);}}',
-            '.doorpi-vkb-preview-wrap{{gap:clamp(8px,.8vw,14px);margin-bottom:clamp(8px,1vh,14px);}}',
-            '.doorpi-vkb-preview-label{{font-size:clamp(9px,.72vw,12px);}}',
-            '.doorpi-vkb-preview-text{{font-size:clamp(14px,1.05vw,20px);padding:clamp(7px,.8vh,10px) clamp(10px,1vw,16px);min-height:clamp(34px,4vh,48px);}}',
-            '.doorpi-vkb-grid{{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:clamp(5px,.55vh,7px) clamp(5px,.36vw,7px);width:auto;margin:0;}}',
-            '.doorpi-vkb-key{{height:var(--doorpi-vkb-key-h);border-bottom-width:2px;font-size:var(--doorpi-vkb-key-font);}}',
-            '.doorpi-vkb-key.focused{{transform:none;}}',
-            '.doorpi-vkb-key[data-controller-hint]::after{{top:4px;right:5px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:rgba(255,255,255,.12);font-size:8px;display:flex;align-items:center;justify-content:center;}}',
-            '.doorpi-vkb-key[data-key=SPACE]{{height:var(--doorpi-vkb-key-h);font-size:clamp(12px,.9vw,15px);}}',
-            '.doorpi-vkb-key[data-key=CANCEL],.doorpi-vkb-key[data-key=ENTER],.doorpi-vkb-key[data-key=BKSP],.doorpi-vkb-key[data-key=SHIFT]{{height:var(--doorpi-vkb-key-h)!important;font-size:clamp(12px,.92vw,15px);}}',
-            '.doorpi-vkb-overlay.numeric{{width:min(360px,calc(100vw - 32px))!important;}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-grid{{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;}}',
-            '.doorpi-vkb-overlay.numeric .doorpi-vkb-key{{min-width:0;height:clamp(44px,4.2vw,68px);font-size:clamp(16px,1.3vw,24px);font-weight:650;}}'
-        ].join('');
+        const css = {System.Text.Json.JsonSerializer.Serialize(VkbInjectedCss)};
         try {{ const sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }}
         catch(e) {{ const s = document.createElement('style'); s.id = 'doorpi-vkb-style'; s.textContent = css; document.head.appendChild(s); }}
     }})();
 
     // ── Layout das teclas ─────────────────────────────────────────────────────
+    // Mesmo arranjo, unidades e ícones do teclado interno (240-virtual-keyboard.js)
+    // e do teclado nativo da área de trabalho (DesktopVkbWindow.cs).
     const KEY_ROWS = [
-        ['1','2','3','4','5','6','7','8','9','0','-','BKSP'],
-        ['q','w','e','r','t','y','u','i','o','p','´','ENTER'],
-        ['a','s','d','f','g','h','j','k','l','ç','~','CANCEL'],
-        ['SHIFT','z','x','c','v','b','n','m',',','.','^','?'],
-        ['SYM','CURSOR_LEFT','SPACE','CURSOR_RIGHT','.com']
+        ['1','2','3','4','5','6','7','8','9','0','-','@'],
+        ['q','w','e','r','t','y','u','i','o','p','´','/'],
+        ['a','s','d','f','g','h','j','k','l','ç','~',':'],
+        ['z','x','c','v','b','n','m',',','.','^','?','_'],
+        ['SHIFT','SYM','.com','SPACE','BKSP'],
+        ['CURSOR_LEFT','CURSOR_RIGHT','CANCEL','ENTER']
     ];
     const SPECIAL_KEY_ROWS = [
-        ['!','@','#','$','%','&','*','(',')','_','+','BKSP'],
-        ['/','\\','|','=','÷','×','{{','}}','[',']','`','ENTER'],
-        [':',';','QUOTE','APOSTROPHE','€','£','¥','©','®','°','¨','CANCEL'],
-        ['SHIFT','<','>','¿','¡','~','´','^',',','.','?','-'],
-        ['ABC','CURSOR_LEFT','SPACE','CURSOR_RIGHT','.com']
+        ['!','@','#','$','%','&','*','(',')','_','+','–'],
+        ['/','\\','|','=','÷','×','{{','}}','[',']','`','°'],
+        [':',';','QUOTE','APOSTROPHE','€','£','¥','©','®','¢','¨','§'],
+        ['<','>','¿','¡','~','´','^',',','.','?','-','…'],
+        ['SHIFT','ABC','.com','SPACE','BKSP'],
+        ['CURSOR_LEFT','CURSOR_RIGHT','CANCEL','ENTER']
     ];
     const NUMERIC_KEY_ROWS = [['1','2','3'],['4','5','6'],['7','8','9'],['BKSP','0','ENTER'],['CANCEL']];
-    const BOTTOM_KEYS = ['SYM','ABC','CURSOR_LEFT','SPACE','CURSOR_RIGHT','.com'];
-    const LABELS = {{ BKSP:'Apagar', ENTER:'Enter', CANCEL:'Fechar', SHIFT:'Maiúsc', SYM:'&123', ABC:'ABC', CURSOR_LEFT:'←', CURSOR_RIGHT:'→', SPACE:'Espaço', QUOTE:String.fromCharCode(34), APOSTROPHE:String.fromCharCode(39) }};
+    const KEY_UNITS = {{ BKSP:2, ENTER:4, CANCEL:4, SHIFT:2, SYM:2, ABC:2, SPACE:4, CURSOR_LEFT:2, CURSOR_RIGHT:2, '.com':2 }};
+    const KEY_ICONS = {{
+        SHIFT:'M12 3 2 14h6v7h8v-7h6Z',
+        BKSP:'M8 5h14v14H8l-6-7Z M11 9l6 6m0-6-6 6',
+        SPACE:'M2 10v6h20v-6',
+        CURSOR_LEFT:'M15 6l-6 6 6 6',
+        CURSOR_RIGHT:'M9 6l6 6-6 6'
+    }};
+    const LABELS = {{ BKSP:'Apagar', ENTER:'Enter', CANCEL:'Fechar', SHIFT:'Maiúsc', SYM:'&123', ABC:'ABC', CURSOR_LEFT:'←', CURSOR_RIGHT:'→', SPACE:'Espaço', '.com':'.com', QUOTE:String.fromCharCode(34), APOSTROPHE:String.fromCharCode(39) }};
     const CONTROLLER_HINTS = {{ BKSP:'X', ENTER:'START', CANCEL:'B', SHIFT:'L3', SYM:'LT', ABC:'LT', CURSOR_LEFT:'LB', CURSOR_RIGHT:'RB', SPACE:'Y' }};
 
     // ── Estado ────────────────────────────────────────────────────────────────
     let _vkbEl        = null;
-    let _vkbShifted   = true;
+    let _vkbShifted   = false;
     let _vkbInputEl   = null;
     let _vkbCursorPos = 0;
     let _vkbFocusKey  = 'q';
@@ -5539,6 +5624,9 @@ namespace Doorpi
         if (_vkbEl) return;
         _vkbEl = document.createElement('div');
         _vkbEl.className = 'doorpi-vkb-overlay';
+        _vkbEl.setAttribute('role', 'dialog');
+        _vkbEl.setAttribute('aria-modal', 'true');
+        _vkbEl.setAttribute('aria-label', 'Teclado virtual');
         _vkbEl.style.display = 'none';
 
         const wrap = document.createElement('div'); wrap.className = 'doorpi-vkb-preview-wrap';
@@ -5569,18 +5657,43 @@ namespace Doorpi
         _vkbFocusedKeyEl = null;
         _vkbKeyElements.clear();
         while (grid.firstChild) grid.removeChild(grid.firstChild);
-        rows.flat().forEach(k => {{
-            const btn = document.createElement('button');
-            btn.className = 'doorpi-vkb-key';
-            btn.dataset.key = k; btn.tabIndex = -1;
-            btn.textContent = LABELS[k] || k;
-            if (CONTROLLER_HINTS[k]) btn.dataset.controllerHint = CONTROLLER_HINTS[k];
-            if (k.length > 1 && !Object.prototype.hasOwnProperty.call(LABELS, k))
-                btn.style.fontSize = 'clamp(11px,1vw,15px)';
-            btn.addEventListener('pointerdown', e => {{ e.preventDefault(); if (_vkbFocusKey === null) return; _vkbPressKey(k); }});
-            grid.appendChild(btn);
-            if (!_vkbKeyElements.has(k)) _vkbKeyElements.set(k, btn);
+        rows.forEach(row => {{
+            const rowEl = document.createElement('div');
+            rowEl.className = 'doorpi-vkb-row';
+            row.forEach(k => {{
+                const btn = document.createElement('button');
+                btn.className = 'doorpi-vkb-key';
+                btn.dataset.key = k;
+                btn.tabIndex = -1;
+                btn.style.setProperty('--doorpi-vkb-unit', _vkbMode === 'numeric' ? '1' : String(KEY_UNITS[k] || 1));
+                const label = LABELS[k] || k;
+                const icon = KEY_ICONS[k];
+                if (icon) {{
+                    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                    svg.setAttribute('viewBox', '0 0 24 24');
+                    svg.setAttribute('aria-hidden', 'true');
+                    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+                    path.setAttribute('d', icon);
+                    svg.appendChild(path);
+                    const text = document.createElement('span');
+                    text.className = 'doorpi-vkb-key-label';
+                    text.textContent = label;
+                    btn.append(svg, text);
+                }} else {{
+                    btn.textContent = label;
+                }}
+                if (icon || Object.prototype.hasOwnProperty.call(KEY_UNITS, k))
+                    btn.classList.add('action');
+                if (CONTROLLER_HINTS[k]) btn.dataset.controllerHint = CONTROLLER_HINTS[k] === 'START' ? '☰' : CONTROLLER_HINTS[k];
+                if (k.length > 1 && !icon && !Object.prototype.hasOwnProperty.call(LABELS, k))
+                    btn.style.fontSize = 'clamp(11px,1vw,15px)';
+                btn.addEventListener('pointerdown', e => {{ e.preventDefault(); if (_vkbFocusKey === null) return; _vkbPressKey(k); }});
+                rowEl.appendChild(btn);
+                if (!_vkbKeyElements.has(k)) _vkbKeyElements.set(k, btn);
+            }});
+            grid.appendChild(rowEl);
         }});
+        _vkbSetShift(_vkbShifted);
     }}
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -5606,18 +5719,19 @@ namespace Doorpi
         let rect;
         try {{ rect = _vkbInputEl.getBoundingClientRect(); }} catch(e) {{ rect = null; }}
         if (!rect) return;
-        const margin = 14;
+        const margin = Math.max(16, window.innerHeight * .03);
         const numeric = _vkbMode === 'numeric';
         const width = numeric
-            ? Math.min(360, Math.max(280, window.innerWidth - 32))
-            : Math.min(window.innerWidth - 32, Math.max(620, Math.min(1080, window.innerWidth * 0.72)));
+            ? Math.min(380, window.innerWidth - 32)
+            : Math.min(window.innerWidth - 2 * margin, Math.max(576, Math.min(window.innerHeight * .94, window.innerWidth * .76)));
         _vkbEl.style.width = Math.round(width) + 'px';
         const measured = _vkbEl.getBoundingClientRect();
         const height = measured.height || 300;
         const center = Math.max(16 + width / 2, Math.min(window.innerWidth - 16 - width / 2, rect.left + rect.width / 2));
         const above = rect.top - height - margin;
         const below = rect.bottom + margin;
-        const top = above >= 12 ? above : Math.min(Math.max(12, below), Math.max(12, window.innerHeight - height - 12));
+        const bottomLimit = Math.max(margin, window.innerHeight - height - margin);
+        const top = above >= margin ? above : Math.min(Math.max(margin, below), bottomLimit);
         _vkbEl.style.left = Math.round(center) + 'px';
         _vkbEl.style.top = Math.round(top) + 'px';
     }}
@@ -5627,7 +5741,12 @@ namespace Doorpi
         _vkbEl?.querySelector('[data-key=SHIFT]')?.classList.toggle('shifted', on);
         _vkbEl?.querySelectorAll('.doorpi-vkb-key').forEach(k => {{
             const key = k.dataset.key;
-            if (key?.length === 1 && /[a-zç]/i.test(key)) k.textContent = on ? key.toUpperCase() : key.toLowerCase();
+            if (key?.length === 1 && /[a-zç]/i.test(key)) {{
+                const label = on ? key.toLocaleUpperCase() : key.toLocaleLowerCase();
+                const span = k.querySelector('.doorpi-vkb-key-label');
+                if (span) span.textContent = label;
+                else k.textContent = label;
+            }}
         }});
     }}
 
@@ -5654,13 +5773,7 @@ namespace Doorpi
     function _vkbMoveFocusInternal(dir) {{
         if (!_vkbFocusKey) {{ _vkbSetFocus(_vkbMode === 'numeric' ? '1' : 'q'); return; }}
         const rows = _vkbMode === 'numeric' ? NUMERIC_KEY_ROWS : _vkbMode === 'special' ? SPECIAL_KEY_ROWS : KEY_ROWS;
-        const bottomKeys = _vkbMode === 'numeric' ? ['CANCEL'] : BOTTOM_KEYS;
-        const keySpan = (key) => {{
-            if (_vkbMode === 'numeric') return 1;
-            if (key === 'SPACE') return 7;
-            if (['BKSP','ENTER','CANCEL','SHIFT','SYM','ABC','CURSOR_LEFT','CURSOR_RIGHT','.com'].includes(key)) return 2;
-            return 1;
-        }};
+        const keySpan = (key) => _vkbMode === 'numeric' ? 1 : (KEY_UNITS[key] || 1);
         const rowLayout = (row) => {{
             let col = 0;
             return row.map(key => {{
@@ -5684,12 +5797,6 @@ namespace Doorpi
             for (let c = 0; c < rows[r].length && !found; c++)
                 if (rows[r][c] === _vkbFocusKey) {{ rIdx = r; cIdx = c; found = true; }}
 
-        if (bottomKeys.includes(_vkbFocusKey) && (dir === 'LEFT' || dir === 'RIGHT')) {{
-            const order = _vkbMode === 'numeric' ? ['CANCEL'] : BOTTOM_KEYS;
-            const next  = order.indexOf(_vkbFocusKey) + (dir === 'RIGHT' ? 1 : -1);
-            if (next >= 0 && next < order.length) _vkbSetFocus(order[next]);
-            return;
-        }}
         if (dir === 'UP' || dir === 'DOWN') {{
             const current = rowLayout(rows[rIdx]).find(item => item.key === _vkbFocusKey);
             rIdx = dir === 'UP' ? (rIdx - 1 + rows.length) % rows.length : (rIdx + 1) % rows.length;
@@ -5814,7 +5921,6 @@ namespace Doorpi
                     _vkbPendingAccent = null;
                 }}
                 _vkbInsert(value);
-                if (_vkbShifted) _vkbSetShift(false);
             }} else {{ flushAccent(); _vkbInsert(value); }}
         }}
         _vkbEl?.querySelectorAll('.doorpi-vkb-key').forEach(el => el.classList.remove('accent-pending'));
@@ -5867,7 +5973,6 @@ namespace Doorpi
         _vkbSetFocus(_vkbMode === 'numeric' ? '1' : 'q');
         _vkbNotifyHost('vkb_opening' + (window.top === window ? '' : ':frame'));
         _vkbEl.style.display = 'block';
-        if (_vkbMode === 'text') _vkbSetShift(_vkbShifted);
         _vkbRenderPreview();
         _vkbInputEl.addEventListener('input', _vkbRenderPreview);
         _vkbPosition();
