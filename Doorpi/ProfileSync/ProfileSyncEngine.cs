@@ -423,26 +423,28 @@ public static class ProfileSyncEngine
         merged.SteamGridApiKey = MergeValue(
             baseline.SteamGridApiKey ?? "", local.SteamGridApiKey ?? "", remote.SteamGridApiKey ?? "",
             "steamGridApiKey", conflictPaths);
-        merged.ApplicationHistoryEnabled = MergeValue(
+        // Preferences and presentation belong to the device the user is using. They are
+        // replaceable and must not interrupt synchronization with a conflict prompt.
+        merged.ApplicationHistoryEnabled = MergePreferLocal(
             baseline.ApplicationHistoryEnabled,
             local.ApplicationHistoryEnabled,
-            remote.ApplicationHistoryEnabled,
-            "applicationHistoryEnabled", conflictPaths);
-        merged.CreatedAtUtc = MergeValue(
-            baseline.CreatedAtUtc?.ToUniversalTime(),
-            local.CreatedAtUtc?.ToUniversalTime(),
-            remote.CreatedAtUtc?.ToUniversalTime(),
-            "createdAtUtc", conflictPaths);
+            remote.ApplicationHistoryEnabled);
+        merged.CreatedAtUtc = Earliest(
+            baseline.CreatedAtUtc,
+            Earliest(local.CreatedAtUtc, remote.CreatedAtUtc));
         if (remote.SchemaVersion >= 8)
-            merged.Cover = MergeCover(baseline.Cover, local.Cover, remote.Cover, conflictPaths);
+            merged.Cover = MergeCover(baseline.Cover, local.Cover, remote.Cover);
         else
-            merged.CoverBase64 = MergeValue(baseline.CoverBase64, local.CoverBase64, remote.SchemaVersion >= 7 ? remote.CoverBase64 : local.CoverBase64, "cover", conflictPaths);
-        merged.AvatarFromGame = MergeValue(baseline.AvatarFromGame, local.AvatarFromGame, remote.SchemaVersion >= 7 ? remote.AvatarFromGame : local.AvatarFromGame, "avatarMode", conflictPaths);
+            merged.CoverBase64 = MergePreferLocal(baseline.CoverBase64, local.CoverBase64,
+                remote.SchemaVersion >= 7 ? remote.CoverBase64 : local.CoverBase64);
+        merged.AvatarFromGame = MergePreferLocal(
+            baseline.AvatarFromGame,
+            local.AvatarFromGame,
+            remote.SchemaVersion >= 7 ? remote.AvatarFromGame : local.AvatarFromGame);
         merged.ProfilePhoto = MergePhoto(
             baseline.ProfilePhoto,
             local.ProfilePhoto,
-            remote.ProfilePhoto,
-            conflictPaths);
+            remote.ProfilePhoto);
 
         Dictionary<string, CloudGameHistoryEntryV1> baseGames = ToGameDictionary(baseline.Games);
         Dictionary<string, CloudGameHistoryEntryV1> localGames = ToGameDictionary(local.Games);
@@ -544,18 +546,17 @@ public static class ProfileSyncEngine
             local.PinCode ?? "", remote.PinCode ?? "", "pinCode", conflictPaths);
         merged.SteamGridApiKey = MergeLegacyValue(
             local.SteamGridApiKey ?? "", remote.SteamGridApiKey ?? "", "steamGridApiKey", conflictPaths);
-        merged.ApplicationHistoryEnabled = MergeLegacyValue(
-            local.ApplicationHistoryEnabled,
-            remote.SchemaVersion >= 3 ? remote.ApplicationHistoryEnabled : local.ApplicationHistoryEnabled,
-            "applicationHistoryEnabled", conflictPaths);
+        merged.ApplicationHistoryEnabled = remote.SchemaVersion >= 3
+            ? remote.ApplicationHistoryEnabled
+            : local.ApplicationHistoryEnabled;
         merged.CreatedAtUtc = Earliest(local.CreatedAtUtc, remote.CreatedAtUtc);
         if (remote.SchemaVersion >= 7)
         {
-            if (remote.SchemaVersion >= 8) merged.Cover = MergeLegacyCover(local.Cover, remote.Cover, conflictPaths);
-            else merged.CoverBase64 = MergeLegacyOptionalValue(local.CoverBase64, remote.CoverBase64, "cover", conflictPaths);
-            merged.AvatarFromGame = MergeLegacyValue(local.AvatarFromGame, remote.AvatarFromGame, "avatarMode", conflictPaths);
+            if (remote.SchemaVersion >= 8) merged.Cover = MergeLegacyCover(local.Cover, remote.Cover);
+            else merged.CoverBase64 = MergeLegacyOptionalValue(local.CoverBase64, remote.CoverBase64);
+            merged.AvatarFromGame = remote.AvatarFromGame;
         }
-        merged.ProfilePhoto = MergeLegacyPhoto(local.ProfilePhoto, remote.ProfilePhoto, conflictPaths);
+        merged.ProfilePhoto = MergeLegacyPhoto(local.ProfilePhoto, remote.ProfilePhoto);
 
         Dictionary<string, CloudGameHistoryEntryV1> localGames = ToGameDictionary(local.Games);
         Dictionary<string, CloudGameHistoryEntryV1> remoteGames = ToGameDictionary(remote.Games);
@@ -707,16 +708,19 @@ public static class ProfileSyncEngine
         HashSet<string> conflictPaths)
     {
         string prefix = $"games.{key}.";
-        if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId) conflictPaths.Add(prefix + "steamAppId");
         DateTimeOffset? localLastPlayed = NormalizeDate(local.LastPlayedUtc);
         DateTimeOffset? remoteLastPlayed = NormalizeDate(remote.LastPlayedUtc);
         int latestSide = CompareNullableDate(localLastPlayed, remoteLastPlayed);
+        // A game can only belong to one Steam application. If both devices assigned a
+        // different application without a common baseline, that identity must be decided.
+        if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId &&
+            baseline.SteamAppId != local.SteamAppId && baseline.SteamAppId != remote.SteamAppId)
+            conflictPaths.Add(prefix + "steamAppId");
         return new CloudGameHistoryEntryV1
         {
             GameKey = key,
-            Name = MergeValue(baseline.Name ?? "", local.Name ?? "", remote.Name ?? "",
-                prefix + "name", conflictPaths),
-            SteamAppId = local.SteamAppId > 0 ? local.SteamAppId : remote.SteamAppId,
+            Name = MergeGameText(baseline.Name ?? "", local.Name ?? "", remote.Name ?? "", latestSide),
+            SteamAppId = MergeGameReference(baseline.SteamAppId, local.SteamAppId, remote.SteamAppId, latestSide),
             TotalPlaytimeSeconds = local.SteamAppId > 0 || remote.SteamAppId > 0
                 ? Math.Max(local.TotalPlaytimeSeconds, remote.TotalPlaytimeSeconds)
                 : MergeAccumulatedPlaytime(
@@ -734,26 +738,26 @@ public static class ProfileSyncEngine
             LastPlayedUtc = Latest(
                 baseline.LastPlayedUtc,
                 Latest(local.LastPlayedUtc, remote.LastPlayedUtc)),
-            ShowcaseVerticalImageUrl = MergeValue(
+            ShowcaseVerticalImageUrl = MergeGameText(
                 baseline.ShowcaseVerticalImageUrl ?? "",
                 local.ShowcaseVerticalImageUrl ?? "",
                 remote.ShowcaseVerticalImageUrl ?? "",
-                prefix + "showcaseVerticalImageUrl", conflictPaths),
-            HistoryHorizontalImageUrl = MergeValue(
+                latestSide),
+            HistoryHorizontalImageUrl = MergeGameText(
                 baseline.HistoryHorizontalImageUrl ?? "",
                 local.HistoryHorizontalImageUrl ?? "",
                 remote.HistoryHorizontalImageUrl ?? "",
-                prefix + "historyHorizontalImageUrl", conflictPaths),
-            ProfileBannerImageUrl = MergeValue(
+                latestSide),
+            ProfileBannerImageUrl = MergeGameText(
                 baseline.ProfileBannerImageUrl ?? "",
                 local.ProfileBannerImageUrl ?? "",
                 remote.ProfileBannerImageUrl ?? "",
-                prefix + "profileBannerImageUrl", conflictPaths),
-            SteamGridGameId = MergeValue(
+                latestSide),
+            SteamGridGameId = MergeGameReference(
                 baseline.SteamGridGameId,
                 local.SteamGridGameId,
                 remote.SteamGridGameId,
-                prefix + "steamGridGameId", conflictPaths)
+                latestSide)
         };
     }
 
@@ -764,12 +768,13 @@ public static class ProfileSyncEngine
         HashSet<string> conflictPaths)
     {
         string prefix = $"games.{key}.";
-        if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId) conflictPaths.Add(prefix + "steamAppId");
+        if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId)
+            conflictPaths.Add(prefix + "steamAppId");
         int latestSide = CompareNullableDate(local.LastPlayedUtc, remote.LastPlayedUtc);
         return new CloudGameHistoryEntryV1
         {
             GameKey = key,
-            Name = MergeLegacyValue(local.Name ?? "", remote.Name ?? "", prefix + "name", conflictPaths),
+            Name = MergeGameText("", local.Name ?? "", remote.Name ?? "", latestSide),
             TotalPlaytimeSeconds = Math.Max(
                 Math.Max(0, local.TotalPlaytimeSeconds),
                 Math.Max(0, remote.TotalPlaytimeSeconds)),
@@ -781,18 +786,14 @@ public static class ProfileSyncEngine
                     : Math.Max(Math.Max(0, local.LastSessionSeconds), Math.Max(0, remote.LastSessionSeconds)),
             FirstPlayedUtc = Earliest(local.FirstPlayedUtc, remote.FirstPlayedUtc),
             LastPlayedUtc = Latest(local.LastPlayedUtc, remote.LastPlayedUtc),
-            ShowcaseVerticalImageUrl = MergeLegacyOptionalValue(
-                local.ShowcaseVerticalImageUrl, remote.ShowcaseVerticalImageUrl,
-                prefix + "showcaseVerticalImageUrl", conflictPaths),
-            HistoryHorizontalImageUrl = MergeLegacyOptionalValue(
-                local.HistoryHorizontalImageUrl, remote.HistoryHorizontalImageUrl,
-                prefix + "historyHorizontalImageUrl", conflictPaths),
-            ProfileBannerImageUrl = MergeLegacyOptionalValue(
-                local.ProfileBannerImageUrl, remote.ProfileBannerImageUrl,
-                prefix + "profileBannerImageUrl", conflictPaths),
-            SteamGridGameId = MergeLegacyOptionalValue(
-                local.SteamGridGameId, remote.SteamGridGameId,
-                prefix + "steamGridGameId", conflictPaths)
+            ShowcaseVerticalImageUrl = MergeGameText(
+                "", local.ShowcaseVerticalImageUrl ?? "", remote.ShowcaseVerticalImageUrl ?? "", latestSide),
+            HistoryHorizontalImageUrl = MergeGameText(
+                "", local.HistoryHorizontalImageUrl ?? "", remote.HistoryHorizontalImageUrl ?? "", latestSide),
+            ProfileBannerImageUrl = MergeGameText(
+                "", local.ProfileBannerImageUrl ?? "", remote.ProfileBannerImageUrl ?? "", latestSide),
+            SteamGridGameId = MergeGameReference(
+                0, local.SteamGridGameId, remote.SteamGridGameId, latestSide)
         };
     }
 
@@ -994,8 +995,7 @@ public static class ProfileSyncEngine
     private static CloudProfilePhotoV1 MergePhoto(
         CloudProfilePhotoV1? baseline,
         CloudProfilePhotoV1? local,
-        CloudProfilePhotoV1? remote,
-        HashSet<string> conflictPaths)
+        CloudProfilePhotoV1? remote)
     {
         baseline ??= new CloudProfilePhotoV1();
         local ??= new CloudProfilePhotoV1();
@@ -1003,36 +1003,31 @@ public static class ProfileSyncEngine
         string baseFingerprint = PhotoFingerprint(baseline);
         string localFingerprint = PhotoFingerprint(local);
         string remoteFingerprint = PhotoFingerprint(remote);
-        string selected = MergeValue(
-            baseFingerprint, localFingerprint, remoteFingerprint,
-            "profilePhoto", conflictPaths);
+        string selected = MergePreferLocal(baseFingerprint, localFingerprint, remoteFingerprint);
         return ClonePhoto(string.Equals(selected, remoteFingerprint, StringComparison.Ordinal) ? remote : local);
     }
 
     private static CloudProfileCoverV1 MergeCover(CloudProfileCoverV1? baseline, CloudProfileCoverV1? local,
-        CloudProfileCoverV1? remote, HashSet<string> conflictPaths)
+        CloudProfileCoverV1? remote)
     {
         baseline ??= new CloudProfileCoverV1(); local ??= new CloudProfileCoverV1(); remote ??= new CloudProfileCoverV1();
         string baseFingerprint = CoverFingerprint(baseline), localFingerprint = CoverFingerprint(local), remoteFingerprint = CoverFingerprint(remote);
-        string selected = MergeValue(baseFingerprint, localFingerprint, remoteFingerprint, "cover", conflictPaths);
+        string selected = MergePreferLocal(baseFingerprint, localFingerprint, remoteFingerprint);
         return CloneCover(string.Equals(selected, remoteFingerprint, StringComparison.Ordinal) ? remote : local);
     }
 
-    private static CloudProfileCoverV1 MergeLegacyCover(CloudProfileCoverV1? local, CloudProfileCoverV1? remote,
-        HashSet<string> conflictPaths)
+    private static CloudProfileCoverV1 MergeLegacyCover(CloudProfileCoverV1? local, CloudProfileCoverV1? remote)
     {
         local ??= new CloudProfileCoverV1(); remote ??= new CloudProfileCoverV1();
         string localFingerprint = CoverFingerprint(local), remoteFingerprint = CoverFingerprint(remote);
         if (localFingerprint == remoteFingerprint) return CloneCover(local);
         if (!local.HasCover) return CloneCover(remote);
-        if (!remote.HasCover) return CloneCover(local);
-        conflictPaths.Add("cover"); return CloneCover(local);
+        return CloneCover(local);
     }
 
     private static CloudProfilePhotoV1 MergeLegacyPhoto(
         CloudProfilePhotoV1? local,
-        CloudProfilePhotoV1? remote,
-        HashSet<string> conflictPaths)
+        CloudProfilePhotoV1? remote)
     {
         local ??= new CloudProfilePhotoV1();
         remote ??= new CloudProfilePhotoV1();
@@ -1041,8 +1036,6 @@ public static class ProfileSyncEngine
         if (string.Equals(localFingerprint, remoteFingerprint, StringComparison.Ordinal))
             return ClonePhoto(local);
         if (!local.HasPhoto) return ClonePhoto(remote);
-        if (!remote.HasPhoto) return ClonePhoto(local);
-        conflictPaths.Add("profilePhoto");
         return ClonePhoto(local);
     }
 
@@ -1061,42 +1054,63 @@ public static class ProfileSyncEngine
         return local;
     }
 
+    // Used for replaceable data where a divergent edit must not stop the sync:
+    // keep the remote change when it is the only side that changed, otherwise
+    // keep what the device in use has.
+    private static T MergePreferLocal<T>(T baseline, T local, T remote)
+    {
+        var comparer = EqualityComparer<T>.Default;
+        if (comparer.Equals(local, remote)) return local;
+        if (comparer.Equals(local, baseline)) return remote;
+        return local;
+    }
+
     private static T MergeLegacyValue<T>(
         T local,
         T remote,
         string path,
         HashSet<string> conflictPaths)
     {
+        // Without a common baseline, identity and security fields cannot be
+        // reconciled automatically. Everything else converges without prompting.
         if (EqualityComparer<T>.Default.Equals(local, remote)) return local;
         conflictPaths.Add(path);
         return local;
     }
 
-    private static string MergeLegacyOptionalValue(
-        string? local,
-        string? remote,
-        string path,
-        HashSet<string> conflictPaths)
+    // Replaceable game data (title, artwork and reference identifiers) converges by
+    // choosing the side that changed or, when both changed, the one played most
+    // recently. It never interrupts synchronization with a conflict prompt.
+    private static string MergeGameText(string baseline, string local, string remote, int latestSide)
+    {
+        if (string.Equals(local, remote, StringComparison.Ordinal)) return local;
+        if (string.IsNullOrWhiteSpace(local)) return remote;
+        if (string.IsNullOrWhiteSpace(remote)) return local;
+        bool localChanged = !string.Equals(local, baseline, StringComparison.Ordinal);
+        bool remoteChanged = !string.Equals(remote, baseline, StringComparison.Ordinal);
+        if (!localChanged) return remote;
+        if (!remoteChanged) return local;
+        return latestSide < 0 ? remote : local;
+    }
+
+    private static int MergeGameReference(int baseline, int local, int remote, int latestSide)
+    {
+        if (local == remote) return local;
+        if (local <= 0) return remote;
+        if (remote <= 0) return local;
+        bool localChanged = local != baseline;
+        bool remoteChanged = remote != baseline;
+        if (!localChanged) return remote;
+        if (!remoteChanged) return local;
+        return latestSide < 0 ? remote : local;
+    }
+
+    private static string MergeLegacyOptionalValue(string? local, string? remote)
     {
         local ??= "";
         remote ??= "";
         if (string.Equals(local, remote, StringComparison.Ordinal)) return local;
         if (string.IsNullOrWhiteSpace(local)) return remote;
-        if (string.IsNullOrWhiteSpace(remote)) return local;
-        conflictPaths.Add(path);
-        return local;
-    }
-
-    private static int MergeLegacyOptionalValue(
-        int local,
-        int remote,
-        string path,
-        HashSet<string> conflictPaths)
-    {
-        if (local == remote) return local;
-        if (local <= 0) return remote;
-        if (remote <= 0) return local;
-        conflictPaths.Add(path);
         return local;
     }
 
@@ -1522,7 +1536,7 @@ public static class ProfileSyncEngine
         AddGameValueDifference(differences, ProfileDifferenceKind.GameSteamGridReference, key, gameName, "steamGridGameId",
             local.SteamGridGameId, remote.SteamGridGameId, FormatArtworkReference);
         AddGameValueDifference(differences, ProfileDifferenceKind.GameSteamGridReference, key, gameName, "steamAppId",
-            local.SteamAppId, remote.SteamAppId, FormatArtworkReference);
+            local.SteamAppId, remote.SteamAppId, FormatSteamAppId);
     }
 
     private static void CompareMedia(
@@ -1716,17 +1730,16 @@ public static class ProfileSyncEngine
         };
 
     private static string FormatDate(DateTimeOffset? value)
-        => value?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? "Sem registro";
+        => value?.ToLocalTime().ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture) ?? "Sem registro";
 
     private static string FormatDuration(long seconds)
     {
         seconds = Math.Max(0, seconds);
-        long days = seconds / 86_400;
-        long remainder = seconds % 86_400;
-        long hours = remainder / 3_600;
-        long minutes = (remainder % 3_600) / 60;
-        long remainingSeconds = remainder % 60;
-        return $"{days}.{hours:00}:{minutes:00}:{remainingSeconds:00}";
+        long hours = seconds / 3_600;
+        long minutes = seconds % 3_600 / 60;
+        if (hours > 0) return minutes > 0 ? $"{hours} h {minutes} min" : $"{hours} h";
+        if (minutes > 0) return $"{minutes} min";
+        return seconds > 0 ? $"{seconds} s" : "0 min";
     }
 
     private static string FormatDuration(int seconds) => FormatDuration((long)seconds);
@@ -1736,4 +1749,7 @@ public static class ProfileSyncEngine
 
     private static string FormatArtworkReference(int value)
         => value > 0 ? "Configurada" : "Sem referência";
+
+    private static string FormatSteamAppId(int value)
+        => value > 0 ? $"AppID {value}" : "Sem AppID";
 }

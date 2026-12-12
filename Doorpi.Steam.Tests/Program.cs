@@ -297,6 +297,50 @@ Check(ProfileSyncEngine.Compare(snapshot, changed).Differences.Any(item => item.
 var otherAccount = ProfileSyncSerializer.DeserializeProfile(json)!;
 otherAccount.Steam!.SteamId = "76561198000000001";
 Check(ProfileSyncEngine.MergeThreeWay(baseline, snapshot, otherAccount).HasConflicts, "Different Steam accounts were silently combined");
+static CloudProfileV1 SyncFixture(long hours, int assignments, string profileName)
+{
+    var stamp = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    var profile = new CloudProfileV1
+    {
+        SchemaVersion = 8,
+        ProfileId = "sync-profile",
+        ProfileName = profileName,
+        CreatedAtUtc = stamp
+    };
+    profile.Games.Add(new CloudGameHistoryEntryV1 { GameKey = "supermarketsimulator", Name = "Supermarket Simulator", TotalPlaytimeSeconds = hours * 3600, LastPlayedUtc = stamp });
+    profile.Games.Add(new CloudGameHistoryEntryV1 { GameKey = "littlebigplanet", Name = "LittleBigPlanet", TotalPlaytimeSeconds = hours * 60, LastPlayedUtc = stamp });
+    for (int i = 0; i < assignments; i++)
+        profile.ControlAssignments.Add(new CloudControlAssignmentV1 { ProfileId = "builtin-" + i, TargetFingerprint = "app-" + i, UpdatedAtUtc = stamp });
+    profile.TotalPlaytimeSeconds = profile.Games.Sum(game => game.TotalPlaytimeSeconds);
+    return profile;
+}
+var additiveBase = SyncFixture(80, 5, "Alice");
+var additiveLocal = SyncFixture(97, 4, "Alice");
+var additiveRemote = SyncFixture(87, 5, "Alice");
+var additiveMerge = ProfileSyncEngine.MergeThreeWay(additiveBase, additiveLocal, additiveRemote);
+Check(!additiveMerge.HasConflicts, "Additive playtime and control changes requested a decision");
+Check(additiveMerge.MergedProfile.Games.Single(game => game.GameKey == "supermarketsimulator").TotalPlaytimeSeconds == 104 * 3600, "Playtime increments from both devices were not combined");
+Check(additiveMerge.MergedProfile.ControlAssignments.Count == 5, "Control assignments from both devices were not combined");
+Check(!ProfileSyncEngine.MergeLegacy(additiveLocal, additiveRemote).HasConflicts, "First sync with newer cloud data requested a decision");
+var divergentName = SyncFixture(97, 4, "Alice no PC");
+var divergentCloud = SyncFixture(87, 5, "Alice na nuvem");
+Check(ProfileSyncEngine.MergeThreeWay(additiveBase, divergentName, divergentCloud).HasConflicts, "Divergent profile names were silently combined");
+var removedGame = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(additiveBase))!;
+removedGame.Games.RemoveAll(game => game.GameKey == "littlebigplanet");
+var editedGame = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(additiveBase))!;
+editedGame.Games.Single(game => game.GameKey == "littlebigplanet").TotalPlaytimeSeconds += 600;
+Check(ProfileSyncEngine.MergeThreeWay(additiveBase, removedGame, editedGame).HasConflicts, "A game removed on one device was restored without confirmation");
+var durationDiff = ProfileSyncEngine.Compare(
+    new CloudProfileV1 { SchemaVersion = 8, TotalPlaytimeSeconds = 97 * 3600 + 6 * 60 },
+    new CloudProfileV1 { SchemaVersion = 8, TotalPlaytimeSeconds = 87 * 3600 + 14 * 60 });
+Check(durationDiff.Differences.Single(item => item.Path == "totalPlaytimeSeconds").LocalSummary == "97 h 6 min", "Playtime summary remained ambiguous");
+var dateStamp = new DateTimeOffset(2026, 1, 2, 14, 30, 0, TimeSpan.Zero);
+var dateDiff = ProfileSyncEngine.Compare(
+    new CloudProfileV1 { SchemaVersion = 8, Games = [new CloudGameHistoryEntryV1 { GameKey = "g", Name = "G", TotalPlaytimeSeconds = 600, LastPlayedUtc = dateStamp }] },
+    new CloudProfileV1 { SchemaVersion = 8, Games = [new CloudGameHistoryEntryV1 { GameKey = "g", Name = "G", TotalPlaytimeSeconds = 540 }] });
+Check(dateDiff.Differences.Single(item => item.Path == "games.g.lastPlayedUtc").LocalSummary ==
+      dateStamp.ToLocalTime().ToString("dd/MM/yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+    "Play date remained in an unreadable format");
 var oldFormat = new CloudProfileV1 { SchemaVersion = 5 };
 Check(!ProfileSyncSerializer.SerializeProfile(oldFormat).Contains("\"steam\":"), "Old cloud format was polluted with a new empty Steam field");
 await Reject<InvalidDataException>(() => Task.Run(() => SteamProfileStore.Validate(new SteamProfileData { SteamId = id, Games = new() { new() { AppId = 1, PlaytimeMinutes = -1 } } })), "Negative remote playtime was accepted");

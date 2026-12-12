@@ -1604,10 +1604,10 @@ public partial class MainWindow
             category = "profile-sync",
             profileId,
             action = "profile-sync-conflict",
-            title = ProfileSyncLocalized("Conflito de sincronização", "Synchronization conflict"),
+            title = ProfileSyncLocalized("Dados em conflito", "Conflicting data"),
             message = ProfileSyncLocalized(
-                "Escolha quais dados do perfil devem ser mantidos.",
-                "Choose which profile data should be kept."),
+                "Há itens alterados de forma diferente neste dispositivo e na nuvem. A decisão está pendente.",
+                "Some items were changed differently on this device and in the cloud. A decision is pending."),
             persistent = true
         });
     }

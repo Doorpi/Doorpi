@@ -27,7 +27,7 @@ await store.SavePendingAsync(new ProfileSyncState { ProfileId = "a", LastSyncedC
 Check((await store.LoadBaseSnapshotAsync())?.ProfileName == "old", "pending download does not advance merge base");
 var interrupted = new ProfileSyncState { ProfileId = "a", PendingAction = ProfileSyncAction.DownloadRemote, PendingLocalContentHash = ProfileSyncSerializer.ComputeContentHash(oldProfile) };
 Check(ProfileSyncRecovery.Evaluate(interrupted, incoming, oldProfile, incoming) == PendingProfileRecovery.ApplyRemote, "interruption after remote upload resumes exact pending payload without merging increments again");
-Check(ProfileSyncRecovery.Evaluate(interrupted, incoming, new CloudProfileV1 { ProfileName = "new-local-edit" }, incoming) == PendingProfileRecovery.Conflict, "interrupted upload protects subsequent local edits");
+Check(ProfileSyncRecovery.Evaluate(interrupted, incoming, new CloudProfileV1 { ProfileName = "new-local-edit" }, incoming) == PendingProfileRecovery.Merge, "interrupted upload merges subsequent local edits without asking the user");
 Check(ProfileSyncRecovery.Evaluate(interrupted, incoming, oldProfile, oldProfile) == PendingProfileRecovery.None, "upload not accepted remotely follows normal merge");
 await store.SavePendingAsync(interrupted, incoming);
 Check((await new ProfileSyncLocalStore(a).LoadStateAsync()).PendingLocalContentHash == interrupted.PendingLocalContentHash, "interrupted upload intent survives store restart");

@@ -455,35 +455,34 @@ public sealed class GoogleDriveSyncService
         CloudProfileV1? pending = await store.LoadPendingRemoteAsync(cancellationToken).ConfigureAwait(false);
         PendingProfileRecovery recovery = ProfileSyncRecovery.Evaluate(state, pending, localProfile, remote.Profile);
         if (recovery == PendingProfileRecovery.ApplyRemote) return DownloadResult(remote);
-        if (recovery == PendingProfileRecovery.Conflict)
+
+        CloudProfileV1? baseline;
+        ProfileThreeWayMergeResult merge;
+        if (recovery == PendingProfileRecovery.Merge)
         {
-            ProfileSyncComparison comparison = ProfileSyncEngine.Compare(localProfile, remote.Profile);
-            await SaveConflictAsync(store, state, new ProfileSyncDecision
-            {
-                Action = ProfileSyncAction.Conflict,
-                LocalContentHash = comparison.LocalContentHash,
-                RemoteContentHash = comparison.RemoteContentHash,
-                BaseContentHash = state.LastSyncedContentHash,
-                Differences = comparison.Differences
-            }, remote, cancellationToken).ConfigureAwait(false);
-            return new ProfileSyncResult
-            {
-                Status = SyncStatus.Conflict, Action = ProfileSyncAction.Conflict,
-                Message = "A aplicação da nuvem foi interrompida e o perfil local mudou. Escolha qual versão preservar.",
-                RemoteProfile = remote.Profile, RemoteProfilePhoto = remote.Photo, RemoteProfileCover = remote.Cover,
-                RemoteRevision = remote.ProfileFile.Revision, Differences = comparison.Differences
-            };
+            // Recover the interrupted apply with the local snapshot captured when the
+            // merged payload was produced. It is the common ancestor of the current
+            // device data and the cloud payload, so increments are counted once.
+            CloudProfileV1? localAtMerge = await store.FindSnapshotByContentHashAsync(
+                state.PendingLocalContentHash, cancellationToken).ConfigureAwait(false);
+            baseline = localAtMerge;
+            merge = localAtMerge != null
+                ? ProfileSyncEngine.MergeThreeWay(localAtMerge, localProfile, remote.Profile)
+                : ProfileSyncEngine.MergeLegacy(localProfile, remote.Profile);
         }
-        CloudProfileV1? baseline = await LoadOrMigrateBaseSnapshotAsync(
-            store,
-            state,
-            localProfile,
-            remote.Profile,
-            cancellationToken).ConfigureAwait(false);
+        else
+        {
+            baseline = await LoadOrMigrateBaseSnapshotAsync(
+                store,
+                state,
+                localProfile,
+                remote.Profile,
+                cancellationToken).ConfigureAwait(false);
+            merge = baseline != null
+                ? ProfileSyncEngine.MergeThreeWay(baseline, localProfile, remote.Profile)
+                : ProfileSyncEngine.MergeLegacy(localProfile, remote.Profile);
+        }
         var artworkMerge = ProfileSyncEngine.MergeMissingArtwork(localProfile, remote.Profile);
-        ProfileThreeWayMergeResult merge = baseline != null
-            ? ProfileSyncEngine.MergeThreeWay(baseline, localProfile, remote.Profile)
-            : ProfileSyncEngine.MergeLegacy(localProfile, remote.Profile);
 
         if (merge.HasConflicts)
         {
@@ -503,7 +502,7 @@ public sealed class GoogleDriveSyncService
             {
                 Status = SyncStatus.Conflict,
                 Action = ProfileSyncAction.Conflict,
-                Message = "Existem alterações diferentes neste dispositivo e na nuvem.",
+                Message = "Os itens listados foram alterados de forma diferente neste dispositivo e na nuvem.",
                 RemoteProfile = remote.Profile,
                 LocalArtworkEnrichment = artworkMerge.LocalChanged ? localProfile : null,
                 RemoteProfilePhoto = remote.Photo,
@@ -1066,14 +1065,24 @@ public sealed class GoogleDriveSyncService
             string.Equals(state.PendingConflict.LocalContentHash, decision.LocalContentHash, StringComparison.Ordinal) &&
             string.Equals(state.PendingConflict.RemoteContentHash, decision.RemoteContentHash, StringComparison.Ordinal) &&
             string.Equals(state.PendingConflict.RemoteRevision, remote.ProfileFile.Revision, StringComparison.Ordinal);
+        // Once the user defers the same set of conflicting fields, keep the prompt
+        // deferred even if unrelated data (artwork, playtime) changed in between.
+        bool sameConflictFields = state.PendingConflict?.Paths is { Count: > 0 } previousPaths &&
+            previousPaths.SequenceEqual(
+                decision.Differences.Select(difference => difference.Path).OrderBy(path => path, StringComparer.Ordinal),
+                StringComparer.Ordinal);
         state.PendingAction = decision.Action;
-        if (!sameConflict) state.ConflictPromptDeferred = false;
+        if (!sameConflict && !sameConflictFields) state.ConflictPromptDeferred = false;
         state.PendingConflict = new PendingProfileConflict
         {
             LocalContentHash = decision.LocalContentHash,
             RemoteContentHash = decision.RemoteContentHash,
             RemoteRevision = remote.ProfileFile.Revision,
-            DetectedAtUtc = DateTimeOffset.UtcNow
+            DetectedAtUtc = DateTimeOffset.UtcNow,
+            Paths = decision.Differences
+                .Select(difference => difference.Path)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList()
         };
         state.RemoteProfileFileId = remote.ProfileFile.Id;
         state.RemoteProfileRevision = remote.ProfileFile.Revision;

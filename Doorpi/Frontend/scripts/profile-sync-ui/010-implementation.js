@@ -12,6 +12,7 @@
     let lastAnalogScrollAt = 0;
     let lastModalFocus = null;
     let focusTrapHandler = null;
+    let scrollHintObserver = null;
 
     function ensureStyles() {
         if (document.getElementById('profile-sync-styles')) return;
@@ -25,6 +26,8 @@
         if (!overlay) return;
         if (focusTrapHandler) document.removeEventListener('focusin', focusTrapHandler, true);
         focusTrapHandler = null;
+        if (scrollHintObserver) scrollHintObserver.disconnect();
+        scrollHintObserver = null;
         lastModalFocus = null;
         overlay.remove();
         overlay = null;
@@ -184,21 +187,18 @@
         overlay = document.createElement('div');
         overlay.className = 'profile-sync-overlay';
         const differences = Array.isArray(data.differences) ? data.differences : [];
-        const rows = differences.map(item => `
-            <div class="profile-sync-difference">
-                <strong>${escapeHtml(labelDifference(item))}</strong>
-                <div class="profile-sync-value"><span>${escapeHtml(tr('profileSyncThisDevice', 'Este dispositivo'))}</span>${escapeHtml(item.local || '—')}</div>
-                <div class="profile-sync-value"><span>${escapeHtml(tr('profileSyncCloud', 'Nuvem'))}</span>${escapeHtml(item.cloud || '—')}</div>
-            </div>`).join('');
         overlay.innerHTML = `
             <section class="profile-sync-dialog" role="dialog" aria-modal="true">
                 <header class="profile-sync-head">
                     <div class="profile-sync-kicker">${escapeHtml(tr('profileSyncKicker', 'Sincronização'))}</div>
-                    <h2 class="profile-sync-title">${escapeHtml(tr('profileSyncConflictTitle', 'Escolha qual versão manter'))}</h2>
-                    <p class="profile-sync-copy">${escapeHtml(tr('profileSyncConflictCopy', 'Somente os dados diferentes estão listados abaixo.'))}</p>
+                    <h2 class="profile-sync-title">${escapeHtml(tr('profileSyncConflictTitle', 'Resolver dados em conflito'))}</h2>
+                    <p class="profile-sync-copy">${escapeHtml(tr('profileSyncConflictCopy', 'Os itens abaixo foram alterados de forma diferente neste dispositivo e na nuvem. Escolha qual versão do perfil manter.'))}</p>
                 </header>
-                <div class="profile-sync-differences">${rows}</div>
+                <div class="profile-sync-body">
+                    <div class="profile-sync-differences">${renderDifferenceGroups(differences)}</div>
+                </div>
                 <footer class="profile-sync-actions">
+                    <span class="profile-sync-note">${escapeHtml(tr('profileSyncConflictNote', 'A versão escolhida substitui a outra por completo.'))}<span class="profile-sync-scrollhint" hidden>${escapeHtml(tr('profileSyncScrollHint', 'Role a lista para ver todos os itens.'))}</span></span>
                     <button class="profile-sync-btn" data-choice="later">${escapeHtml(tr('profileSyncLater', 'Decidir depois'))}</button>
                     <button class="profile-sync-btn" data-choice="cloud">${escapeHtml(tr('profileSyncUseCloud', 'Usar nuvem'))}</button>
                     <button class="profile-sync-btn primary" data-choice="local">${escapeHtml(tr('profileSyncUseDevice', 'Usar este dispositivo'))}</button>
@@ -207,12 +207,55 @@
         document.body.appendChild(overlay);
         const dialog = overlay.querySelector('.profile-sync-dialog');
         const buttons = Array.from(overlay.querySelectorAll('.profile-sync-btn'));
+        const scroller = overlay.querySelector('.profile-sync-differences');
+        const scrollHint = overlay.querySelector('.profile-sync-scrollhint');
+        if (scroller && scrollHint) {
+            const updateScrollHint = () => {
+                scrollHint.hidden = scroller.scrollHeight <= scroller.clientHeight + 1 ||
+                    scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+            };
+            updateScrollHint();
+            scroller.addEventListener('scroll', updateScrollHint, { passive: true });
+            scrollHintObserver = new ResizeObserver(updateScrollHint);
+            scrollHintObserver.observe(scroller);
+        }
         const choose = choice => {
             postToHost({ action: 'profileSyncResolve', profileId: activeProfileId, choice });
             close();
         };
         buttons.forEach(button => button.addEventListener('click', () => choose(button.dataset.choice)));
         bindDialog(dialog, buttons, () => choose('later'));
+    }
+
+    function renderDifferenceGroups(differences) {
+        const groups = [];
+        const groupsByName = new Map();
+        differences.forEach(item => {
+            const name = String(item.gameName || '').trim();
+            if (!name) {
+                groups.push({ title: labelDifference(item), showFieldName: false, items: [item] });
+                return;
+            }
+            let group = groupsByName.get(name);
+            if (!group) {
+                group = { title: name, showFieldName: true, items: [] };
+                groupsByName.set(name, group);
+                groups.push(group);
+            }
+            group.items.push(item);
+        });
+        return groups.map(group => `
+            <div class="profile-sync-difference${group.showFieldName ? '' : ' profile-sync-difference--single'}">
+                <strong class="profile-sync-difference-title">${escapeHtml(group.title)}</strong>
+                ${group.items.map(item => `
+                    <div class="profile-sync-field">
+                        ${group.showFieldName
+                            ? `<span class="profile-sync-field-name">${escapeHtml(fieldDifference(item))}</span>`
+                            : ''}
+                        <div class="profile-sync-value"><span>${escapeHtml(tr('profileSyncThisDevice', 'Este dispositivo'))}</span>${escapeHtml(item.local || '—')}</div>
+                        <div class="profile-sync-value"><span>${escapeHtml(tr('profileSyncCloud', 'Nuvem'))}</span>${escapeHtml(item.cloud || '—')}</div>
+                    </div>`).join('')}
+            </div>`).join('');
     }
 
     function confirmDisconnect(profileId, callback) {
@@ -251,11 +294,52 @@
             ProfileName: tr('profileSyncFieldName', 'Nome'),
             PinCode: tr('profileSyncFieldPin', 'PIN'),
             SteamGridApiKey: tr('profileSyncFieldApi', 'Chave SteamGridDB'),
-            ProfilePhoto: tr('profileSyncFieldPhoto', 'Foto de perfil'),
+            ProfilePhoto: tr('profileSyncFieldPhoto', 'Foto ou capa do perfil'),
             TotalPlaytime: tr('profileSyncFieldHours', 'Horas jogadas'),
-            CreatedAt: tr('profileSyncFieldCreated', 'Data de criação')
+            TotalMediaPlayback: tr('profileSyncFieldMediaHours', 'Tempo de mídia'),
+            CreatedAt: tr('profileSyncFieldCreated', 'Data de criação'),
+            ApplicationHistoryEnabled: tr('profileSyncFieldAppHistory', 'Histórico de aplicativos'),
+            ControlProfiles: tr('profileSyncFieldControls', 'Perfis de controle'),
+            ControlAssignments: tr('profileSyncFieldAssignments', 'Atribuições de controle'),
+            SteamProfile: tr('profileSyncFieldSteam', 'Conta Steam'),
+            GameAdded: tr('profileSyncFieldGameRemovedCloud', 'Removido da nuvem'),
+            GameRemoved: tr('profileSyncFieldGameRemovedDevice', 'Removido deste dispositivo'),
+            MediaAdded: tr('profileSyncFieldMediaRemovedCloud', 'Removida da nuvem'),
+            MediaRemoved: tr('profileSyncFieldMediaRemovedDevice', 'Removida deste dispositivo')
         };
         return labels[item.kind] || tr('profileSyncFieldProfile', 'Dados do perfil');
+    }
+
+    function fieldDifference(item) {
+        const path = String(item.path || '');
+        if (path.endsWith('.steamAppId')) return tr('profileSyncFieldSteamAppId', 'AppID da Steam');
+        if (path.endsWith('.steamGridGameId')) return tr('profileSyncFieldSteamGridId', 'ID no SteamGridDB');
+        if (path.endsWith('.dailyPlaybackDate')) return tr('profileSyncFieldDailyDate', 'Data da reprodução');
+        if (path.endsWith('.dailyPlaybackSeconds')) return tr('profileSyncFieldDailyPlayback', 'Reprodução do dia');
+        const labels = {
+            GameName: tr('profileSyncFieldGameName', 'Nome do jogo'),
+            GamePlaytime: tr('profileSyncFieldHours', 'Horas jogadas'),
+            GameLastSession: tr('profileSyncFieldLastSession', 'Última sessão'),
+            GameFirstPlayed: tr('profileSyncFieldFirstPlayed', 'Primeira vez jogado'),
+            GameLastPlayed: tr('profileSyncFieldLastPlayed', 'Última vez jogado'),
+            GameVerticalArtwork: tr('profileSyncFieldVerticalArtwork', 'Arte vertical'),
+            GameHorizontalArtwork: tr('profileSyncFieldHorizontalArtwork', 'Arte horizontal'),
+            GameProfileBannerArtwork: tr('profileSyncFieldBannerArtwork', 'Banner do perfil'),
+            GameSteamGridReference: tr('profileSyncFieldSteamGridId', 'ID no SteamGridDB'),
+            MediaPlayback: tr('profileSyncFieldMediaHours', 'Tempo de mídia'),
+            MediaLastSession: tr('profileSyncFieldLastSession', 'Última sessão'),
+            MediaDailyPlayback: tr('profileSyncFieldDailyPlayback', 'Reprodução do dia'),
+            MediaSessionCount: tr('profileSyncFieldSessions', 'Sessões'),
+            MediaFirstPlayed: tr('profileSyncFieldFirstPlayed', 'Primeira reprodução'),
+            MediaLastPlayed: tr('profileSyncFieldLastPlayed', 'Última reprodução'),
+            MediaMetadata: tr('profileSyncFieldMediaMetadata', 'Informações da mídia'),
+            MediaArtwork: tr('profileSyncFieldArtwork', 'Arte da mídia'),
+            GameAdded: tr('profileSyncFieldGameRemovedCloud', 'Removido da nuvem'),
+            GameRemoved: tr('profileSyncFieldGameRemovedDevice', 'Removido deste dispositivo'),
+            MediaAdded: tr('profileSyncFieldMediaRemovedCloud', 'Removida da nuvem'),
+            MediaRemoved: tr('profileSyncFieldMediaRemovedDevice', 'Removida deste dispositivo')
+        };
+        return labels[item.kind] || labelDifference(item);
     }
 
     function escapeHtml(value) {
