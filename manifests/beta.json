@@ -1,57 +1,51 @@
 {
     "schemaVersion":  1,
     "channel":  "beta",
-    "manifestVersion":  1797225210456,
-    "publishedAt":  "2026-12-14T05:15:40.4111763Z",
-    "expiresAt":  "2026-12-28T05:15:40.4111763Z",
+    "manifestVersion":  1797230178965,
+    "publishedAt":  "2026-12-14T06:38:30.5816866Z",
+    "expiresAt":  "2026-12-28T06:38:30.5816866Z",
     "minimumSupportedManifestVersion":  1,
     "doorpi":  {
-                   "version":  "0.12.0",
-                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.0/doorpi-0.12.0.doorpiupdate.zip",
-                   "sha256":  "1031e2de16a77e707132bb5ca5a81c693aba11f95e66125c18e23e11eb45be7e",
-                   "sizeBytes":  138765851,
+                   "version":  "0.12.1",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.1/doorpi-0.12.1.doorpiupdate.zip",
+                   "sha256":  "cd087250122fe1266cdffd9d2d785c6501f150746435ad092dac9bab698be671",
+                   "sizeBytes":  138765912,
                    "minUpdaterVersion":  "0.1.3",
                    "forceUpdate":  false,
                    "allowRollback":  false
                },
     "updater":  {
                     "version":  "0.1.3",
-                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.0/updater-0.1.3.doorpiupdate.zip",
-                    "sha256":  "94bef30608a98e9588363f0879518e0309a66cf6948bbc754f313a333a549b88",
-                    "sizeBytes":  71344839,
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.1/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "9723cad1a38bc5b8bf643c1b1102238c868001d31b5407c6f39342d9fc3f4c73",
+                    "sizeBytes":  71344863,
                     "forceUpdate":  false,
                     "allowRollback":  false
                 },
     "changelog":  [
                       {
-                          "version":  "0.12.0",
-                          "title":  "Doorpi 0.12.0",
+                          "version":  "0.12.1",
+                          "title":  "Doorpi 0.12.1",
                           "items":  [
-                                        "RetroAchievements integrado, com vínculo da conta neste console, importação de jogos e conquistas e acompanhamento da maestria.",
-                                        "Vínculo com a Steam refeito: entre por QR Code ou pelo navegador, sem digitar a senha no Doorpi.",
-                                        "Importação da Steam em segundo plano, com modo padrão ou chave pessoal e retomada do último lote salvo.",
-                                        "Conta e perfil reorganizados, com RetroAchievements exibido junto aos troféus do perfil.",
-                                        "Histórico corrigido para não duplicar horas e preservar a identidade Steam e IGDB dos jogos, com busca de artes mais precisa."
+                                        "Importação de horas de jogos da Família Steam corrigida, inclusive quando a biblioteca retorna mais jogos que o total informado.",
+                                        "A sincronização com a conta Steam deixa de ser interrompida por jogos sem conquistas ou por falhas isoladas do serviço, preservando os dados salvos.",
+                                        "Os troféus do RetroAchievements passam a ser atualizados ao fim de cada sessão, inclusive nas sessões curtas."
                                     ],
                           "locales":  {
                                           "pt-BR":  {
-                                                        "title":  "Doorpi 0.12.0",
+                                                        "title":  "Doorpi 0.12.1",
                                                         "items":  [
-                                                                      "RetroAchievements integrado, com vínculo da conta neste console, importação de jogos e conquistas e acompanhamento da maestria.",
-                                                                      "Vínculo com a Steam refeito: entre por QR Code ou pelo navegador, sem digitar a senha no Doorpi.",
-                                                                      "Importação da Steam em segundo plano, com modo padrão ou chave pessoal e retomada do último lote salvo.",
-                                                                      "Conta e perfil reorganizados, com RetroAchievements exibido junto aos troféus do perfil.",
-                                                                      "Histórico corrigido para não duplicar horas e preservar a identidade Steam e IGDB dos jogos, com busca de artes mais precisa."
+                                                                      "Importação de horas de jogos da Família Steam corrigida, inclusive quando a biblioteca retorna mais jogos que o total informado.",
+                                                                      "A sincronização com a conta Steam deixa de ser interrompida por jogos sem conquistas ou por falhas isoladas do serviço, preservando os dados salvos.",
+                                                                      "Os troféus do RetroAchievements passam a ser atualizados ao fim de cada sessão, inclusive nas sessões curtas."
                                                                   ]
                                                     },
                                           "en":  {
-                                                     "title":  "Doorpi 0.12.0",
+                                                     "title":  "Doorpi 0.12.1",
                                                      "items":  [
-                                                                   "RetroAchievements integration with account linking on this device, game and achievement import, and mastery tracking.",
-                                                                   "Steam linking rebuilt: sign in with a QR code or browser, without typing your password into Doorpi.",
-                                                                   "Steam imports run in the background, with standard or personal-key mode and resume from the last saved batch.",
-                                                                   "Account and profile pages reorganized, with RetroAchievements shown alongside profile trophies.",
-                                                                   "History fixes stop duplicate playtime and preserve each game\u0027s Steam and IGDB identity; IGDB artwork search now favors the main game."
+                                                                   "Fixed playtime import for Steam Family games, including libraries that return more games than the reported total.",
+                                                                   "Steam account sync no longer stops on games without achievements or isolated service failures, and keeps saved data.",
+                                                                   "RetroAchievements trophies now refresh at the end of every session, including short sessions."
                                                                ]
                                                  }
                                       }
@@ -60,6 +54,6 @@
     "signature":  {
                       "algorithm":  "RSA-SHA256-PKCS1",
                       "keyId":  "6b65ba1c963d49d6",
-                      "value":  "mIRWwoXHDqBu1crl9ufuXCzQWyFf6UE//tCBZOwet2kANRHTdmKNeoswVf61eca9Kcvxbtq40P0VEZw9/P/ytuB530anwac4V+wXZ8AzXnFfloipXTWTZJFQIwqxNeNyvbbL/eWKEzuNjk00jrDNupP9AikWX6PEIHFNwgGLvS8z5STVMJueB1ObjsmXSPGxhvlo8KDMiZQrtL6WPV05dYo93lbxaSFSVtV89z4wiH4cSPDga7ruohU9b4wy+pJIQcH8QMOyTm6ypGvcGHpxfqBWOoRCmuB7VRGfP7bldbf6qEQO87W1JU+njIflFe7H3kDrPEG0NTdk1YZSXi/5fElozSJFS9rWU6cWEis2oKGhLYn0WoN523jFkVr85cD+OqxLO15yoW5SrXSjHthKCeOzm7G4WYqe4dOCWHBs8Nv/J1oVOShhbmzeoKw5M7MsFig5huzscZPlYLOg1NPCILm5cjfqr69E8d0ZznIBqZIbbWQy1D0KhV7rr5tqocUH"
+                      "value":  "ka0QOrxXn9ITIxXZx52S8f2BrbbpxWRo+JiAzioI8l3Ci1NYj7efzf2EMkCQ33bWOLO0kRjzmeZN9LgbnunNG/Z4Vg+rccpSkv+CXfbIarPFDKyKiv+lySYNfaMxBhp8YI7+BPxzGwFqIMCmFkfoxpwZMqvVjyU8NV9mto52br1E6rLijzmeO67GBJANb7fsz2EGD0a15R3x7IXVD5TDpCWU7J45S28aFrfo/li/gDrs/LIpZd4Rss4oeKR9Kv26GRjVnIFvKIB1FB8X4pwkWhmblmwin4tLXXz0TgaICf8ncGIw1vrjFRrz1Run+zpuri9HEyuOnSAU6O1HQW2LZIdl6OhkD53uPuJYiv5seIkiEH1qZJVaOunPl1Y0sT48+orVReZ3PsMrJzm8gzXk4x1HuMyZTInj6XZ4N3WgieUXh/j/hQ/itqSsYRTQawd+/hPxnlTXljyWbFaL543qpFOL03dwx/sktG8K2lASVVKheR9ApT0pOw9cqoTF9t54"
                   }
 }
