@@ -219,6 +219,38 @@ var lower = SteamProfileMerge.Merge(null, imported)!;
 lower.Games[0].PlaytimeMinutes = 5; lower.Games[0].Achievements.Clear();
 var merged = SteamProfileMerge.Merge(old, lower)!;
 Check(merged.Games.Single(game => game.AppId == 582660).PlaytimeMinutes == 7200 && merged.Games.Single(game => game.AppId == 582660).Achievements.Single().Unlocked, "Partial/restricted Steam data destroyed saved achievements");
+handler.Mode = "family";
+var family = await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None);
+Check(family.Games.Count == 4 && family.Games.Any(game => game.AppId == 1593500), "Family licenses beyond game_count were rejected");
+handler.Mode = "family-duplicates";
+var familyDuplicates = await new SteamWebApiClient(client).ImportAsync(id, key, null, null, CancellationToken.None);
+Check(familyDuplicates.Games.Count == 3 && familyDuplicates.Games.Single(game => game.AppId == 582660).PlaytimeMinutes == 7200,
+    "Repeated family AppIDs were not merged");
+var statsOnly = new FixtureHandler(key) { Mode = "stats-only" };
+using var statsOnlyClient = new HttpClient(statsOnly);
+var statsOnlyProfile = await new SteamWebApiClient(statsOnlyClient).ImportAsync(id, key, null, null, CancellationToken.None);
+Check(statsOnlyProfile.Games.Count == 1 && statsOnlyProfile.Games.Single().Achievements.Count == 0 && !statsOnlyProfile.RetryRequired,
+    "A game without achievements blocked the Steam import");
+var savedError = new SteamProfileData { SteamId = id, Games = [
+    new SteamGameData { AppId = 31, Name = "Server Error Game", PlaytimeMinutes = 10, AchievementsCheckedUtc = DateTimeOffset.UtcNow.AddDays(-2),
+        Achievements = [new SteamAchievementData { Id = "31/ACH", AppId = 31, ApiName = "ACH", Name = "Saved", Unlocked = true }] }] };
+var serverError = new FixtureHandler(key) { Mode = "achievements-500" };
+using var serverErrorClient = new HttpClient(serverError);
+var serverErrorProfile = await new SteamWebApiClient(serverErrorClient).ImportAsync(id, key, savedError, null, CancellationToken.None);
+Check(!serverErrorProfile.RetryRequired && serverErrorProfile.Games.Single(game => game.AppId == 31).Achievements.Single().Unlocked,
+    "A per-game 500 blocked the sync or erased saved achievements");
+var savedEmpty = new SteamProfileData { SteamId = id, Games = [
+    new SteamGameData { AppId = 32, Name = "Empty Game", PlaytimeMinutes = 10, AchievementsCheckedUtc = DateTimeOffset.UtcNow.AddDays(-2),
+        Achievements = [new SteamAchievementData { Id = "32/ACH", AppId = 32, ApiName = "ACH", Name = "Saved", Unlocked = true }] }] };
+var emptyAchievements = new FixtureHandler(key) { Mode = "achievements-empty" };
+using var emptyAchievementsClient = new HttpClient(emptyAchievements);
+var emptyAchievementsProfile = await new SteamWebApiClient(emptyAchievementsClient).ImportAsync(id, key, savedEmpty, null, CancellationToken.None);
+Check(!emptyAchievementsProfile.RetryRequired && emptyAchievementsProfile.Games.Single(game => game.AppId == 32).Achievements.Single().Unlocked,
+    "An empty achievements list blocked the sync or erased saved achievements");
+var outage = new FixtureHandler(key) { Mode = "achievements-503" };
+using var outageClient = new HttpClient(outage);
+var outageProfile = await new SteamWebApiClient(outageClient).ImportAsync(id, key, null, null, CancellationToken.None);
+Check(outageProfile.RetryRequired && outageProfile.PendingAppIds.Contains(33), "A Steam service outage stopped being retryable");
 handler.Mode = "private";
 await Reject<InvalidOperationException>(() => new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None), "Private library became an empty collection");
 handler.Mode = "incomplete";
@@ -471,13 +503,29 @@ sealed class FixtureHandler(string expectedKey) : HttpMessageHandler
         string body;
         if (Mode == "rate-limit") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
         if (Mode == "malformed") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        if (Mode == "achievements-500" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements"))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        if (Mode == "achievements-503" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements"))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
         if (request.RequestUri.AbsolutePath.Contains("GetPlayerSummaries")) body = "{\"response\":{\"players\":[{\"steamid\":\"76561198000000000\",\"personaname\":\"Steam Player\",\"avatarfull\":\"https://avatars.steamstatic.com/avatar.jpg\"}]}}";
         else if (request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements") && request.RequestUri.Query.Contains("&appid=10&"))
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        else if (Mode == "stats-only" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":1,"games":[{"appid":30,"name":"Stats Only","playtime_forever":60}]}}""";
+        else if (Mode == "stats-only" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":30,"name":"Stats Only","playtime_forever":60}]}}""";
+        else if (Mode == "stats-only" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements")) body = """{"playerstats":{"steamID":"76561198000000000","gameName":"Stats Only","success":true}}""";
+        else if (Mode == "achievements-500" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":1,"games":[{"appid":31,"name":"Server Error Game","playtime_forever":60}]}}""";
+        else if (Mode == "achievements-500" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":31,"name":"Server Error Game","playtime_forever":60}]}}""";
+        else if (Mode == "achievements-empty" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":1,"games":[{"appid":32,"name":"Empty Game","playtime_forever":60}]}}""";
+        else if (Mode == "achievements-empty" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":32,"name":"Empty Game","playtime_forever":60}]}}""";
+        else if (Mode == "achievements-empty" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements")) body = """{"playerstats":{"steamID":"76561198000000000","gameName":"Empty Game","success":true,"achievements":[]}}""";
+        else if (Mode == "achievements-503" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":1,"games":[{"appid":33,"name":"Outage Game","playtime_forever":60}]}}""";
+        else if (Mode == "achievements-503" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":33,"name":"Outage Game","playtime_forever":60}]}}""";
         else if (Mode == "shared-hours" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":1593500,"playtime_forever":86,"playtime_2weeks":7}]}}""";
         else if (request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":582660,"name":"Black Desert","playtime_forever":7200}]}}""";
         else if (Mode == "unlisted" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":0}}""";
         else if (Mode == "unlisted" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements")) body = """{"playerstats":{"gameName":"New game","success":true,"achievements":[{"apiname":"ACH_ONE","achieved":1}]}}""";
+        else if (Mode == "family" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":2,"games":[{"appid":582660,"name":"Black Desert","playtime_forever":7200},{"appid":10,"name":"Never Played","playtime_forever":0},{"appid":1593500,"name":"God of War","playtime_forever":86},{"appid":20,"name":"Family Shared","playtime_forever":12}]}}""";
+        else if (Mode == "family-duplicates" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":3,"games":[{"appid":582660,"name":"Black Desert","playtime_forever":7200},{"appid":10,"name":"Never Played","playtime_forever":0},{"appid":1593500,"name":"God of War","playtime_forever":86},{"appid":582660,"name":"Black Desert","playtime_forever":7000}]}}""";
         else if (request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = Mode == "private" ? "{\"response\":{}}" : Mode == "incomplete" ? "{\"response\":{\"game_count\":2}}" : "{\"response\":{\"game_count\":2,\"games\":[{\"appid\":582660,\"name\":\"Black Desert\",\"playtime_forever\":7200},{\"appid\":10,\"name\":\"Never Played\",\"playtime_forever\":0}]}}";
         else if(request.RequestUri.AbsolutePath.Contains("GetSchemaForGame")) body = "{\"game\":{\"availableGameStats\":{\"achievements\":[{\"name\":\"ACH_ONE\",\"icon\":\"https://cdn.steamstatic.com/steamcommunity/public/images/apps/582660/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg\"}]}}}";
         else if(request.RequestUri.AbsolutePath.Contains("GetGlobalAchievementPercentagesForApp")) body = "{\"achievementpercentages\":{\"achievements\":[{\"name\":\"ACH_ONE\",\"percent\":0.5}]}}";

@@ -219,7 +219,7 @@ test('Expiração, limites e erros não expõem credenciais', async t => {
     assert.equal((await poll()).status, 410);
     assert.equal((await callback()).status, 400);
     const call = await link();
-    for (const status of [400,404]) {
+    for (const status of [400,404,500]) {
         globalThis.fetch = async () => new Response(null, { status });
         assert.equal((await call('/v1/steam/ISteamUserStats/GetPlayerAchievements/v1?steamid=' + account + '&appid=123')).status, status);
     }
