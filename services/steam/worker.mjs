@@ -210,7 +210,7 @@ export class SteamAccounts {
         });
         if (response.status === 429) return limited(60);
         if (response.status === 403) return failure(403, 'private');
-        if (target.url.pathname === '/ISteamUserStats/GetPlayerAchievements/v1/' && [400, 404].includes(response.status))
+        if (target.url.pathname === '/ISteamUserStats/GetPlayerAchievements/v1/' && [400, 404, 500].includes(response.status))
             return failure(response.status, 'stats_unavailable');
         if (response.status !== 200 || !response.headers.get('content-type')?.toLowerCase().includes('application/json') ||
             Number(response.headers.get('content-length')) > 16 * 1024 * 1024) return failure(502, 'steam_unavailable');

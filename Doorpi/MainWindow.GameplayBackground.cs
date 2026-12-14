@@ -421,14 +421,15 @@ public partial class MainWindow
 
         if (!committed) return;
 
+        // RetroAchievements é uma fonte externa. Consultar assim que a sessão
+        // terminar, inclusive quando ela foi curta demais para alterar as horas.
+        ScheduleRetroRefresh(currentUserId, _themeProfileGeneration, true);
+
         // Horas jogadas precisam chegar ao Social sem depender de outro evento
         // (trocar de perfil, abrir configurações etc.). O snapshot é debounced
         // e o digest evita reenvios quando nada mudou.
         if (updatedTotalPlaytimeMinutes > 0)
-        {
             ScheduleSocialSync(currentUserId);
-            ScheduleRetroRefresh(currentUserId, _themeProfileGeneration, true);
-        }
 
         DeleteActiveGameplayJournal();
         lock (_sessionPlaytimeLock)

@@ -406,6 +406,8 @@ public partial class MainWindow
                 SteamWebApiClient.RateLimitedException limited => limited.Message,
                 StorageConflictException => "A biblioteca foi alterada. A sincronização será retomada.",
                 OperationCanceledException => "Sincronização interrompida. O Doorpi vai retomar a importação.",
+                InvalidDataException e => e.Message,
+                InvalidOperationException e => e.Message,
                 _ => "A consulta à Steam falhou. Os dados salvos foram mantidos. Tente novamente."
             };
             if (error == "login" && operationStarted)

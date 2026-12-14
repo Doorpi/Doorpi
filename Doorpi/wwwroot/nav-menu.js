@@ -10461,6 +10461,7 @@ window.isNavMenuOpen = false;
             const busyText = state.progressTotal > 0
                 ? _t('steam.importProgress','',state.progressCurrent || 0,state.progressTotal)
                 : _t('steam.updating');
+            const partialText = state.phase === 'interrupted' ? state.message || _t('steam.interrupted') : _t('steam.partial');
             const error = ({ private:'privateGames', expired:'expired', login:'loginAgain', unavailable:'unavailable', revocation:'revocation' })[state.error];
             heading.textContent = removing ? _t('steam.unlinkTitle') : waiting ? _t('steam.waiting') :
                 linked ? (state.displayName || _t('steam.connected')) : _t('steam.linkTitle');
@@ -10472,7 +10473,7 @@ window.isNavMenuOpen = false;
                 requested === 'steamDisconnect' ? _t('steam.unlinking') :
                 requested === 'steamConnect' ? _t('steam.preparingQr') :
                 requested === 'steamConnectPc' ? _t('steam.opening') :
-                importing ? busyText : partial ? _t(state.phase === 'interrupted' ? 'steam.interrupted' : 'steam.partial') :
+                importing ? busyText : partial ? partialText :
                 error ? _t('steam.' + error) : state.error ? state.message || _t('steam.unavailable') :
                 unlinked ? _t('steam.unlinked') : linked && state.phase === 'complete' ? _t('steam.complete') :
                 linked ? _t('steam.automatic') : _t('steam.signInHint');

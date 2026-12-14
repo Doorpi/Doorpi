@@ -50,7 +50,8 @@ public sealed class SteamWebApiClient(HttpClient http)
             throw SteamPersonalAccess.Invalid();
         if (response.StatusCode == HttpStatusCode.Unauthorized) throw new SteamLinkException("login", "A sessão Steam expirou. Entre novamente.");
         if (response.StatusCode == HttpStatusCode.Forbidden) throw PrivateProfile();
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound && method.EndsWith("/GetPlayerAchievements/v1", StringComparison.Ordinal))
+        if ((response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.InternalServerError) &&
+            method.EndsWith("/GetPlayerAchievements/v1", StringComparison.Ordinal))
             return JsonDocument.Parse("""{"playerstats":{"success":false}}""");
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
         {
@@ -151,15 +152,17 @@ public sealed class SteamWebApiClient(HttpClient http)
             if (!body.TryGetProperty(recent ? "total_count" : "game_count", out var count)) throw PrivateProfile();
             int expected = count.GetInt32();
             bool hasGames = body.TryGetProperty("games", out var entries);
-            if (expected < 0 || expected > 20000 || (hasGames ? entries.GetArrayLength() : 0) != expected)
+            int returned = hasGames ? entries.GetArrayLength() : 0;
+            // Family licenses can add games beyond game_count. Only a shorter
+            // list means the response is incomplete.
+            if (expected < 0 || expected > 20000 || returned > 20000 || returned < expected)
                 throw new InvalidDataException("Biblioteca Steam incompleta. Os dados anteriores foram mantidos.");
             if (!hasGames) return;
-            var seenIds = new HashSet<int>();
             foreach (var entry in entries.EnumerateArray())
             {
                 int app = entry.GetProperty("appid").GetInt32();
                 if (targetAppId.HasValue && app != targetAppId.Value) continue;
-                if (app <= 0 || !seenIds.Add(app)) throw new InvalidDataException("AppID Steam inválido ou repetido.");
+                if (app <= 0) throw new InvalidDataException("AppID Steam inválido.");
                 long minutes = 0;
                 if (entry.TryGetProperty("playtime_forever", out var time)) minutes = time.GetInt64();
                 else hiddenHours = true;
@@ -268,30 +271,42 @@ public sealed class SteamWebApiClient(HttpClient http)
                                 ? Math.Max(0, time.GetInt64()) : 0 });
                     }
                     if (items.Count == 0 && oldGames.GetValueOrDefault(game.AppId)?.Achievements.Count > 0)
-                        throw new InvalidDataException("A lista de conquistas Steam está incompleta.");
-                    if (items.Count > 0)
                     {
-                        var old = oldGames.GetValueOrDefault(game.AppId);
-                        var cached = old?.Achievements.ToDictionary(a => a.ApiName, StringComparer.Ordinal);
-                        if (old?.AchievementsCheckedUtc <= refreshBefore || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.GlobalUnlockPercent == null))
-                        {
-                            using var global = await GetAsync("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2", "gameid=" + game.AppId, session, token).ConfigureAwait(false);
-                            if (global.RootElement.TryGetProperty("achievementpercentages", out var percentages) && percentages.TryGetProperty("achievements", out var values))
-                            {
-                                var byName = items.ToDictionary(item => item.ApiName, StringComparer.Ordinal);
-                                foreach (var value in values.EnumerateArray())
-                                    if (value.TryGetProperty("name", out var key) && byName.TryGetValue(key.GetString() ?? "", out var item)
-                                        && value.TryGetProperty("percent", out var raw)) item.GlobalUnlockPercent = SteamMedals.ParsePercent(raw);
-                            }
-                        }
-                        if (cached?.Count != items.Count || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.IconUrl == null))
-                            await LoadAchievementIconsAsync(new SteamGameData { AppId = game.AppId, Achievements = items }, session, token).ConfigureAwait(false);
+                        // Steam returned an empty list while a saved list exists.
+                        // Keep the saved achievements and finish this game.
+                        unavailable++;
                     }
-                    game.Achievements = items;
+                    else
+                    {
+                        if (items.Count > 0)
+                        {
+                            var old = oldGames.GetValueOrDefault(game.AppId);
+                            var cached = old?.Achievements.ToDictionary(a => a.ApiName, StringComparer.Ordinal);
+                            if (old?.AchievementsCheckedUtc <= refreshBefore || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.GlobalUnlockPercent == null))
+                            {
+                                using var global = await GetAsync("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2", "gameid=" + game.AppId, session, token).ConfigureAwait(false);
+                                if (global.RootElement.TryGetProperty("achievementpercentages", out var percentages) && percentages.TryGetProperty("achievements", out var values))
+                                {
+                                    var byName = items.ToDictionary(item => item.ApiName, StringComparer.Ordinal);
+                                    foreach (var value in values.EnumerateArray())
+                                        if (value.TryGetProperty("name", out var key) && byName.TryGetValue(key.GetString() ?? "", out var item)
+                                            && value.TryGetProperty("percent", out var raw)) item.GlobalUnlockPercent = SteamMedals.ParsePercent(raw);
+                                }
+                            }
+                            if (cached?.Count != items.Count || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.IconUrl == null))
+                                await LoadAchievementIconsAsync(new SteamGameData { AppId = game.AppId, Achievements = items }, session, token).ConfigureAwait(false);
+                        }
+                        game.Achievements = items;
+                    }
                 }
-                else if (success || oldGames.GetValueOrDefault(game.AppId)?.Achievements.Count > 0)
-                    throw new InvalidDataException("A Steam não retornou as conquistas esperadas.");
-                else unavailable++;
+                else if (!success)
+                {
+                    // Steam reports no achievement data for this title. Saved
+                    // achievements survive the merge; do not block the sync.
+                    unavailable++;
+                }
+                // Success without an achievements list means the title exposes
+                // only stats. There is nothing to import and nothing to retry.
                 game.AchievementsCheckedUtc = DateTimeOffset.UtcNow;
                 remaining.Remove(game.AppId);
             }
