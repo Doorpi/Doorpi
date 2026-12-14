@@ -7693,9 +7693,6 @@ body.quick-panel-open .home-feature-stage { opacity:.35; }
 .nav-connected-account .nav-profile-sync-actions { flex-wrap: wrap; gap: 10px; }
 .nav-connected-account .nav-icon-btn:disabled { opacity: .45; cursor: default; }
 .nav-connected-account .nav-profile-sync-status { white-space: normal; overflow-wrap: anywhere; }
-.nav-steam-preview > div { padding: 12px 0; border-top: 1px solid rgba(255,255,255,.1); }
-.nav-steam-preview p { margin: 6px 0; color: rgba(255,255,255,.7); line-height: 1.5; }
-.nav-steam-preview[hidden] { display: none; }
 
 /* Providers share the same identity / state / action hierarchy. */
 .nav-connected-account { border-radius:10px; padding:clamp(16px,1.5vw,28px); gap:10px; background:var(--doorpi-dialog-surface,rgba(255,255,255,.035)); }
@@ -7705,34 +7702,44 @@ body.quick-panel-open .home-feature-stage { opacity:.35; }
 .nav-provider-heading>span:last-child { display:grid; gap:4px; }
 .nav-provider-heading strong { font-size:clamp(18px,1.1vw,28px); font-weight:550; }
 .nav-provider-heading small { font-size:clamp(13px,.8vw,20px); opacity:.65; }
-.nav-provider-manage { align-self:flex-start; gap:10px; }
-.nav-provider-manage svg { width:24px; height:24px; fill:currentColor; }
-.nav-steam-controls { display:flex; flex-direction:column; gap:12px; padding-top:16px; border-top:1px solid #ffffff18; }
-.nav-steam-controls[hidden] { display:none!important; }
-.nav-connected-account>.nav-steam-manual { grid-column:1/-1; grid-row:3; justify-self:start; padding:6px 0; min-height:32px; background:transparent; border-color:transparent; color:inherit; opacity:.65; font-size:.85rem; }
-.nav-connected-account>.nav-steam-manual.nav-focused-el { opacity:1; border-color:currentColor; }
+
 .nav-profile-sync.nav-connected-account { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; justify-content:normal; padding:clamp(16px,1.5vw,28px); gap:10px 20px; }
 .nav-connected-account .nav-provider-heading { grid-column:1; grid-row:1; }
 .nav-connected-account>.nav-connected-description { grid-column:1; grid-row:2; }
-.nav-connected-account>.nav-profile-sync-actions,.nav-connected-account>.nav-provider-manage { grid-column:2; grid-row:1; }
+.nav-connected-account>.nav-profile-sync-actions { grid-column:2; grid-row:1; }
 .nav-connected-account>.nav-profile-sync-status { grid-column:2; grid-row:2; text-align:right; max-width:28ch; }
-.nav-connected-account>.nav-steam-controls { grid-column:1/-1; grid-row:4; }
+
 .nav-profile-avatar-sec:has(.nav-account-identity-name) { align-self:start; position:sticky; top:0; min-height:280px; justify-content:center; }
-@media(max-width:1100px) { .nav-profile-sync.nav-connected-account { grid-template-columns:1fr; } .nav-connected-account>.nav-profile-sync-actions,.nav-connected-account>.nav-provider-manage,.nav-connected-account>.nav-profile-sync-status,.nav-connected-account>.nav-steam-controls { grid-column:1; grid-row:auto; text-align:left; } }
+@media(max-width:1100px) { .nav-profile-sync.nav-connected-account { grid-template-columns:1fr; } .nav-connected-account>.nav-profile-sync-actions,.nav-connected-account>.nav-profile-sync-status { grid-column:1; grid-row:auto; text-align:left; } }
 .nav-connected-account .nav-profile-sync-actions .nav-icon-btn svg { width:22px; height:22px; flex:none; }
 .nav-connected-account .nav-profile-sync-actions .nav-icon-btn { gap:8px; }
-.nav-connected-account[data-provider=steam] { grid-template-columns:minmax(0,1fr); }
-.nav-connected-account[data-provider=steam] > * { grid-column:1; grid-row:auto; max-width:none; text-align:start; }
-.nav-connected-account[data-provider=steam] .nav-provider-heading { width:100%; }
-.nav-connected-account[data-provider=steam] .nav-provider-heading > span:nth-child(2) { margin-inline-end:auto; }
-.nav-connected-account[data-provider=steam] .nav-steam-header-sync { display:inline-flex; align-items:center; gap:8px; flex:none; }
-.nav-connected-account[data-provider=steam] .nav-steam-header-sync[hidden] { display:none; }
-.nav-connected-account[data-provider=steam] #navSteamManage[style*="display: none"] { display:none!important; }
-.nav-connected-account[data-provider=steam] #navSteamProgress { width:100%; height:7px; accent-color:#75a9d2; }
-.nav-connected-account[data-provider=steam] #navSteamProgress.is-pending { accent-color:#e6b15c; }
-.nav-connected-account[data-provider=steam] .nav-steam-sync-message { color:rgba(255,255,255,.82); }
-.nav-connected-account[data-provider=steam] .nav-steam-first-sync-hint { color:rgba(255,255,255,.64); line-height:1.45; }
-
+.steam-link {
+    display:grid; align-content:start; gap:clamp(14px,1.8vh,24px); min-width:0;
+    color:inherit; font-size:clamp(16px,1.1vw,24px); line-height:1.45;
+}
+.steam-link [hidden] { display:none!important; }
+.steam-link-instructions { display:flex; align-items:center; gap:clamp(16px,1.8vw,40px); }
+.steam-link #navSteamQr {
+    width:min(40%,clamp(192px,29vh,440px)); aspect-ratio:1; flex:none;
+    image-rendering:pixelated; background:white;
+}
+.steam-link header { display:flex; align-items:center; gap:16px; }
+.steam-link .nav-provider-icon { width:clamp(44px,3.8vw,74px); height:auto; }
+.steam-link .nav-provider-icon svg { width:100%; height:auto; aspect-ratio:1; }
+.steam-link h3,.steam-link p { margin:0; overflow-wrap:anywhere; }
+.account-workspace .steam-link h3 { font-size:clamp(22px,1.7vw,42px); font-weight:600; line-height:1.24; }
+.steam-link #navSteamIdentity,.steam-link #navSteamHint { color:#c0ccdb; }
+.steam-link #navSteamIdentity { margin-top:3px; }
+.steam-link #navSteamHint { font-size:clamp(14px,.98vw,22px); }
+.steam-link .steam-warning { color:#ffe4ad; }
+.steam-link .steam-progress { display:flex; align-items:center; gap:16px; }
+.steam-link .steam-progress strong { font-variant-numeric:tabular-nums; font-weight:550; }
+.steam-link progress { flex:1; width:100%; min-width:0; height:12px; accent-color:#91cbff; }
+.steam-commands { display:grid; align-content:start; gap:10px; }
+.steam-commands .account-page-row { min-height:clamp(46px,6.2vh,72px); font-size:inherit; font-weight:550; justify-content:center; }
+.steam-commands .account-page-row svg { width:1.5em; height:1.5em; display:block; }
+.steam-commands .account-page-row:where([aria-disabled=true]) { cursor:progress; }
+.steam-commands .account-page-row:is(.nav-focused-el,:focus-visible) { color:#122034; background:#f6f9ff; border-color:#101b2b; outline-offset:2px; }
 
 /* Keep integration status beside its provider and leave actions in a single column. */
 .nav-profile-fields .nav-profile-sync.nav-connected-account {
@@ -7741,14 +7748,11 @@ body.quick-panel-open .home-feature-stage { opacity:.35; }
 }
 .nav-connected-account > .nav-profile-sync-status { grid-column:1; grid-row:2; max-width:none; text-align:start; }
 .nav-connected-account > .nav-connected-description { grid-column:1; grid-row:3; }
-.nav-connected-account > .nav-steam-manual { grid-row:4; }
-.nav-connected-account > .nav-steam-controls { grid-row:5; }
-@media(max-width:1100px) {
-    .nav-connected-account > .nav-provider-manage,.nav-connected-account > .nav-profile-sync-actions { grid-row:4; }
-    .nav-connected-account > .nav-steam-manual { grid-row:5; }
-    .nav-connected-account > .nav-steam-controls { grid-row:6; }
-}
 
+@media(max-width:1100px) {
+    .nav-connected-account > .nav-profile-sync-actions { grid-row:4; }
+
+}
 
 /* One editing surface, with artwork and identity beside connected services. */
 .nav-profile-dashboard:has(.nav-editor-preview) {
@@ -7842,7 +7846,6 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
     .doorpi-social-review [data-games] { max-height: 22vh; }
 }
 
-
 .nav-profile-dashboard:has(.nav-editor-preview) { width:min(100%,1380px); gap:clamp(28px,4vw,76px); }
 .nav-profile-dashboard .nav-social-card {
     width:100%; border:0; border-block:1px solid #ffffff28; border-radius:0;
@@ -7871,7 +7874,22 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
 .doorpi-social-review [data-games] button { border:0; background:transparent; }
 .doorpi-social-review [data-games] button[aria-pressed=true] { background:#314359; box-shadow:inset 3px 0 #add6ee; }
 .doorpi-social-review form { grid-template-columns:minmax(0,1fr) auto; align-items:end; }
-.doorpi-social-review [data-matches] { max-height:42vh; overflow:auto; padding:4px; }
+.doorpi-social-panel.is-wide:has(.doorpi-social-review) {
+    gap:clamp(12px,2vh,24px); padding:clamp(20px,3vh,44px); font-size:clamp(16px,1.1vw,24px);
+}
+.doorpi-social-review :is(h3,button,strong,small) { overflow-wrap:anywhere; }
+.doorpi-social-review :is(label,input,div) { min-width:0; }
+.doorpi-social-review :is([data-matches],[data-games]) {
+    max-height:clamp(146px,calc(80vh - 342px),42vh); overflow:auto; padding:5px; scroll-padding:5px;
+}
+.doorpi-social-review [data-matches]:empty { display:none; }
+.doorpi-social-review + .doorpi-social-actions { justify-content:space-between; }
+.doorpi-social-review + .doorpi-social-actions [data-unavailable] { background:#ffffff0c; padding-inline:16px; }
+.doorpi-social-panel.is-wide:has(.doorpi-social-review) button:focus {
+    color:#11192a; background:#eef2ff; outline-color:white; box-shadow:none;
+}
+.doorpi-social-panel .doorpi-social-match:focus small { color:#34425c; }
+.doorpi-social-match [data-confirm-match] { font-weight:700; }
 .doorpi-social-panel .doorpi-social-match { min-height:76px; padding:8px 14px; }
 .doorpi-social-match img { width:48px; }
 @media(max-width:700px) {
@@ -7930,8 +7948,6 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
 .account-workspace .nav-icon-btn.nav-focused-el { transform:none; outline:2px solid currentColor; }
 .account-workspace .account-details { gap:20px; }
 .account-workspace .nav-connected-account[data-account-page] { display:flex; flex-direction:column; align-items:stretch; border:0; gap:12px; }
-.account-workspace .nav-steam-controls:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr); }
-.account-workspace .nav-steam-controls > * { grid-column:1; }
 .doorpi-social-overlay.is-signin {
     isolation:isolate; background:radial-gradient(ellipse at 12% 25%,#233f59,#0f1928 55%,#0c121d);
     padding:clamp(20px,5vw,96px); overflow:auto;
@@ -7957,6 +7973,32 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
     .is-signin .doorpi-social-signin aside p { width:100%; }
 }
 .doorpi-social-symbol img { width:100%; height:100%; border-radius:inherit; }
+.is-retro .retro-link {
+    display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:clamp(36px,7vw,120px); align-items:center; font-size:clamp(17px,1.34vw,22px);
+}
+.retro-link aside { display:grid; justify-items:center; gap:16px; color:#dfebfc; }
+.retro-brand { display:grid; gap:24px; font-size:clamp(40px,4.7vw,70px); line-height:.98; font-weight:750; letter-spacing:-.055em; }
+.retro-brand svg { width:1.4em; height:1.4em; }
+.retro-brand span span { display:block; color:#c2dbf4; font-weight:350; }
+.retro-qr { width:min(22vw,36vh,328px); border-radius:8px; }
+.retro-fields, .retro-body, .retro-commands { display:grid; gap:clamp(12px,1.6vh,22px); min-width:0; }
+.retro-fields h3 { font-size:clamp(27px,2.3vw,38px); line-height:1.1; overflow-wrap:anywhere; }
+.retro-body { color:#d9e4f2; line-height:1.48; }
+.retro-body strong { color:white; }
+.retro-body small { font-variant-numeric:tabular-nums; }
+.retro-code { font-size:clamp(29px,3vw,46px); letter-spacing:.1em; line-height:1.1; font-variant-numeric:tabular-nums; }
+.retro-fields [role=status] { line-height:1.4; color:#ffe8b8; }
+.is-retro .retro-commands button { text-align:center; min-height:clamp(44px,6.2vh,62px); box-sizing:border-box; }
+.is-retro .retro-fields :is(input,button):focus { outline:3px solid #fff; outline-offset:3px; border-color:#111929; }
+.is-retro .retro-fields button:focus { color:#10162a; background:#f2f5ff; }
+.is-retro .retro-commands[aria-busy=true] button:not([data-retro=back]) { cursor:progress; }
+@media(max-width:760px) {
+    .is-retro .retro-link { grid-template-columns:1fr; gap:18px; }
+    .retro-brand { display:flex; align-items:center; font-size:26px; gap:10px; }
+    .retro-brand span span { display:inline; }
+    .retro-qr { width:min(34vw,22vh); }
+}
 .social-wordmark img { display:block; width:48px; height:48px; margin-bottom:18px; border-radius:12px; }
 .is-signin .doorpi-social-actions [data-alternatives]:not([hidden]) { display:grid; padding-inline-start:12px; border-inline-start:2px solid #536777; }
 .account-workspace .nav-editor-preview:has(.nav-editor-cover[hidden]) {
@@ -8073,6 +8115,14 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
 .nav-profile-game-art i { font-style:normal; font-weight:500; color:inherit; opacity:.6; }
 .nav-profile-game-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
 .nav-profile-game-art:has(img:not([hidden])) i { visibility:hidden; }
+[data-retro-game] .nav-profile-game-art {
+    background:linear-gradient(145deg,#233248,#101927);
+    color:#c6d7ed;
+}
+[data-retro-game] .nav-profile-game-art svg { width:34%; }
+[data-retro-game] .nav-profile-game-art:has(img:not([hidden])) svg { visibility:hidden; }
+[data-retro-game] .nav-profile-game-title small { font-size:clamp(13px,.87vw,20px); }
+.nav-achievement-details header:has(+ .nav-achievement-detail-list [data-retro-trophy]) .nav-game-tier-list { flex-shrink:0; }
 .nav-achievement-game .nav-game-tier-list { grid-column:1/-1; justify-content:flex-start; }
 .nav-profile-game-title { align-self:start; }
 .nav-achievement-game .nav-game-progress { min-width:4ch; }

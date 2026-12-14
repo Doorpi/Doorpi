@@ -48,6 +48,41 @@ void Check(bool ok, string name)
     if (!ok) throw new Exception(name);
     checks++;
 }
+var libraryTargets = new List<GameModel>
+{
+    new() { Id = "path-a", Name = "A", Path = @"C:\Games\A\A.exe" },
+    new() { Id = "path-b", Name = "B", Path = @"D:\Games\B\B.exe" },
+    new() { Id = "rom-c", Name = "C", EmulatorId = "ps2", RomPath = @"D:\Roms\C.iso" },
+    new() { Id = "rom-d", Name = "D", EmulatorId = "ps2", RomPath = @"D:\Roms\D.iso" },
+    new() { Id = "url-e", Name = "E", LaunchUrl = "https://example.test/game" },
+    new() { Id = "store-path", Name = "F", LaunchUrl = "com.epicgames.launcher://apps/x", Path = @"E:\Games\F\F.exe" }
+};
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets, new GameModel { Path = @"c:/games/A/A.EXE" })?.Id == "path-a",
+    "Capitalização e separadores do mesmo executável são duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets, libraryTargets[0]) == null,
+    "A edição do próprio jogo não é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets, new GameModel { Path = @"C:\Games\C\C.exe" }) == null,
+    "Executável diferente não é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { EmulatorId = "ps2", RomPath = @"d:/roms/C.ISO" })?.Id == "rom-c",
+    "Mesmo emulador e ROM são duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { EmulatorId = "ps2", RomPath = @"D:\Roms\E.iso" }) == null,
+    "ROM diferente no mesmo emulador não é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { LaunchUrl = "HTTPS://EXAMPLE.TEST/GAME" })?.Id == "url-e",
+    "URL idêntica sem diferenciar maiúsculas é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { Path = @"e:/games/F/F.EXE" })?.Id == "store-path",
+    "Executável cadastrado de um item de loja também é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { LaunchUrl = "COM.EPICGAMES.LAUNCHER://APPS/X" })?.Id == "store-path",
+    "URL do item de loja também é identidade da biblioteca");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets, new GameModel()) == null,
+    "Destino vazio não é duplicata");
+Check(GameExecutable.FindLibraryDuplicate(libraryTargets,
+        new GameModel { Path = @"C:\Games\A\A.exe", LaunchCommand = @"""C:\Games\A\A.exe"" --profile 2" }) == null,
+    "Mesmo executável com argumentos diferentes continua sendo outro jogo");
 const string code = "00123456", owner = "júnior-1234";
 var now = new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.FromHours(-3));
 var counts = new Dictionary<int,TrophyCount> { [100] = new(4, 6, false) };
@@ -96,6 +131,9 @@ using(var before=JsonDocument.Parse(SocialSnapshot.Build(code,owner,"Perfil",Rea
         "Unidentified hours stay separate even when linking with zero identified games");
 LegacyCatalog.Confirm(Path.GetDirectoryName(historyPath)!, [(archived,"",0)], () => true);
 Check(ReadArchive().Single().CatalogReviewDeferred && ReadArchive().Single().TotalPlaytimeMinutes==92,"Deferral persists without losing historical hours");
+using(var omitted=JsonDocument.Parse(SocialSnapshot.Build(code,owner,"Perfil",ReadArchive(),counts,now)))
+    Check(omitted.RootElement.GetProperty("pending_games").GetArrayLength()==0 &&
+        omitted.RootElement.GetProperty("games").GetArrayLength()==0, "Unavailable history isn't submitted or counted");
 LegacyCatalog.Confirm(Path.GetDirectoryName(historyPath)!, [(ReadArchive().Single(),"",789)], () => true);
 using(var after=JsonDocument.Parse(SocialSnapshot.Build(code,owner,"Perfil",ReadArchive(),counts,now)))
     Check(after.RootElement.GetProperty("pending_games").GetArrayLength()==0 &&
@@ -107,8 +145,38 @@ var homonyms = SocialSnapshot.ProfileGames([new GameModel {Id="pc",Name="Classic
     [new GameHistoryEntry {Id="handheld",Name="Classic",TotalPlaytimeMinutes=300,Source="emulator"}]).ToList();
 Check(homonyms.Count==2 && homonyms.Single(g=>g.Id=="pc").TotalPlaytimeMinutes==10 &&
     LegacyCatalog.Unidentified(homonyms.Single(g=>g.Id=="handheld")), "A historical homonym cannot supply hours to a confirmed game");
+var identityGuard = SocialSnapshot.ProfileGames(
+    [new GameModel {Id="steam-game",Name="Same",LocalSteamAppId=100,TotalPlaytimeMinutes=0}],
+    [new GameHistoryEntry {Id="igdb-history",Name="Same",IgdbId=200,TotalPlaytimeMinutes=9000}]).ToList();
+Check(identityGuard.Single(g=>g.Id=="steam-game").TotalPlaytimeMinutes==0 &&
+    identityGuard.Single(g=>g.Id=="igdb-history").IgdbId==200,
+    "An IGDB history cannot supply hours to a Steam game with a different identity");
+var restoredIdentity = SocialSnapshot.ProfileGames(
+    [new GameModel {Id="restore-identity",Name="Game",TotalPlaytimeMinutes=0}],
+    [new GameHistoryEntry {Id="restore-history",Name="Game",IgdbId=200,
+        LibraryGameKey="restore-identity",TotalPlaytimeMinutes=9000}]).Single();
+Check(restoredIdentity.IgdbId==200 && restoredIdentity.TotalPlaytimeMinutes==9000,
+    "A linked history restores the confirmed identity of a local item");
 var steam = new GameModel { Id="local-2", LocalSteamAppId=100, Name="Steam", TotalPlaytimeMinutes=6, LastPlayed=now.UtcDateTime };
 string Build(IEnumerable<GameModel> games, string account = owner) => SocialSnapshot.Build(code,account,"Perfil",games,counts,now);
+var doorpiLocal = new GameModel { Id="slot-1", StatisticsKey="source-1", Name="Nome escolhido", Path="local.exe",
+    LocalSteamAppId=111, TotalPlaytimeMinutes=0 };
+var platinumLocal = new Dictionary<int,TrophyCount> { [111] = new(2,2,true) };
+using(var onlyDoorpi = JsonDocument.Parse(SocialSnapshot.Build(code,owner,"Perfil",[doorpiLocal],platinumLocal,now)))
+{
+    var posted = onlyDoorpi.RootElement.GetProperty("games").EnumerateArray().Single();
+    Check(posted.GetProperty("game_key").GetString()=="source-1" && posted.GetProperty("platinum").GetBoolean() &&
+        posted.GetProperty("total_playtime_seconds").GetInt64()==0,"Doorpi trophies require neither Steam ownership nor fabricated hours");
+}
+doorpiLocal.StatisticsTarget=doorpiLocal.TargetFingerprint();
+doorpiLocal.LaunchCommand="other.exe";
+doorpiLocal.TotalPlaytimeMinutes=600000;
+using(var changedTarget = JsonDocument.Parse(Build([doorpiLocal])))
+    Check(changedTarget.RootElement.GetProperty("games").GetArrayLength()==0,"A different target inherited Doorpi evidence");
+doorpiLocal.StatisticsTarget="";
+doorpiLocal.LaunchCommand="steam://run/222";
+using(var conflict = JsonDocument.Parse(Build([doorpiLocal])))
+    Check(conflict.RootElement.GetProperty("games").GetArrayLength()==0,"Conflicting Steam IDs were exported");
 var json = Build([renamed, steam, new GameModel {Id="unplayed", Name="Unplayed", TotalPlaytimeMinutes=0}]);
 using var doc = JsonDocument.Parse(json);
 var body = doc.RootElement;
@@ -234,6 +302,46 @@ Check(IgdbRanking.Match(fixture,"Resident Evil 2","",99) == null, "Never replace
 Check(IgdbRanking.Match([new(25877,"Pokémon: Let's Go, Pikachu!",null,[])],"Pokemon Lets Go Pikachu","Nintendo Switch")?.Id == 25877 &&
     IgdbRanking.Match([new(138227,"Super Mario 3D World + Bowser’s Fury",null,[])],"Super Mario 3D World Bowsers Fury","Nintendo Switch")?.Id == 138227,
     "ROM punctuation and accents");
+var guitarHero = new[] {
+    new IgdbGame(85864,"Guitar Hero III Mobile",null,[],2007,["Legacy Mobile Device"]),
+    new IgdbGame(2671,"Guitar Hero III: Legends of Rock",null,[],2007,
+        ["PlayStation 3","Wii","PC (Microsoft Windows)","Mac","Xbox 360","PlayStation 2"]) { RatingCount = 402 },
+    new IgdbGame(265027,"Guitar Hero III Mobile: Song Pack 1",null,[],0,["Legacy Mobile Device"])};
+Check(IgdbRanking.Order(guitarHero,["Guitar Hero III"],"",0).First().Id==2671,
+    "The main game must outrank a mobile version with the same prefix");
+Check(IgdbRanking.Order(guitarHero,["Guitar Hero III"],"PC (Microsoft Windows)",0).First().Id==2671,
+    "The main game must lead the review on its platform");
+List<IgdbGame> Review(IEnumerable<IgdbGame> rows, string original, string query, string platform = "PC (Microsoft Windows)", bool rom = false) =>
+    IgdbRanking.Review(rows,[query],[original],original,platform,0,true,rom);
+Check(Review(guitarHero,"Guitar Hero III","Guitar Hero III").Single().Id == 2671 &&
+    IgdbRanking.Match(guitarHero,"Guitar Hero III","") == null, "A subtitle needs manual review");
+Check(Review(guitarHero,"Guitar Hero 3","Guitar Hero III: Legends of Rock").Single().Id == 2671 &&
+    IgdbRanking.AlternateNumber("Guitar Hero III") == "Guitar Hero 3", "Numeric sequel in a full-title search");
+var legacyRows = new[] { new IgdbGame(420885,"Guitar Hero III: Anubis",null,[]),
+    new IgdbGame(2671,"Guitar Hero III: Legends of Rock",null,["cover"]),
+    new IgdbGame(417826,"Guitar Hero III: Legends of Rock + Guitar Hero: Aerosmith Dual Pack",null,[]) };
+Check(Review(legacyRows,"Guitar Hero III","Guitar Hero III").Select(g=>g.Id).SequenceEqual(new long[] {2671,420885}),
+    "Old service response without platforms or ratings");
+Check(Review(guitarHero,"Guitar Hero II","Guitar Hero III").Count == 0 &&
+    Review(guitarHero,"Guitar Hero","Guitar Hero III").Count == 0 &&
+    Review(guitarHero,"Guitar Hero III (2019)","Guitar Hero III").Count == 0 &&
+    Review(guitarHero,"Guitar Hero III","Guitar Hero III","Nintendo Switch",true).Count == 0 &&
+    Review(guitarHero,"Marvel Rivals","Guitar Hero III").Count == 0, "Typed text cannot substitute a different game");
+var skippedFolder = Path.Combine(root,"Data","users","skip-review");
+var skippedLibrary = Path.Combine(skippedFolder,"games.json");
+var skippedHistory = Path.Combine(skippedFolder,"game-history.json");
+StateStorage.WriteAllText(skippedLibrary, """[{"Id":"launcher","Name":"YARC Launcher","TotalPlaytimeMinutes":75}]""");
+GameModel ReadSkipped() => JsonSerializer.Deserialize<GameModel>(StateStorage.ReadEntitySnapshot(skippedLibrary).Entities.Single().Payload)!;
+var priorSkip = ReadSkipped();
+StateStorage.WriteAllText(skippedHistory,JsonSerializer.Serialize(new[] { new GameHistoryEntry { Id="launcher-history",
+    LibraryGameKey=priorSkip.Id,Name=priorSkip.Name,TotalPlaytimeMinutes=75 } }));
+LegacyCatalog.Confirm(skippedFolder,[(priorSkip,"",0)],()=>true);
+var skipped = ReadSkipped();
+Check(!LegacyCatalog.NeedsImportCheck(skipped) && skipped.CatalogReviewDeferred && skipped.IgdbId==0 && skipped.TotalPlaytimeMinutes==75 &&
+    JsonSerializer.Deserialize<List<GameHistoryEntry>>(StateStorage.ReadAllText(skippedHistory))!.Single().CatalogReviewDeferred,
+    "Unavailable decision persists in the library and its matching history");
+try { LegacyCatalog.Confirm(skippedFolder,[(priorSkip,"",2671)],()=>true); throw new Exception("Stale link"); }
+catch (InvalidOperationException) { Check(ReadSkipped().CatalogReviewDeferred,"A late match cannot overwrite a dismissal"); }
 var importsPath = Path.Combine(root, "Data", "users", "import-local", "games.json");
 var imports = new[] { "steamgriddb", "local", "igdb-local", "no-art" }.Select((art,i) => new GameModel {
     Name = "PokéBonk", Path = $"game{i}", ArtworkSource = art, GridImage = art == "no-art" ? "" : $"cover-{i}",
@@ -274,8 +382,35 @@ Check(SocialSnapshot.SteamId(new GameModel {LaunchUrl="steam://rungameid/123"})=
     SocialSnapshot.SteamId(new GameModel {LaunchUrl="steam://run/123",LaunchCommand=@"C:\new.exe"})==0,"Launch target identity");
 var exe = Path.Combine(root,"first game.exe");
 File.WriteAllBytes(exe, [0]);
+var recomp = new GameModel { Id = "recomp", Name = "Original", Path = exe, Source = "local", TotalPlaytimeMinutes = 845 };
+recomp.StatisticsTarget = recomp.TargetFingerprint();
+recomp.StatisticsDigest = GameExecutable.ContentDigest(recomp);
+var localPath = Path.Combine(root, "Data","users","recomp-profile","games.json");
+StateStorage.WriteAllText(localPath, JsonSerializer.Serialize(new[] { recomp }));
+GameModel ReadRecomp() => JsonSerializer.Deserialize<GameModel>(StateStorage.ReadEntitySnapshot(localPath).Entities.Single().Payload)!;
+using (var pendingLocal = JsonDocument.Parse(Build([ReadRecomp()])))
+    Check(pendingLocal.RootElement.GetProperty("pending_games")[0].GetProperty("total_playtime_seconds").GetInt64()==50700,
+        "An independent local session without Steam or IGDB lost its hours");
+LegacyCatalog.Confirm(Path.GetDirectoryName(localPath)!, [(ReadRecomp(),GameExecutable.Stamp(recomp),92345)], () => true);
+var localOnly = ReadRecomp();
+localOnly.Name = "Título personalizado";
+var serializedLocal = Build([localOnly]);
+using (var verifiedLocal = JsonDocument.Parse(serializedLocal))
+{
+    var row = verifiedLocal.RootElement.GetProperty("games").EnumerateArray().Single();
+    Check(row.GetProperty("total_playtime_seconds").GetInt64()==50700 && row.GetProperty("igdb_id").GetInt64()==92345 &&
+        row.GetProperty("steam_app_id").GetInt32()==0 && row.GetProperty("game_key").GetString()==recomp.Id &&
+        !serializedLocal.Contains(recomp.StatisticsDigest) && !serializedLocal.Contains("first game.exe"),
+        "A locally identified recomp lost hours or leaked executable data");
+}
 var target = new GameModel {Path=exe};
 var initialStamp = GameExecutable.Stamp(target);
+var initialDigest = GameExecutable.ContentDigest(target);
+var fileTime = File.GetLastWriteTimeUtc(exe);
+File.WriteAllBytes(exe,[1]);
+File.SetLastWriteTimeUtc(exe,fileTime);
+Check(initialDigest.Length == 64 && initialStamp == GameExecutable.Stamp(target) &&
+    initialDigest != GameExecutable.ContentDigest(target),"Replacement with the same file size and timestamp escaped verification");
 target.LaunchCommand = "\"" + exe + "\" --fullscreen";
 Check(GameExecutable.Target(target)==exe && GameExecutable.Stamp(target)==initialStamp,"Changing arguments keeps the same executable");
 File.WriteAllBytes(exe, [0,1]);
@@ -292,7 +427,90 @@ foreach(var (status,response,expected) in new[]{
     try { Check(await SocialSnapshot.Send(http,endpoint,json,default)==expected && status==HttpStatusCode.OK,"Response"); }
     catch(InvalidOperationException e) { Check(status!=HttpStatusCode.OK && e.Message.Contains(expected),"Error status"); }
 }
-Console.WriteLine($"{checks} verificações do Doorpi Social passaram.");
+using (var retroHttp = new HttpClient(new RetroHttp()))
+{
+    var retro = new RetroClient(retroHttp, new Uri("https://example.test/"), "session");
+    var challenge = await retro.Start("Jogador", default);
+    Check(RetroClient.ValidCode(challenge.Code) && !RetroClient.ValidCode(challenge.Code + "\n"), "Código RA");
+    await retro.Complete(challenge.Code, default);
+    await retro.Sync(default);
+    var collection = (await retro.Games(default))!;
+    var game = collection.Games.Single();
+    Check(game.Unlocked == 1 && game.Hardcore == 1 && game.Achievements[0].GlobalUnlockPercent == 7.01,
+        "Raridade preservada sem arredondamento");
+    var cache = Path.Combine(root, "Data", "users", owner, "retro-achievements.json");
+    StateStorage.WriteAllText(cache, JsonSerializer.Serialize(new RetroCache("social", "https://example.test/",collection)));
+    Check(!File.Exists(cache) && JsonSerializer.Deserialize<RetroCache>(StateStorage.ReadAllText(cache))!
+        .Collection.Validate().Games.Single().Achievements.Length == 2, "Cache SQLite do perfil");
+    var localRetroPath = Path.Combine(libraryFolder, "retro-local.json");
+    var revision = StateStorage.GetRevision(localRetroPath);
+    var localRetroLink = new RetroLocalLink("protected-fixture", collection with { Syncing = true, PendingGameIds = [8, 17] });
+    StateStorage.WriteBatchIfRevision(new Dictionary<string,string?> { [localRetroPath] = JsonSerializer.Serialize(localRetroLink), [localRetroPath+".bak"] = null },
+        new Dictionary<string,long> { [localRetroPath] = revision });
+    Check(!File.Exists(localRetroPath) && JsonSerializer.Deserialize<RetroLocalLink>(StateStorage.ReadAllText(localRetroPath))!
+        .Collection.Validate().PendingGameIds is [8, 17], "Retomada do lote local pelo SQLite");
+    try
+    {
+        StateStorage.WriteBatchIfRevision(new Dictionary<string,string?> { [localRetroPath] = null },
+            new Dictionary<string,long> { [localRetroPath] = revision });
+        throw new Exception("Alteração tardia aceita");
+    }
+    catch (StorageConflictException) { Check(StateStorage.Exists(localRetroPath), "Vínculo preservado em conflito de revisão"); }
+    StateStorage.WriteBatchIfRevision(new Dictionary<string,string?> { [localRetroPath] = null, [localRetroPath+".bak"] = null },
+        new Dictionary<string,long> { [localRetroPath] = StateStorage.GetRevision(localRetroPath) });
+    Check(!StateStorage.Exists(localRetroPath) && !StateStorage.Exists(localRetroPath+".bak") && StateStorage.Exists(cache),
+        "Desvínculo local isolado da coleção Social");
+    foreach (var invalid in new[] { game with { Total = 0 }, game with { Unlocked = 2 },
+        game with { Achievements = [game.Achievements[0],game.Achievements[0]] } })
+    {
+        try { (collection with { Games = [invalid] }).Validate(); throw new Exception("Conjunto inválido aceito"); }
+        catch (InvalidDataException) { checks++; }
+    }
+    await retro.Disconnect(default);
+    Check(await retro.Games(default) == null,"Desvínculo RA");
+}
+RetroArtworkTests.Run(libraryFolder, Check);
+await RetroLocalTests.Run();
+Console.WriteLine($"{checks} verificações do Doorpi Social e testes do cliente local passaram.");
+
+sealed class RetroHttp : HttpMessageHandler
+{
+    private bool linked;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.Headers.Authorization?.ToString() != "Bearer session") throw new Exception("Sessão RA");
+        var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(token);
+        var result = new HttpResponseMessage(HttpStatusCode.OK);
+        switch (request.Method.Method + " " + request.RequestUri!.PathAndQuery)
+        {
+            case "POST /v1/connections/retroachievements/start" when body == """{"username":"Jogador"}""":
+                result.Content = JsonContent.Create(new {username="Jogador",code="DP-ABCD-1234",expires_at=DateTimeOffset.UtcNow.AddMinutes(10)});
+                break;
+            case "POST /v1/connections/retroachievements/complete" when body == """{"code":"DP-ABCD-1234"}""":
+                linked = true;
+                break;
+            case "POST /v1/me/connections/retroachievements/sync" when linked: break;
+            case "GET /v1/connections/retroachievements/games" when linked:
+                result.Content = new StringContent("""
+                  {"connection":{"id":"id","display_name":"Jogador"},"games":[{"id":3,"console_id":1,"console":"Console",
+                  "title":"Jogo","total":2,"unlocked":1,"hardcore":1,"updated_at":"2026-12-13T10:10:10Z","achievements":[
+                  {"id":1,"title":"Início","unlocked":true,"hardcore":true,"unlocked_at":1700000000,"global_unlock_percent":7.01},
+                  {"id":2,"title":"Final","unlocked":false,"global_unlock_percent":null}]}]}
+                  """);
+                break;
+            case "DELETE /v1/me/connections/retroachievements":
+                linked = false;
+                result.StatusCode = HttpStatusCode.NoContent;
+                break;
+            case "GET /v1/connections/retroachievements/games":
+                result.StatusCode = HttpStatusCode.NotFound;
+                result.Content = JsonContent.Create(new {code="connection_not_found"});
+                break;
+            default: throw new Exception("Contrato RetroAchievements inesperado");
+        }
+        return result;
+    }
+}
 
 sealed class FakeHttp(HttpStatusCode status,string response,Uri endpoint,string json) : HttpMessageHandler
 {

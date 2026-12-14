@@ -101,7 +101,7 @@ public partial class MainWindow
         return (latest == null ? Enumerable.Empty<GameHistoryEntry>() : new[] { latest })
             .Concat(entries.OrderByDescending(entry => Math.Max(0, entry.TotalPlaytimeMinutes))
                 .ThenByDescending(entry => entry.LastPlayed))
-            .GroupBy(entry => ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name), StringComparer.Ordinal)
+            .GroupBy(entry => ProfileSyncSnapshotFactory.HistoryKey(entry), StringComparer.Ordinal)
             .Select(group => group.First())
             .Take(ProfileGameArtworkVisualItems)
             .ToList();
@@ -134,12 +134,12 @@ public partial class MainWindow
         bool changed = false;
         var evictedUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var desired = SelectProfileGameArtworkCacheEntries(history)
-            .Select(entry => ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name))
+            .Select(entry => ProfileSyncSnapshotFactory.HistoryKey(entry))
             .ToHashSet(StringComparer.Ordinal);
 
         foreach (GameHistoryEntry entry in history)
         {
-            if (desired.Contains(ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name))) continue;
+            if (desired.Contains(ProfileSyncSnapshotFactory.HistoryKey(entry))) continue;
             if (IsCloudProfileArtworkUrl(entry.ShowcaseVerticalLocalImage))
             {
                 evictedUrls.Add(entry.ShowcaseVerticalLocalImage);
@@ -687,13 +687,13 @@ public partial class MainWindow
     {
         List<GameHistoryEntry> history = LoadProfileHistoryForSync(profileId);
         var historyByKey = history
-            .GroupBy(entry => ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name), StringComparer.Ordinal)
+            .GroupBy(entry => ProfileSyncSnapshotFactory.HistoryKey(entry), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var updated = new List<GameHistoryEntry>();
 
         foreach (CloudGameHistoryEntryV1 source in enrichment.Games ?? new List<CloudGameHistoryEntryV1>())
         {
-            if (!historyByKey.TryGetValue(source.GameKey ?? "", out GameHistoryEntry? target)) continue;
+            if (!historyByKey.TryGetValue(ProfileSyncSnapshotFactory.HistoryKey(source), out GameHistoryEntry? target)) continue;
             bool changed = false;
             if (string.IsNullOrWhiteSpace(target.ShowcaseVerticalImageUrl) &&
                 !string.IsNullOrWhiteSpace(source.ShowcaseVerticalImageUrl))
@@ -931,23 +931,35 @@ public partial class MainWindow
 
             List<GameHistoryEntry> previous = LoadProfileHistoryForSync(profileId, persistMaintenance: false);
             var previousByKey = previous
-                .GroupBy(entry => ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name))
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+                .GroupBy(entry => ProfileSyncSnapshotFactory.HistoryKey(entry))
+                // Preserve the entry that still knows the local library item or Steam
+                // identity. Picking group.First() used to drop LibraryGameKey when a
+                // duplicate legacy entry happened to come first.
+                .ToDictionary(group => group.Key, group => group
+                    .OrderByDescending(entry => !string.IsNullOrWhiteSpace(entry.LibraryGameKey))
+                    .ThenByDescending(entry => entry.SteamAppId > 0)
+                    .ThenByDescending(entry => entry.TotalPlaytimeMinutes)
+                    .ThenByDescending(entry => entry.LastPlayed)
+                    .First(), StringComparer.Ordinal);
             List<GameHistoryEntry> appliedHistory = remote.Games
+                .GroupBy(game => ProfileSyncSnapshotFactory.HistoryKey(game), StringComparer.Ordinal)
+                .Select(group => group.OrderByDescending(game => game.TotalPlaytimeSeconds).ThenByDescending(game => game.LastPlayedUtc).First())
                 .Where(game => game.TotalPlaytimeSeconds >= 60)
                 .Select(game =>
             {
-                previousByKey.TryGetValue(game.GameKey, out GameHistoryEntry? old);
+                previousByKey.TryGetValue(ProfileSyncSnapshotFactory.HistoryKey(game), out GameHistoryEntry? old);
                 return new GameHistoryEntry
                 {
                     Id = string.IsNullOrWhiteSpace(old?.Id) ? Guid.NewGuid().ToString("N") : old.Id,
                     LibraryGameKey = old?.LibraryGameKey ?? "",
-                    IgdbId = old?.IgdbId ?? 0,
+                    OriginalCatalogTitle = old?.OriginalCatalogTitle ?? game.Name,
+                    StatisticsKey = old?.StatisticsKey ?? (game.GameKey.StartsWith("local:", StringComparison.Ordinal) ? game.GameKey : ""),
+                    IgdbId = game.SteamAppId > 0 ? old?.IgdbId ?? 0 : game.IgdbId,
                     CatalogLookupHandled = old?.CatalogLookupHandled ?? false,
                     CatalogReviewDeferred = old?.CatalogReviewDeferred ?? false,
                     Name = game.Name,
                     SteamAppId = game.SteamAppId > 0 ? game.SteamAppId : old?.SteamAppId ?? 0,
-                    TotalPlaytimeMinutes = game.SteamAppId > 0 || old?.SteamAppId > 0
+                    TotalPlaytimeMinutes = game.SteamAppId > 0 || game.IgdbId > 0 || old?.SteamAppId > 0
                         ? Math.Max(Math.Max(0, game.TotalPlaytimeSeconds / 60), old?.TotalPlaytimeMinutes ?? 0)
                         : Math.Max(0, game.TotalPlaytimeSeconds / 60),
                     LastSessionMinutes = Math.Max(0, game.LastSessionSeconds / 60),
@@ -980,7 +992,7 @@ public partial class MainWindow
 
             HashSet<string> removedHistoryKeys = previousByKey.Keys
                 .Except(
-                    appliedHistory.Select(entry => ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name)),
+                    appliedHistory.Select(entry => ProfileSyncSnapshotFactory.HistoryKey(entry)),
                     StringComparer.Ordinal)
                 .ToHashSet(StringComparer.Ordinal);
             string historyPath = Path.Combine(dataFolder, "users", profileId, "game-history.json");
@@ -1204,7 +1216,11 @@ public partial class MainWindow
         bool changed = false;
         foreach (GameModel game in games)
         {
-            if (!removedHistoryKeys.Contains(NormalizeGameName(game.Name))) continue;
+            var key = ProfileSyncSnapshotFactory.HistoryKey(new GameHistoryEntry {
+                Name = game.Name, LibraryGameKey = game.Id, StatisticsKey = game.StatisticsKey,
+                SteamAppId = HistoryAppId(game), IgdbId = game.IgdbId
+            });
+            if (!removedHistoryKeys.Contains(key)) continue;
             if (game.TotalPlaytimeMinutes == 0 && game.LastSessionMinutes == 0 && game.LastPlayed <= DateTime.MinValue) continue;
             game.TotalPlaytimeMinutes = 0;
             game.LastSessionMinutes = 0;
@@ -1251,7 +1267,7 @@ public partial class MainWindow
                 if (mostPlayed != null)
                 {
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, mostPlayed).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, mostPlayed.Name, "banner",
+                    await DownloadProfileHistoryArtworkAsync(profileId, mostPlayed, "banner",
                         mostPlayed.ProfileBannerImageUrl, mostPlayed.ProfileBannerLocalImage).ConfigureAwait(false);
                 }
 
@@ -1262,7 +1278,7 @@ public partial class MainWindow
                 if (lastPlayed != null)
                 {
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, lastPlayed).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, lastPlayed.Name, "horizontal",
+                    await DownloadProfileHistoryArtworkAsync(profileId, lastPlayed, "horizontal",
                         lastPlayed.HistoryHorizontalImageUrl, lastPlayed.HistoryHorizontalLocalImage).ConfigureAwait(false);
                 }
 
@@ -1270,11 +1286,11 @@ public partial class MainWindow
                 {
                     if (!IsCurrentSession(profileId, generation)) return;
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, entry).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "vertical",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "vertical",
                         entry.ShowcaseVerticalImageUrl, entry.ShowcaseVerticalLocalImage).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "horizontal",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "horizontal",
                         entry.HistoryHorizontalImageUrl, entry.HistoryHorizontalLocalImage).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "banner",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "banner",
                         entry.ProfileBannerImageUrl, entry.ProfileBannerLocalImage).ConfigureAwait(false);
                     await Task.Delay(180).ConfigureAwait(false);
                 }
@@ -1299,11 +1315,11 @@ public partial class MainWindow
                 {
                     if (!IsCurrentSession(profileId, generation)) return;
                     await ResolveMissingProfileArtworkUrlsAsync(profileId, entry).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "vertical",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "vertical",
                         entry.ShowcaseVerticalImageUrl, entry.ShowcaseVerticalLocalImage).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "horizontal",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "horizontal",
                         entry.HistoryHorizontalImageUrl, entry.HistoryHorizontalLocalImage).ConfigureAwait(false);
-                    await DownloadProfileHistoryArtworkAsync(profileId, entry.Name, "banner",
+                    await DownloadProfileHistoryArtworkAsync(profileId, entry, "banner",
                         entry.ProfileBannerImageUrl, entry.ProfileBannerLocalImage).ConfigureAwait(false);
                     await Task.Delay(180).ConfigureAwait(false);
                 }
@@ -1372,9 +1388,9 @@ public partial class MainWindow
             }
             catch { return; }
 
-            string key = ProfileSyncSnapshotFactory.NormalizeGameKey(entry.Name);
+            string key = ProfileSyncSnapshotFactory.HistoryKey(entry);
             GameHistoryEntry? target = latest.FirstOrDefault(item =>
-                ProfileSyncSnapshotFactory.NormalizeGameKey(item.Name) == key);
+                ProfileSyncSnapshotFactory.HistoryKey(item) == key);
             if (target == null) return;
             if (string.IsNullOrWhiteSpace(target.ShowcaseVerticalImageUrl))
                 target.ShowcaseVerticalImageUrl = entry.ShowcaseVerticalImageUrl;
@@ -1402,12 +1418,13 @@ public partial class MainWindow
 
     private async Task DownloadProfileHistoryArtworkAsync(
         string profileId,
-        string gameName,
+        GameHistoryEntry sourceGame,
         string category,
         string remoteUrl,
         string localUrl)
     {
         long generation = Interlocked.Read(ref _themeProfileGeneration);
+        string gameName = sourceGame.Name;
         if (!IsCurrentSession(profileId, generation) || string.IsNullOrWhiteSpace(gameName) || string.IsNullOrWhiteSpace(remoteUrl) ||
             HasUsableProfileArtwork(localUrl)) return;
         if (!Uri.TryCreate(remoteUrl, UriKind.Absolute, out Uri? uri) ||
@@ -1420,7 +1437,7 @@ public partial class MainWindow
             _ => "history-horizontal"
         };
         string targetFolder = Path.Combine(dataFolder, "images", urlFolder);
-        string fileName = "cloud_" + StableAssetName(profileId + "_" + gameName + "_" + category);
+        string fileName = "cloud_" + StableAssetName(profileId + "_" + ProfileSyncSnapshotFactory.HistoryKey(sourceGame) + "_" + category);
         string? localPath = await DownloadImageAsync(remoteUrl, targetFolder, fileName).ConfigureAwait(false);
         if (localPath == null && Doorpi.Steam.SteamHistoryArtwork.Fallback(remoteUrl) is { } fallbackUrl)
             localPath = await DownloadImageAsync(fallbackUrl, targetFolder, fileName).ConfigureAwait(false);
@@ -1440,9 +1457,9 @@ public partial class MainWindow
             }
             catch { return; }
 
-            string key = ProfileSyncSnapshotFactory.NormalizeGameKey(gameName);
+            string key = ProfileSyncSnapshotFactory.HistoryKey(sourceGame);
             GameHistoryEntry? target = latest.FirstOrDefault(item =>
-                ProfileSyncSnapshotFactory.NormalizeGameKey(item.Name) == key);
+                ProfileSyncSnapshotFactory.HistoryKey(item) == key);
             if (target == null) return;
 
             string currentRemoteUrl = category switch

@@ -1,5 +1,6 @@
     const socialEnabled = window.__doorpiSocialEnabled === true;
-    const socialIcon = '<img src="native-assets/doorpi-mark.png" alt="" decoding="async">';
+    const socialIcon = '<img src="native-assets/doorpi-social.svg" alt="" decoding="async">';
+    const catalogIcon = '<img src="native-assets/doorpi-mark.png" alt="" decoding="async">';
     const socialUi = (() => {
         const stack = [];
         let sequence = 0;
@@ -20,10 +21,12 @@
         function close(notify = true) {
             const surface = stack.pop();
             if (!surface) return;
+            surface.dispose?.();
             const password = surface.node.querySelector('[type=password]');
             if (password) password.value = '';
             if (notify) {
-                if (surface.review) send('catalogClose', { review: surface.review });
+                if (surface.retro) surface.cancel();
+                else if (surface.review) send('catalogClose', { review: surface.review });
                 else if (surface.busy) send('socialCancel', { request: surface.request });
             }
             surface.node.remove();
@@ -32,13 +35,13 @@
             focus(surface.returnTo?.isConnected ? surface.returnTo :
                 parent ? focusables(parent)[0] : document.querySelector('#navDoorpiSocial'));
         }
-        function open(title, markup, wide = false) {
+        function open(title, markup, wide = false, icon = socialIcon) {
             if (active()) active().node.hidden = true;
             const node = document.createElement('div');
             node.className = 'doorpi-social-overlay';
             node.innerHTML = '<section class="doorpi-social-panel' + (wide ? ' is-wide' : '') +
                 '" role="dialog" aria-modal="true" aria-labelledby="doorpi-social-title-' + sequence + '">' +
-                '<header><span class="doorpi-social-symbol">' + socialIcon + '</span><h2 id="doorpi-social-title-' + sequence + '">' +
+                '<header><span class="doorpi-social-symbol">' + icon + '</span><h2 id="doorpi-social-title-' + sequence + '">' +
                 title + '</h2></header>' + markup + '</section>';
             const surface = { node, returnTo: document.activeElement, request: next(), profileId: window._doorpiCurrentUserId };
             stack.push(surface);
@@ -50,12 +53,13 @@
             surface.node.querySelector('[role=status]').textContent = message || '';
         }
         function requestStatus(surface) {
+            if (surface.retro) return;
             surface.request = next();
             send('doorpiSocial', { request: surface.request });
         }
         function show() {
-            if (!socialEnabled || active()) return;
-            const surface = open('Doorpi Social', '<div class="doorpi-social-signin"><aside><div class="social-wordmark"><img src="native-assets/doorpi-mark.png" alt="">Doorpi<span>Social</span></div><div class="social-profile-line"><div data-profile-photo></div><strong data-profile-name></strong></div><p data-account></p></aside><div class="doorpi-social-fields"><h3 data-signin-heading>Doorpi Social</h3><form hidden><label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label>' +
+            if (!socialEnabled || (active() && !active().retro)) return;
+            const surface = open('Doorpi Social', '<div class="doorpi-social-signin"><aside><div class="social-wordmark">' + socialIcon + 'Doorpi<span>Social</span></div><div class="social-profile-line"><div data-profile-photo></div><strong data-profile-name></strong></div><p data-account></p></aside><div class="doorpi-social-fields"><h3 data-signin-heading>Doorpi Social</h3><form hidden><label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label>' +
                 '<label>Senha<input type="password" autocomplete="off" maxlength="1024" required></label>' +
                 '<button class="doorpi-social-primary" type="submit">Entrar e sincronizar</button></form>' +
                 '<p role="status" aria-live="polite">Carregando…</p><div class="doorpi-social-actions">' +
@@ -139,22 +143,69 @@
                     '<p>Confira o jogo, o ano e a plataforma. O vínculo com o IGDB é definitivo.</p>') +
                 '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos</h3><label>Filtrar jogos<input data-filter></label><div data-games></div></div>' +
                 '<div><h3 data-game></h3><form><label>Buscar no IGDB<input data-query maxlength="160"></label><button type="submit">Buscar</button></form>' +
-                '<p role="status" aria-live="polite"></p><div data-matches></div></div></div><div class="doorpi-social-actions"><button data-back>Voltar</button></div>', true);
+                '<p role="status" aria-live="polite"></p><div data-matches></div></div></div>' +
+                '<div class="doorpi-social-actions"><button data-back>Voltar</button>' +
+                (data.replacing ? '' : '<button data-unavailable>Jogo indisponível</button>') +
+                '</div>', true, catalogIcon);
             Object.assign(surface, { review: data.review, replacing: data.replacing, games: data.games, index: -1, resolved: new Set() });
             const node = surface.node;
             const list = node.querySelector('[data-games]');
             const filter = node.querySelector('[data-filter]');
+            const queryField = node.querySelector('[data-query]');
+            const submit = node.querySelector('form button');
+            const unavailable = node.querySelector('[data-unavailable]');
+            const exit = node.querySelector('[data-back]');
+            const selected = () => list.querySelector('[aria-pressed=true]');
+            const matches = () => [...node.querySelectorAll('.doorpi-social-match')];
+            const results = () => matches()[0] || queryField;
+            const resetUnavailable = () => {
+                if (!surface.askUnavailable) return;
+                surface.askUnavailable = false;
+                unavailable.textContent = 'Jogo indisponível';
+                status(surface, surface.lastStatus);
+            };
+            surface.cancelConfirmation = () => {
+                if (surface.askUnavailable) { resetUnavailable(); return true; }
+                const confirmation = node.querySelector('[data-confirm-match]');
+                if (!confirmation) return false;
+                confirmation.remove();
+                return true;
+            };
+            if (unavailable) {
+                unavailable.onblur = resetUnavailable;
+                unavailable.onclick = () => {
+                    if (surface.busy || surface.index < 0) return;
+                    if (!surface.askUnavailable) {
+                        focus(unavailable);
+                        surface.askUnavailable = true;
+                        surface.lastStatus = node.querySelector('[role=status]').textContent;
+                        unavailable.textContent = 'Confirmar indisponibilidade';
+                        status(surface, 'Este jogo sairá das pendências e dos avisos. O histórico local será mantido.');
+                        return;
+                    }
+                    surface.askUnavailable = false;
+                    unavailable.textContent = 'Jogo indisponível';
+                    surface.busy = true;
+                    status(surface, 'Salvando…');
+                    send('catalogUnavailable', { review: surface.review, index: surface.index });
+                };
+            }
             function search(index, query = '') {
+                if (surface.busy) return;
+                resetUnavailable();
+                if (unavailable) unavailable.hidden = false;
+                submit.disabled = queryField.disabled = false;
                 surface.index = index;
                 surface.request = next();
                 node.querySelector('[data-game]').textContent = surface.games[index].name;
-                node.querySelector('[data-query]').value = query || surface.games[index].name;
+                queryField.value = query || surface.games[index].title || surface.games[index].name;
                 node.querySelector('[data-matches]').replaceChildren();
                 list.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.dataset.index === String(index)));
                 status(surface, 'Buscando no IGDB…');
                 send('catalogSearch', { review: surface.review, request: surface.request, index, query });
             }
             function renderGames() {
+                if (surface.busy) return;
                 list.replaceChildren();
                 surface.games.forEach((game, index) => {
                     if (surface.resolved.has(index) || !game.name.toLowerCase().includes(filter.value.toLowerCase().trim())) return;
@@ -164,8 +215,9 @@
                     button.textContent = game.name;
                     button.setAttribute('aria-pressed', String(index === surface.index));
                     button.onclick = () => {
+                        if (surface.busy) return;
                         if (surface.index !== index) search(index);
-                        focus(node.querySelector('.doorpi-social-match') || node.querySelector('[data-query]'));
+                        focus(results());
                     };
                     list.append(button);
                 });
@@ -174,6 +226,9 @@
                     const first = list.firstElementChild;
                     if (first) search(Number(first.dataset.index));
                     else {
+                        if (unavailable) unavailable.hidden = true;
+                        queryField.value = '';
+                        submit.disabled = queryField.disabled = true;
                         node.querySelector('[data-game]').textContent = '';
                         node.querySelector('[data-matches]').replaceChildren();
                         status(surface, 'Nenhum jogo neste filtro.');
@@ -186,8 +241,47 @@
                 event.preventDefault();
                 if (surface.index >= 0) search(surface.index, node.querySelector('[data-query]').value.trim());
             };
-            node.querySelector('[data-back]').onclick = () => { if (!surface.busy) close(); };
-            surface.refresh = renderGames;
+            exit.onclick = () => { if (!surface.busy) back(); };
+            surface.refresh = () => {
+                if (!surface.games.some((game,i) => !surface.resolved.has(i) && game.name.toLowerCase().includes(filter.value.trim().toLowerCase())))
+                    filter.value = '';
+                renderGames();
+            };
+            // The native controller sends one arrow pulse at a time. Keep each
+            // column independent and select the focused game before crossing.
+            surface.moveReview = key => {
+                if (surface.busy) return;
+                const el = document.activeElement;
+                const games = [...list.children];
+                const left = selected() || games[0] || filter;
+                const right = unavailable && !unavailable.hidden ? unavailable : exit;
+                const vertical = (items, down) => {
+                    const i = items.indexOf(el);
+                    if (i < 0) return focus(left);
+                    focus(items[Math.min(items.length - 1, Math.max(0, i + (down ? 1 : -1)))]);
+                };
+                if (key === 'ArrowRight') {
+                    if (list.contains(el)) return el.click();
+                    if (el === filter && selected()) return focus(queryField);
+                    if (el === queryField) return focus(submit);
+                    if (el === exit) return focus(right);
+                    return;
+                }
+                if (key === 'ArrowLeft') {
+                    if (el === submit) return focus(queryField);
+                    if (el === unavailable) return focus(exit);
+                    if (el !== exit && el !== filter && !list.contains(el)) return focus(left);
+                    return;
+                }
+                const down = key === 'ArrowDown';
+                if (el === exit || el === unavailable) {
+                    if (!down) focus(el === exit || !selected() ? left : matches().at(-1) || queryField);
+                    return;
+                }
+                if (el === filter || list.contains(el))
+                    return vertical([...(filter.parentElement.hidden ? [] : [filter]), ...games, exit], down);
+                vertical([el === submit ? submit : queryField, ...matches(), right], down);
+            };
             renderGames();
             focus(list.firstElementChild || node.querySelector('[data-back]'));
         }
@@ -203,7 +297,7 @@
             if (data?.type === 'catalogOpen') { reviewOpen(data); return; }
             if (data?.type === 'catalogNotice') {
                 const surface = open(_esc(data.title), '<p></p><div class="doorpi-social-actions">' +
-                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>');
+                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>', false, catalogIcon);
                 surface.review = data.review;
                 surface.node.querySelector('p').textContent = data.detail;
                 surface.node.querySelector('[data-back]').onclick = () => close();
@@ -216,6 +310,10 @@
             }
             const surface = active();
             if (!surface) return;
+            if (surface.retro) {
+                if (data.type === 'retroResult' || data.type === 'retroAction') surface.receive(data);
+                return;
+            }
             if (data?.type === 'catalogClosed' && data.review === surface.review) {
                 close(false);
                 if (active()) requestStatus(active());
@@ -244,6 +342,7 @@
                     if (window._doorpiProfile) window._doorpiProfile.SocialConnectionName = data.name;
                     document.querySelector('#navDoorpiSocial [data-social-account]')?.replaceChildren(data.name ? 'Conectado como ' + data.name : 'Sincronizar histórico de jogos');
                     close(false);
+                    if (active()?.retro) active().reload();
                 } else {
                     surface.node.querySelector('form button').disabled = false;
                     status(surface, data.error);
@@ -251,8 +350,11 @@
                     focus(focusables(surface)[0]);
                 }
             } else if (data?.type === 'catalogMatches' && data.review === surface.review && data.request === surface.request && data.index === surface.index) {
-                status(surface, data.status);
+                if (surface.busy) return;
+                if (surface.askUnavailable) surface.lastStatus = data.status;
+                else status(surface, data.status);
                 const list = surface.node.querySelector('[data-matches]');
+                list.replaceChildren();
                 for (const match of data.matches) {
                     const button = document.createElement('button');
                     button.type = 'button';
@@ -267,10 +369,11 @@
                     const title = document.createElement('strong');
                     title.textContent = match.name;
                     const detail = document.createElement('small');
-                    detail.textContent = [match.year || '', ...(match.platforms || []).slice(0, 3), 'IGDB ' + match.id].filter(Boolean).join(' · ');
+                    detail.textContent = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                     text.append(title, detail);
                     button.append(text);
                     const confirmation = document.createElement('small');
+                    confirmation.dataset.confirmMatch = '';
                     confirmation.textContent = 'Confirmar vínculo definitivo';
                     button.onblur = () => confirmation.remove();
                     button.onclick = () => {
@@ -278,6 +381,7 @@
                         if (!surface.replacing && !confirmation.isConnected) {
                             button.focus();
                             text.append(confirmation);
+                            focus(button);
                             return;
                         }
                         confirmation.remove();
@@ -287,7 +391,7 @@
                     };
                     list.append(button);
                 }
-            } else if (data?.type === 'catalogSaved' && data.review === surface.review) {
+            } else if (data?.type === 'catalogSaved' && data.review === surface.review && data.index === surface.index) {
                 surface.busy = false;
                 if (data.error) { status(surface, data.error); return; }
                 surface.resolved.add(data.index);
@@ -312,6 +416,8 @@
             else target.click();
         }
         function back() {
+            if (active()?.retro) { active().goBack(); return; }
+            if (active()?.cancelConfirmation?.()) return;
             if (!active()?.review || !active().busy) {
                 close();
                 if (active() && !active().review) requestStatus(active());
@@ -320,21 +426,16 @@
         window.addEventListener('keydown', event => {
             const surface = active();
             if (!surface || window._vkbIsOpen) return;
-            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); back(); return; }
+            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) back(); return; }
             const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
             if (!direction && event.key !== 'Tab' && event.key !== 'Enter') return;
-            const review = surface.node.querySelector('.doorpi-social-review');
-            if (review && direction && !input(event.target)) {
-                const inLibrary = event.target.closest('.doorpi-review-library');
-                const across = event.key === 'ArrowRight' && inLibrary
-                    ? review.querySelector('.doorpi-social-match') || review.querySelector('[data-query]')
-                    : event.key === 'ArrowLeft' && !inLibrary ? review.querySelector('[data-games] [aria-pressed=true]') : null;
-                if (across) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    focus(across);
-                    return;
-                }
+            if (surface.moveReview && direction) {
+                event.stopImmediatePropagation();
+                if (input(event.target) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+                    (event.shiftKey || event.ctrlKey || event.altKey)) return;
+                event.preventDefault();
+                surface.moveReview(event.key);
+                return;
             }
             if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && input(event.target)) {
                 event.stopImmediatePropagation();
@@ -342,11 +443,19 @@
             }
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (event.key === 'Enter') { activate(false); return; }
+            if (event.key === 'Enter') { if (!event.repeat) activate(false); return; }
             const nodes = focusables(surface);
+            if (surface.retro && direction) {
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+                    focus(nodes[Math.max(0, Math.min(nodes.length-1, nodes.indexOf(document.activeElement)+direction))]);
+                return;
+            }
             focus(nodes[(Math.max(-1,nodes.indexOf(document.activeElement)) + (direction || (event.shiftKey ? -1 : 1)) + nodes.length) % nodes.length]);
         }, true);
-        return { show, isOpen: () => !!active(), activate, back };
+        function retro() {
+            if (!active()) openRetroAccount({ open, close, show, focus, send, next, socialEnabled });
+        }
+        return { show, retro, isOpen: () => !!active(), activate, back };
     })();
     window.DoorpiSocialUi = socialUi;
 
@@ -394,6 +503,174 @@
                 _updateContentFocus();
             });
         });
+    }
+
+    function bindSteamAccount(body, profileId, refreshSyncUi) {
+        const panel = body.querySelector('[data-account-page=steam]');
+        const buttons = Object.fromEntries([...panel.querySelectorAll('[data-steam-action]')].map(el => [el.dataset.steamAction, el]));
+        const heading = panel.querySelector('#navSteamHeading');
+        const qr = panel.querySelector('#navSteamQr');
+        const identity = panel.querySelector('#navSteamIdentity');
+        const status = panel.querySelector('#navSteamConnectionState');
+        const progress = panel.querySelector('#navSteamProgress');
+        const progressLabel = panel.querySelector('#navSteamPercent');
+        const hint = panel.querySelector('#navSteamHint');
+        const row = body.querySelector('[data-open-page=steam] small');
+        let state = {}, removing = false, requested = '', unlinked = false, step = '', modeError = '';
+        const modeCommands = ['steamUseClipboard','steamUseSaved','steamModeStandard'];
+        const active = () => panel.isConnected && window._doorpiCurrentUserId === profileId &&
+            body.querySelector('[data-account-page=steam]') === panel;
+        const send = action => postToHost?.({ action, profileId });
+        function paint(restore) {
+            const focused = document.activeElement;
+            const waiting = state.phase === 'authorizing';
+            const mobile = waiting && typeof state.mobileQr === 'string';
+            qr.hidden = !mobile || !state.mobileQr;
+            if (qr.hidden) qr.removeAttribute('src');
+            else qr.src = 'data:image/png;base64,' + state.mobileQr;
+            const linked = state.linked === true && state.error !== 'login';
+            const importing = !waiting && (state.busy || requested === 'steamImport');
+            const blocked = importing || !!requested;
+            const privateGames = state.error === 'private';
+            const partial = linked && !waiting && !importing && !privateGames &&
+                !!(state.pending || state.phase === 'pending-retry' || state.phase === 'interrupted');
+            if (waiting || importing || !linked) removing = false;
+            if (waiting || importing) step = '';
+            const paused = linked && !importing && !!state.quotaPaused;
+            const mode = _t(state.personal ? 'steam.personal' : 'steam.standard');
+            const editing = step === 'key';
+            const checking = modeCommands.includes(requested);
+            const progressVisible = !removing && (importing || partial && state.progressPercent > 0);
+            const percent = Math.min(99,Math.max(0,Math.floor(Number(state.progressPercent) || 0)));
+            const busyText = state.progressTotal > 0
+                ? _t('steam.importProgress','',state.progressCurrent || 0,state.progressTotal)
+                : _t('steam.updating');
+            const error = ({ private:'privateGames', expired:'expired', login:'loginAgain', unavailable:'unavailable', revocation:'revocation' })[state.error];
+            heading.textContent = removing ? _t('steam.unlinkTitle') : waiting ? _t('steam.waiting') :
+                linked ? (state.displayName || _t('steam.connected')) : _t('steam.linkTitle');
+            identity.textContent = removing ? state.displayName || 'Steam' : linked && !waiting
+                ? _t('steam.counts','',state.gameCount || 0,state.achievementCount || 0) : _t('steam.features');
+            status.textContent = removing ? _t('steam.unlinkHint') :
+                mobile ? _t(qr.hidden ? 'steam.preparingQr' : 'steam.scanQr') :
+                waiting ? _t('steam.confirmInBrowser') :
+                requested === 'steamDisconnect' ? _t('steam.unlinking') :
+                requested === 'steamConnect' ? _t('steam.preparingQr') :
+                requested === 'steamConnectPc' ? _t('steam.opening') :
+                importing ? busyText : partial ? _t(state.phase === 'interrupted' ? 'steam.interrupted' : 'steam.partial') :
+                error ? _t('steam.' + error) : state.error ? state.message || _t('steam.unavailable') :
+                unlinked ? _t('steam.unlinked') : linked && state.phase === 'complete' ? _t('steam.complete') :
+                linked ? _t('steam.automatic') : _t('steam.signInHint');
+            status.classList.toggle('steam-warning', !removing && !waiting && !blocked && !!(state.error || partial));
+            hint.hidden = removing;
+            hint.textContent = waiting ? _t('steam.canLeaveLogin') : importing ? _t('steam.canLeave') :
+                partial ? _t('steam.resumeLater') :
+                linked ? _t('steam.family') : _t('steam.publicRequired');
+            if (linked && !waiting) identity.textContent += ' · ' + mode;
+            if (removing && state.savedPersonal) status.textContent += ' ' + _t('steam.leaveKey');
+            if (!waiting && !removing && !importing) {
+                if (paused) {
+                    const retry = new Date(state.retryAt);
+                    status.textContent = _t('steam.paused') + (Number.isFinite(retry.getTime()) ?
+                        ' ' + _t('steam.retryTime') + ' ' + retry.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) + '.' : '');
+                    hint.textContent = _t(state.personal ? 'steam.personalHint' : 'steam.pausedChoice');
+                } else if (state.error === 'personalKey') status.textContent = _t('steam.invalidKey');
+                else if (!privateGames && !partial && !state.error)
+                    hint.textContent = _t(state.personal ? 'steam.personalHint' : 'steam.modeHint');
+            }
+            if (step) {
+                heading.textContent = _t(editing ? 'steam.addKey' : 'steam.mode');
+                identity.textContent = _t('steam.activeMode') + ' · ' + mode;
+                status.textContent = checking ? _t(requested === 'steamModeStandard' ? 'steam.switching' : 'steam.validating')
+                    : modeError || _t(editing ? 'steam.instructions' : 'steam.benefits');
+                status.classList.toggle('steam-warning', !!modeError && !checking);
+                hint.textContent = _t(editing ? 'steam.keyPrivacy' : state.personal ? 'steam.keepKey' : 'steam.sameCredit');
+            }
+            progress.parentElement.hidden = !progressVisible || !!step;
+            progress.value = percent;
+            progressLabel.textContent = percent + '%';
+            row.textContent = waiting ? _t('steam.waiting') : importing ? _t('steam.syncing') + ' · ' + percent + '%' :
+                partial ? _t('steam.partialShort') :
+                linked ? state.displayName || _t('steam.connected') : _t('steam.features');
+            buttons.steamConnect.lastElementChild.textContent = _t('steam.mobile');
+            buttons.steamConnectPc.textContent = _t(waiting ? 'steam.reopen' : 'steam.pc');
+            buttons.steamImport.textContent = _t(partial || state.error ? 'steam.retry' : 'steam.syncNow');
+            buttons.mode.textContent = _t(state.personal ? 'steam.editPersonal' : 'steam.choosePersonal');
+            buttons.setupKey.textContent = _t(state.savedPersonal ? 'steam.replaceKey' : 'steam.addKey');
+            const visible = removing ? ['cancelRemoval','confirmRemoval'] :
+                waiting ? [mobile ? 'background' : 'steamConnectPc','steamCancelConnect'] :
+                importing ? ['background'] :
+                editing ? ['steamKeyPage','steamUseClipboard','modeBack'] :
+                step ? [!state.personal && state.savedPersonal && 'steamUseSaved','setupKey',state.personal && 'steamModeStandard','modeBack'] :
+                linked ? [privateGames && 'steamPrivacy',!paused && 'steamImport','mode','steamDisconnect'] : ['steamConnect','steamConnectPc','mode'];
+            for (const [name, button] of Object.entries(buttons)) {
+                button.hidden = !visible.includes(name);
+                button.setAttribute('aria-disabled',String(name !== 'background' && !!blocked));
+                if (button.hidden) button.classList.remove('nav-focused-el');
+            }
+            // Progress may arrive after Back, while another page or an overlay owns focus.
+            if (panel.hidden) return;
+            refreshSyncUi();
+            if (restore || (panel.contains(focused) && focused.hidden)) {
+                const target = restore && buttons[restore] && !buttons[restore].hidden ? buttons[restore] : buttons[visible.find(Boolean)];
+                const index = _contentItems.indexOf(target);
+                if (index < 0) return;
+                _contentIdx = index;
+                _updateContentFocus();
+            }
+        }
+        function closeRemoval() {
+            if (step) {
+                const prior = step;
+                step = prior === 'key' ? 'mode' : '';
+                modeError = '';
+                paint(prior === 'key' ? 'setupKey' : 'mode');
+                return true;
+            }
+            if (!removing) return false;
+            removing = false;
+            paint('steamDisconnect');
+            return true;
+        }
+        for (const [name, button] of Object.entries(buttons)) button.addEventListener('click', () => {
+            if (!active() || panel.hidden || button.hidden || button.getAttribute('aria-disabled') === 'true') return;
+            if (name === 'background') { body.querySelector('#setBack').click(); return; }
+            if (name === 'mode') {
+                step = 'mode'; modeError = '';
+                paint(!state.personal && state.savedPersonal ? 'steamUseSaved' : 'setupKey');
+                return;
+            }
+            if (name === 'setupKey') { step = 'key'; modeError = ''; paint('steamKeyPage'); return; }
+            if (name === 'modeBack') { closeRemoval(); return; }
+            if (name === 'steamKeyPage') { send(name); paint('steamUseClipboard'); return; }
+            if (name === 'steamDisconnect') { removing = true; paint('cancelRemoval'); return; }
+            if (name === 'cancelRemoval') { closeRemoval(); return; }
+            const action = name === 'confirmRemoval' ? 'steamDisconnect' : name;
+            if (action !== 'steamPrivacy') {
+                requested = action;
+                removing = false;
+                paint();
+            }
+            send(action);
+        });
+        window._refreshSteamAccountUi = data => {
+            if (!active() || data?.profileId !== profileId || data.silent) return;
+            const switching = modeCommands.includes(requested) && step && !panel.hidden;
+            if (switching) {
+                if (data.error) modeError = _t(data.error === 'personalKey' ? 'steam.invalidKey' : 'steam.unavailable');
+                else { step = ''; modeError = ''; }
+            }
+            unlinked = requested === 'steamDisconnect' && data.linked === false && !data.error;
+            requested = '';
+            // Progress messages omit the last confirmed account summary.
+            const sameAccount = data.linked && state.linked && data.steamId && data.steamId === state.steamId;
+            state = sameAccount && data.busy ? {
+                displayName:state.displayName, gameCount:state.gameCount, achievementCount:state.achievementCount, ...data
+            } : data;
+            if (Array.isArray(data.achievementIndex)) body.querySelector('.nav-editor-preview')?.refreshArtwork?.();
+            paint(switching && !data.error ? 'mode' : undefined);
+        };
+        paint();
+        return { closeRemoval, requestStatus() { if (active()) send('steamProfileStatus'); } };
     }
 
     let _initialAccountSection = 'identity';
@@ -488,7 +765,7 @@
                 <div class="nav-profile-fields">
                     <span id="navSaveStatus" role="status">${_t('toastChangesSaved')}</span>
                     <section class="account-directory" data-account-page="home">
-                        ${pageRow('sync', socialEnabled ? 'Doorpi Social, Google Drive e Steam' : 'Doorpi Social (em breve), Google Drive e Steam')}
+                        ${pageRow('sync', socialEnabled ? 'Doorpi Social, Google Drive, Steam e RetroAchievements' : 'Google Drive, Steam e RetroAchievements')}
                         ${pageRow('identity','Nome, avatar e capa')}
                         ${pageRow('artwork','Fontes de capas e banners')}
                         ${pageRow('privacy','PIN, histórico e acesso aos aplicativos')}
@@ -519,6 +796,7 @@
                         : `<button type="button" class="account-page-row account-social-service is-coming-soon" id="navDoorpiSocial" tabindex="-1" disabled aria-disabled="true"><span class="doorpi-social-symbol">${socialIcon}</span><span><strong>Doorpi Social</strong><small>Sincronização do histórico de jogos</small></span><span class="account-soon">${_t('navSettingsSoon', 'Em breve')}</span></button>`}
                     ${pageRow('google',_t('steam.backup'),window.DoorpiProfileSync?.googleIcon || 'G')}
                     ${pageRow('steam',_t('steam.features'),PLATFORM_ICONS.Steam)}
+                    <button type="button" class="account-page-row" id="navRetroAccount" tabindex="-1"><span class="account-service-icon">${retroIcon}</span><span><strong>RetroAchievements</strong><small>Conquistas de jogos clássicos</small></span><i aria-hidden="true">›</i></button>
                     </section>
                     <div data-account-page="google" hidden class="nav-profile-sync nav-connected-account" data-provider="google-drive">
                         <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${window.DoorpiProfileSync?.googleIcon || 'G'}</span><span><strong>Google</strong><small>${_t('steam.backup')}</small></span></div>
@@ -531,35 +809,41 @@
                         </div>
                     </div>
 
-                    <div data-account-page="steam" hidden class="nav-profile-sync nav-connected-account" data-provider="steam">
-                        <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${PLATFORM_ICONS.Steam}</span><span><strong>Steam</strong><small>${_t('steam.features')}</small></span></div>
-                        <p class="nav-connected-description"><span id="navSteamIdentity">${_t('steam.publicProfile')}</span></p>
-                        <button class="nav-icon-btn nav-provider-manage" id="navSteamManage" tabindex="-1" > ${PLATFORM_ICONS.Steam}<span>${_t('steam.connect')}</span></button>
-                        <span class="nav-profile-sync-status" id="navSteamConnectionState" role="status">${_t('steam.disconnected')}</span>
-                        <span class="nav-profile-sync-status nav-steam-sync-message" id="navSteamSyncMessage" role="status" aria-live="polite"></span>
-                        <progress id="navSteamProgress" max="100" value="0" hidden aria-label="${_t('steam.syncProgress')}"></progress>
-                        <small class="nav-steam-first-sync-hint" id="navSteamFirstSyncHint" hidden>${_t('steam.firstSyncHint')}</small>
-                        <button class="nav-icon-btn nav-steam-manual" id="navSteamManual" tabindex="-1" aria-expanded="false" aria-controls="navSteamControls">${_t('steam.manual')}</button>
-                        <div id="navSteamControls" class="nav-steam-controls" hidden>
-                        <label class="nav-profile-field-label" for="navSteamManualKey">${_t('steam.keyLabel')}</label>
-                        <input class="nav-profile-field-input" id="navSteamManualKey" type="password" autocomplete="off" spellcheck="false" maxlength="64" tabindex="-1" placeholder="${_t('steam.keyPlaceholder')}" />
-                        <button class="nav-icon-btn" id="navSteamSaveManualKey" tabindex="-1">${_t('steam.saveKey')}</button>
-                        <p class="nav-connected-notice">${_t('steam.publicRequired')}</p>
-                        <label class="nav-profile-field-label" for="navSteamAccount">${_t('steam.accountLabel')}</label>
-                        <input class="nav-profile-field-input" id="navSteamAccount" readonly tabindex="-1" placeholder="https://steamcommunity.com/id/seu-perfil" maxlength="2048" />
-                        <span class="nav-profile-sync-status" id="navSteamStatus" role="status" aria-live="polite"></span>
-                        <span class="nav-connected-description" id="navSteamTotals"></span>
-                        <button class="nav-icon-btn" id="navSteamView" tabindex="-1" aria-expanded="false">${_t('steam.importedSummary')}</button>
-                        <div id="navSteamData" class="nav-steam-preview" hidden></div>
-                        <div class="nav-profile-sync-actions">
-                            <button class="nav-icon-btn" data-steam-action="getKey" tabindex="-1">${_t('steam.getKey')}</button>
-                            <button class="nav-icon-btn" data-steam-action="pasteKey" tabindex="-1">${_t('steam.pasteKey')}</button>
-                            <button class="nav-icon-btn" data-steam-action="pasteAccount" tabindex="-1">${_t('steam.pasteAccount')}</button>
-                            <button class="nav-icon-btn" data-steam-action="disconnect" tabindex="-1">${_t('steam.removeKey')}</button>
+                    <section data-account-page="steam" hidden class="steam-link" aria-labelledby="navSteamHeading">
+                        <header>
+                            <span class="nav-provider-icon" aria-hidden="true">${PLATFORM_ICONS.Steam}</span>
+                            <div><h3 id="navSteamHeading"></h3><p id="navSteamIdentity"></p></div>
+                        </header>
+                        <div class="steam-link-instructions">
+                            <img id="navSteamQr" hidden alt="${_t('steam.qrAlt')}">
+                            <p id="navSteamConnectionState" role="status" aria-live="polite"></p>
                         </div>
-                        <small class="nav-connected-description">${_t('steam.keyNotice')}</small>
+                        <div class="steam-progress" hidden>
+                            <progress id="navSteamProgress" max="100" value="0" aria-label="${_t('steam.syncProgress')}"></progress>
+                            <strong id="navSteamPercent" aria-hidden="true"></strong>
                         </div>
-                    </div>
+                        <div class="steam-commands">
+                            <button type="button" class="account-page-row" data-steam-action="steamConnect" id="navSteamManage" tabindex="-1">
+                                <span aria-hidden="true">${PLATFORM_ICONS.Steam}</span><span></span>
+                            </button>
+                            <button type="button" class="account-page-row" data-steam-action="steamConnectPc" tabindex="-1" hidden></button>
+                            <button type="button" class="account-page-row" data-steam-action="steamPrivacy" tabindex="-1" hidden>${_t('steam.privacy')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamImport" tabindex="-1" hidden></button>
+                            <button type="button" class="account-page-row" data-steam-action="mode" tabindex="-1" hidden>${_t('steam.choosePersonal')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamUseSaved" tabindex="-1" hidden>${_t('steam.savedKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="setupKey" tabindex="-1" hidden>${_t('steam.addKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamModeStandard" tabindex="-1" hidden>${_t('steam.standardAction')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamKeyPage" tabindex="-1" hidden>${_t('steam.getKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamUseClipboard" tabindex="-1" hidden>${_t('steam.applyKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="modeBack" tabindex="-1" hidden>${_t('steam.returnMode')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="background" tabindex="-1" hidden>${_t('steam.background')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamCancelConnect" tabindex="-1" hidden>${_t('steam.cancelLink')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamDisconnect" tabindex="-1" hidden>${_t('steam.unlink')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="cancelRemoval" tabindex="-1" hidden>${_t('steam.keepAccount')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="confirmRemoval" tabindex="-1" hidden>${_t('steam.unlink')}</button>
+                        </div>
+                        <p id="navSteamHint"></p>
+                    </section>
 
                     <section class="nav-account-section" data-account-page="artwork" hidden>
                     <fieldset class="account-form-group"><legend>${_t('artProvider')}</legend>
@@ -595,6 +879,7 @@
             </div>`;
 
         body.querySelector('#setBack')?.addEventListener('click', event => {
+            if (page === 'steam' && steam.closeRemoval()) return;
             if (page !== 'home') {
                 const previous = page;
                 showPage(['steam','google'].includes(page) ? 'sync' : 'home', '[data-open-page="' + previous + '"]');
@@ -621,6 +906,7 @@
         const nameInput = body.querySelector('#navProfName');
         const pinInput = body.querySelector('#navProfPin');
         body.querySelector('#navDoorpiSocial')?.addEventListener('click', socialUi.show);
+        body.querySelector('#navRetroAccount')?.addEventListener('click', socialUi.retro);
         const providerButtons = [...body.querySelectorAll('[data-image-provider]')];
         for (const button of providerButtons) button.onclick = () => {
             const provider = button.dataset.imageProvider;
@@ -673,134 +959,14 @@
             const restored = restoreSelector && body.querySelector(restoreSelector);
             _contentIdx = restored && _contentItems.includes(restored) ? _contentItems.indexOf(restored) : Math.min(1, _contentItems.length - 1);
             _updateContentFocus();
+            if (page === 'steam') steam.requestStatus();
         }
         for (const row of body.querySelectorAll('[data-open-page]')) row.onclick = () => showPage(row.dataset.openPage);
+        const steam = bindSteamAccount(body, String(user.Id || user.id || ''), refreshSyncUi);
         showPage(_initialAccountSection === 'connections' ? 'steam' : 'home');
         _initialAccountSection = 'identity';
         postToHost?.({ action: 'profileSyncStatus' });
-        body.querySelector('#navSteamManual')?.addEventListener('click', event => {
-            const controls = body.querySelector('#navSteamControls');
-            controls.hidden = !controls.hidden;
-            event.currentTarget.setAttribute('aria-expanded', String(!controls.hidden));
-            refreshSyncUi();
-        });
-        body.querySelector('#navSteamManage')?.addEventListener('click', () => {
-            postToHost?.(_steamConnectPayload());
-        });
-        const steamAccount = body.querySelector('#navSteamAccount');
-        let steamState = { hasKey: false, busy: false };
-        const refreshSteam = data => {
-            if (body.querySelector('#navSteamAccount') !== steamAccount) return;
-            if (data && data.profileId !== String(_menuData.user.Id || _menuData.user.id || '')) return;
-            if (data) {
-                steamState = { ...steamState, ...data };
-                if (Array.isArray(data.achievementIndex)) body.querySelector('.nav-editor-preview')?.refreshArtwork?.();
-            }
-            if (data?.manualKeyRequired) {
-                const controls = body.querySelector('#navSteamControls');
-                if (controls) controls.hidden = false;
-                body.querySelector('#navSteamManual')?.setAttribute('aria-expanded', 'true');
-            }
-            if (data?.hasKey && !data.busy) { const field = body.querySelector('#navSteamManualKey'); if (field) field.value = ''; }
-            if (steamAccount) steamAccount.disabled = !!steamState.busy;
-            const status = body.querySelector('#navSteamStatus');
-            if (status) status.textContent = steamState.message || _t('steam.configureHint');
-            const progress = body.querySelector('#navSteamProgress');
-            if (progress) {
-                progress.hidden = !steamState.busy && !steamState.pending;
-                progress.max = 100;
-                progress.value = Math.max(0, Math.min(100, Number(steamState.progressPercent) || 0));
-                progress.classList.toggle('is-pending', !steamState.busy && !!steamState.pending);
-            }
-            const syncMessage = body.querySelector('#navSteamSyncMessage');
-            if (syncMessage) syncMessage.textContent = steamState.busy
-                ? `${steamState.message || _t('steam.updating')}${steamState.progressTotal > 0 ? ` · ${steamState.progressCurrent || 0}/${steamState.progressTotal}` : ''}`
-                : steamState.pending ? steamState.message || _t('steam.resumeHint') : '';
-            const firstSyncHint = body.querySelector('#navSteamFirstSyncHint');
-            if (firstSyncHint) {
-                firstSyncHint.hidden = !steamState.firstSync || (!steamState.busy && !steamState.pending);
-                firstSyncHint.textContent = steamState.pending && !steamState.busy ? _t('steam.resumeHint') : _t('steam.firstSyncHint');
-            }
-            if (steamAccount && (steamState.account || (!steamAccount.value && steamState.steamId))) steamAccount.value = steamState.account || steamState.steamId;
-            const totals = body.querySelector('#navSteamTotals');
-            if (totals) totals.textContent = steamState.steamId ? _t('steam.summary','',steamState.displayName || _t('steam.profile'),steamState.gameCount || 0,steamState.achievementCount || 0) : '';
-            const preview = body.querySelector('#navSteamData');
-            if (preview && Array.isArray(steamState.games)) {
-                preview.replaceChildren();
-                const heading = document.createElement('p');
-                heading.textContent = _t('steam.previewLimit');
-                preview.append(heading);
-                steamState.games.forEach(game => {
-                    const row = document.createElement('div');
-                    const name = document.createElement('strong');
-                    name.textContent = game.Name || _t('steam.gameFallback');
-                    const description = document.createElement('p');
-                    const hours = (Math.max(0, Number(game.PlaytimeMinutes) || 0) / 60).toLocaleString(undefined, { maximumFractionDigits: 1 });
-                    description.textContent = `${_t('steam.hours','',hours)} · ${game.total ? _t('steam.progress','',game.unlocked,game.total) : _t('steam.achievementsUnavailable')}`;
-                    const recent = document.createElement('p');
-                    recent.textContent = (game.achievements || []).join(' · ');
-                    row.append(name, description, recent);
-                    preview.append(row);
-                });
-            }
-            const view = body.querySelector('#navSteamView');
-            if (view) view.disabled = !!steamState.busy || !steamState.steamId;
-            body.querySelectorAll('[data-steam-action]').forEach(button => {
-                const operation = button.dataset.steamAction;
-                button.disabled = !!steamState.busy || (operation === 'import' && (!steamState.hasKey || !steamAccount?.value.trim())) || (operation === 'disconnect' && !steamState.hasKey);
-            });
-            const identity = body.querySelector('#navSteamIdentity');
-            if (identity) identity.textContent = steamState.displayName || (steamState.steamId ? _t('steam.importedProfile') : _t('steam.publicProfile'));
-            const manage = body.querySelector('#navSteamManage span');
-            const steamRow = body.querySelector('[data-open-page=steam] small');
-            if (steamRow) steamRow.textContent = steamState.displayName || _t('steam.features');
-            if (manage) manage.textContent = steamState.hasKey && steamState.account ? _t('steam.anotherAccount') : _t('steam.connect');
-            const primary = body.querySelector('#navSteamManage');
-            if (primary) primary.disabled = !!steamState.busy;
-            const connectionState = body.querySelector('#navSteamConnectionState');
-            if (connectionState) connectionState.textContent = steamState.busy ? _t('steam.updating') : steamState.hasKey && (steamState.account || steamState.steamId) ? _t('steam.connected') : _t('steam.disconnected');
-            if (connectionState && !steamState.busy && /não foi|não pôde|mudou|cancelad|inválid|restrit|privad|indispon|configure primeiro/i.test(steamState.message || '')) connectionState.textContent = steamState.message;
-            refreshSyncUi();
-        };
-        window._refreshSteamAccountUi = refreshSteam;
-        body.querySelector('#navSteamSaveManualKey')?.addEventListener('click', () => {
-            const field = body.querySelector('#navSteamManualKey');
-            const key = field?.value.trim() || '';
-            if (!/^[a-f0-9]{32}$/i.test(key)) {
-                const status = body.querySelector('#navSteamStatus');
-                if (status) status.textContent = _t('steam.invalidKey');
-                return;
-            }
-            postToHost?.({ action: 'steamSaveManualKey', key });
-            field.value = '';
-        });
-        body.querySelector('#navSteamManualKey')?.addEventListener('click', event => {
-            const field = event.currentTarget;
-            if (window._doorpiShouldOpenVkbFromEvent?.(event)) window._vkbOpen?.(field, { onOk: () => window._vkbForceClose?.(), onCancel: () => window._vkbForceClose?.() });
-        });
-        body.querySelector('#navSteamView')?.addEventListener('click', event => {
-            const preview = body.querySelector('#navSteamData');
-            preview.hidden = !preview.hidden;
-            event.currentTarget.setAttribute('aria-expanded', String(!preview.hidden));
-        });
-        body.querySelectorAll('[data-steam-action]').forEach(button => button.addEventListener('click', () => {
-            const operation = button.dataset.steamAction;
-            if (operation === 'getKey') {
-                postToHost?.(_steamConnectPayload());
-                return;
-            }
-            steamState.busy = true;
-            refreshSteam();
-            postToHost?.({ action: ({ pasteKey: 'steamPasteKey', pasteAccount: 'steamPasteAccount', import: 'steamImport', disconnect: 'steamDisconnect' })[operation], account: steamAccount?.value.trim() || '' });
-        }));
-        steamAccount?.addEventListener('input', () => refreshSteam());
-        steamAccount?.addEventListener('click', event => {
-            steamAccount.removeAttribute('readonly');
-            if (!window._doorpiShouldOpenVkbFromEvent?.(event)) return;
-            window._vkbOpen?.(steamAccount, { onOk: () => { steamAccount.setAttribute('readonly', ''); window._vkbForceClose?.(); refreshSteam(); }, onCancel: () => { steamAccount.setAttribute('readonly', ''); window._vkbForceClose?.(); } });
-        });
-        refreshSteam();
-        postToHost?.({ action: 'steamProfileStatus' });
+        if (page !== 'steam') steam.requestStatus();
 
         body.querySelector('#navProfileSyncConnect')?.addEventListener('click', () => {
             _profileSyncUi.busy = true;

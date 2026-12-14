@@ -56,6 +56,14 @@
 .nav-profile-game-art i { font-style:normal; font-weight:500; color:inherit; opacity:.6; }
 .nav-profile-game-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
 .nav-profile-game-art:has(img:not([hidden])) i { visibility:hidden; }
+[data-retro-game] .nav-profile-game-art {
+    background:linear-gradient(145deg,#233248,#101927);
+    color:#c6d7ed;
+}
+[data-retro-game] .nav-profile-game-art svg { width:34%; }
+[data-retro-game] .nav-profile-game-art:has(img:not([hidden])) svg { visibility:hidden; }
+[data-retro-game] .nav-profile-game-title small { font-size:clamp(13px,.87vw,20px); }
+.nav-achievement-details header:has(+ .nav-achievement-detail-list [data-retro-trophy]) .nav-game-tier-list { flex-shrink:0; }
 .nav-achievement-game .nav-game-tier-list { grid-column:1/-1; justify-content:flex-start; }
 .nav-profile-game-title { align-self:start; }
 .nav-achievement-game .nav-game-progress { min-width:4ch; }

@@ -87,18 +87,19 @@
             cards[1].lastElementChild.textContent = _t(libraryPreview.length?'navProfileLibrarySize':'navMostPlayedGames');
             cards[1].firstElementChild.innerHTML = games.map(game=>`<span class="profile-card-game">${image(_profileGameArt(game))}<span>${adaptive?'<strong>'+_esc(game.name)+'</strong>':_esc(game.name)}${game.minutes ? '<small>'+fmtSeconds(game.minutes*60)+'</small>' : ''}</span></span>`).join('')
                 || '<small>'+_esc(_t('navGameHistoryEmpty'))+'</small>';
-            const known = Number.isSafeInteger(state.achievementCount);
+            const known = Number.isSafeInteger(state.achievementCount) || Number.isSafeInteger(state.retroEarned);
+            const totalEarned = (state.achievementCount || 0) + (state.retroEarned || 0);
             if (!adaptive) {
                 cards[0].firstElementChild.innerHTML = '<span class="profile-card-cup">'+_trophySvg('gold')+'</span>'
-                + (known?'<b>'+state.achievementCount.toLocaleString()+'</b>'+_steamSummaryMarkup()
+                + (known?'<b>'+totalEarned.toLocaleString()+'</b>'+_steamSummaryMarkup()
                     : '<small>'+_esc(_t('steam.noTrophies'))+'</small>');
                 return;
             }
-            if (known && state.achievementCount>0) {
-                cards[0].firstElementChild.innerHTML = _steamSummaryMarkup(state.completedGames>0);
-                cards[0].lastElementChild.textContent = _t('navProfileAchievementTotal','',state.achievementCount);
+            if (known && totalEarned>0) {
+                cards[0].firstElementChild.innerHTML = _steamSummaryMarkup(state.completedGames>0 || state.retroCompleted>0);
+                cards[0].lastElementChild.textContent = _t('navProfileAchievementTotal','',totalEarned);
             }
-            cards[0].hidden = !(known && state.achievementCount>0);
+            cards[0].hidden = !(known && totalEarned>0);
             cards[1].hidden = !games.length;
             const visible = cards.filter(button=>!button.hidden);
             body.querySelector('.profile-card-empty').hidden = visible.length>0;

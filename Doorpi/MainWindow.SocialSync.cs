@@ -51,8 +51,15 @@ public partial class MainWindow
         }
         StateStorage.ExecuteTransaction(() => {
             StateStorage.WriteBatchIfRevision(new Dictionary<string,string?>{[path]=encoded},new Dictionary<string,long>{[path]=revision});
+            if (state == null || profilePath != null)
+            {
+                var retro = RetroPath(owner);
+                StateStorage.WriteBatch(new Dictionary<string,string?> { [retro] = null, [retro+".bak"] = null });
+                _retroCache = null;
+            }
             if (profilePath != null) PersistSocialConnection(profilePath,owner,generation,profileRevision,display);
         });
+        if (state == null || profilePath != null) PublishTrophyChange(owner);
     }
 
     private async Task<SocialState> RenewSocialState(Uri api,string path,SocialState state,string owner,long generation,CancellationToken token)
@@ -102,6 +109,7 @@ public partial class MainWindow
                 bool verify = _socialVerifyConnection;
                 if (_socialSignIn != null) { ScheduleSocialSync(owner,5000,verify); return; }
                 await SyncSocialHistory(owner,generation,verify);
+                if (verify && IsCurrentSession(owner,generation)) ScheduleRetroRefresh(owner,generation,false);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)

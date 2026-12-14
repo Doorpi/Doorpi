@@ -18,11 +18,14 @@ public partial class MainWindow
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<int>> _runningTrophyProbes = new();
 
     private static string ProbeSignature(GameModel game, long stamp) =>
-        JsonSerializer.Serialize(new[]{"4",game.Id,game.Path,game.LaunchUrl,game.Source,stamp.ToString()});
+        JsonSerializer.Serialize(new[]{"5",game.Id,game.EvidenceKey,game.TargetFingerprint(),game.Source,stamp.ToString()});
 
     private int ProbeLocalGame(GameModel game, string signature)
     {
-        var probe = _runningTrophyProbes.GetOrAdd(signature, _ => new Lazy<int>(() => LocalSteamCatalog.Identify(game)));
+        if (!game.TargetIsCurrent) return 0;
+        var probe = _runningTrophyProbes.GetOrAdd(signature, _ => new Lazy<int>(() =>
+            string.IsNullOrWhiteSpace(game.LaunchCommand) ? LocalSteamCatalog.Identify(game) :
+                LocalSteamCatalog.Identify(new GameModel { Path = Social.GameExecutable.Target(game) })));
         try { return probe.Value; }
         finally { _runningTrophyProbes.TryRemove(new KeyValuePair<string, Lazy<int>>(signature, probe)); }
     }
@@ -47,9 +50,9 @@ public partial class MainWindow
     private async Task<AdditionTrophies?> ReadAdditionTrophiesAsync(GameModel game, string dir)
     {
         bool store = LocalSteamCatalog.IsStoreGame(game);
-        int app = SteamHistoryImport.AppIdFromUrl(game.LaunchUrl);
+        int app = SteamHistoryImport.AppIdFromUrl(game.LaunchTarget);
         if (store && app <= 0) return null;
-        var stamp = store ? 0 : File.GetLastWriteTimeUtc(game.Path).Ticks;
+        var stamp = store ? 0 : File.GetLastWriteTimeUtc(Social.GameExecutable.Target(game)).Ticks;
         var signature = ProbeSignature(game,stamp);
         if (!store)
         {
@@ -127,19 +130,18 @@ public partial class MainWindow
         var gamesPath = Path.Combine(dir,"games.json");
         var revision = StateStorage.GetRevision(userPath);
         var libraryRevision = StateStorage.GetRevision(gamesPath);
-        var knownNames = ProfileGameNames(dir,LoadGameHistoryForOwner(owner));
         var result = await Task.Run(() =>
         {
-            var signature = ProbeSignature(game, File.GetLastWriteTimeUtc(game.Path).Ticks);
+            var signature = ProbeSignature(game, File.GetLastWriteTimeUtc(Social.GameExecutable.Target(game)).Ticks);
             var index = Path.Combine(dir,"local-steam-scan-v1.json");
             var cached = StateStorage.Exists(index)
                 ? JsonSerializer.Deserialize<Dictionary<string,int>>(StateStorage.ReadAllText(index)) ?? throw new InvalidDataException()
                 : new Dictionary<string,int>();
             if (!cached.TryGetValue(signature, out int app)) app = ProbeLocalGame(game, signature);
-            if (app<=0) app=knownNames.GetValueOrDefault(NormalizeGameName(game.Name));
+            if (game.LocalSteamAppId > 0 && app != game.LocalSteamAppId) app = 0;
             var session = new LocalTrophySession(DateTimeOffset.UtcNow);
             if (app > 0)
-                foreach (var path in session.ProgressSources(app, game.Path))
+                foreach (var path in session.ProgressSources(app, Social.GameExecutable.Target(game)))
                     session.SetBaseline(path, LocalTrophySession.Read(path));
             return (app, session);
         });
@@ -198,6 +200,7 @@ public partial class MainWindow
             [path]=version,[ledgerPath]=ledgerVersion,[Path.Combine(dir,"user.json")]=revision
         });
         ScheduleProfileSync(owner);
+        ScheduleSocialSync(owner);
         PublishTrophyChange(owner);
     }
     private void StartLibraryTrophies()
@@ -239,7 +242,6 @@ public partial class MainWindow
                     bool repaired=SteamProfileStore.ArchiveUnverifiedCacheRows(dir);
                     if(repaired) { ScheduleProfileSync(owner); PublishTrophyChange(owner); }
                     var games=LoadGames().ToArray();
-                    var knownNames=ProfileGameNames(dir,LoadGameHistoryForOwner(owner));
                     var indexPath=Path.Combine(dir,"local-steam-scan-v1.json");
                     var indexRevision=StateStorage.GetRevision(indexPath);
                     var refreshed=new Dictionary<string,int>();
@@ -252,19 +254,20 @@ public partial class MainWindow
                             try
                             {
                                 bool store=LocalSteamCatalog.IsStoreGame(game);
-                                var steamId=SteamHistoryImport.AppIdFromUrl(game.LaunchUrl);
+                                if (!game.TargetIsCurrent) continue;
+                                var steamId=SteamHistoryImport.AppIdFromUrl(game.LaunchTarget);
                                 if(store && steamId==0) continue;
                                 long stamp=0;
                                 if(!store)
                                 {
-                                    var file=new FileInfo(game.Path);
+                                    var file=new FileInfo(Social.GameExecutable.Target(game));
                                     if(!file.Exists) continue;
                                     stamp=file.LastWriteTimeUtc.Ticks;
                                 }
                                 var signature=ProbeSignature(game,stamp);
                                 if(!probes.TryGetValue(signature,out int id)) id=steamId>0 ? steamId : ProbeLocalGame(game,signature);
                                 refreshed[signature]=id;
-                                if(id<=0) id=knownNames.GetValueOrDefault(NormalizeGameName(game.Name));
+                                if(game.LocalSteamAppId>0 && id!=game.LocalSteamAppId) continue;
                                 if(id<=0) continue;
                                 if(!ids.ContainsKey(id) || !store) ids[id]=game;
                                 foreach(var alias in new[]{game.Id,game.Path,game.LaunchUrl})
@@ -344,7 +347,7 @@ public partial class MainWindow
                     var session=_localSession;
                     if(session==null)return;
                     var observed=new Dictionary<string,long>();
-                    var samples=await Task.Run(()=> session.ProgressSources(id,game.Path).Select(path=>(Path:path,Data:LocalTrophySession.Read(path))).ToArray());
+                    var samples=await Task.Run(()=> session.ProgressSources(id,Social.GameExecutable.Target(game)).Select(path=>(Path:path,Data:LocalTrophySession.Read(path))).ToArray());
                     if(!CatalogOwnerMatches || currentUserId!=owner || generation!=_themeProfileGeneration || session!=_localSession || CurrentTrophySession()!=active || StateStorage.GetRevision(userPath)!=revision) return;
                     var official = ReadSteamPresentation(dir, generation)?.Games.Find(g => g.AppId == id);
                     var catalog = _localCatalogs.GetValueOrDefault(id) ?? (official?.AchievementsCheckedUtc != null ? official : null);
@@ -380,7 +383,7 @@ public partial class MainWindow
                         foreach (string key in fresh)
                             ledger.Add(id + "/" + key, observed[key]);
                         StateStorage.WriteBatchIfRevision(new Dictionary<string,string?>{[ledgerPath]=JsonSerializer.Serialize(ledger)},new Dictionary<string,long>{[ledgerPath]=ledgerRevision,[userPath]=revision});
-                        ScheduleProfileSync(owner);PublishTrophyChange(owner);
+                        ScheduleProfileSync(owner);ScheduleSocialSync(owner);PublishTrophyChange(owner);
                         ShowLocalTrophy(game.Name, catalog.Achievements.Where(a=>fresh.Contains(a.ApiName)), followedByPlatinum: platinum);
                     }
                     session.Acknowledge(added);
@@ -432,22 +435,8 @@ public partial class MainWindow
         Dictionary<int, SteamGameData>? localCatalogs = null)
     {
         localCatalogs ??= ReadProfileCatalogs(directory) ?? new();
-        var official=(profile?.Games ?? []).ToDictionary(g=>g.AppId);
-        var catalogs=official.Values.Where(g=>g.AchievementsCheckedUtc.HasValue && g.Name!=$"Steam {g.AppId}").ToDictionary(g=>g.AppId);
-        foreach(var (app,catalog) in localCatalogs) catalogs[app]=catalog;
-        var ledger=ReadLocalTrophies(LocalTrophyLedger(directory));
-        var games=new List<SteamGameData>();
-        foreach(var (app,catalog) in catalogs)
-        {
-            var projection=new SteamGameData {AppId=app,Name=catalog.Name,AchievementsCheckedUtc=catalog.AchievementsCheckedUtc,
-                Achievements=catalog.Achievements.Select(a=>
-                {
-                    bool earned=ledger.TryGetValue(app+"/"+a.ApiName,out var stamp);
-                    return new SteamAchievementData{AppId=app,ApiName=a.ApiName,Name=a.Name,Description=a.Description,IconUrl=a.IconUrl,
-                        IconFile=a.IconFile,GlobalUnlockPercent=a.GlobalUnlockPercent,Unlocked=earned,UnlockTimeUnix=stamp};
-                }).ToList()};
-            games.Add(SteamProfileMerge.CombineDoorpiTrophies(projection,official.GetValueOrDefault(app),false));
-        }
+        var games = SteamProfileMerge.ProjectTrophies(localCatalogs,
+            ReadLocalTrophies(LocalTrophyLedger(directory)), profile);
         return games;
     }
 }

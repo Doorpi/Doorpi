@@ -103,18 +103,301 @@ var corrected = app.Load();
 string originalHistoryId = app.History().Single(h => h.IgdbId == 101).Id;
 corrected.Single(g => g.Id == "local-original").IgdbId = 303;
 app.Save(corrected);
-Check(app.History().Count == 2 && app.History().Single(h => h.IgdbId == 303).TotalPlaytimeMinutes == 70,
-    "A corrected catalog identity must retain its own local history.");
+Check(app.History().Count == 2 &&
+    app.History().Single(h => h.IgdbId == 101) is { TotalPlaytimeMinutes: 70, LibraryGameKey: "" } &&
+    app.Load().Single(g => g.Id == "local-original").TotalPlaytimeMinutes == 0,
+    "Changing a confirmed IGDB identity must preserve the old record and start from zero.");
 app.Save(app.Load());
-Check(app.History().Single(h => h.IgdbId == 303).Id == originalHistoryId &&
-    app.History().Single(h => h.IgdbId == 202).TotalPlaytimeMinutes == 5,
-    "Reconciliation must preserve the corrected history key and the homonym's time.");
+Check(app.History().Single(h => h.IgdbId == 101).Id == originalHistoryId &&
+    app.History().Single(h => h.IgdbId == 202).TotalPlaytimeMinutes == 5 &&
+    app.History().All(h => h.IgdbId != 303),
+    "A changed IGDB identity cannot inherit the previous record without new playtime.");
+var changedIdentity = app.Load();
+changedIdentity.Single(g => g.Id == "local-original").TotalPlaytimeMinutes = 7;
+changedIdentity.Single(g => g.Id == "local-original").LastPlayed = new DateTime(2025, 12, 6, 12, 0, 0);
+app.Save(changedIdentity);
+Check(app.History().Single(h => h.IgdbId == 303).TotalPlaytimeMinutes == 7 &&
+    app.History().Single(h => h.IgdbId == 101).TotalPlaytimeMinutes == 70,
+    "The new IGDB identity must have its own record.");
 var split = app.Load();
 split.Single(g => g.Id == "local-original").IgdbId = 404;
 split.Add(new() { Id = "other", Name = "Same title", Path = "other.exe", IgdbId = 303 });
 app.Save(split);
-Check(app.History().Single(h => h.IgdbId == 303).Id == originalHistoryId,
-    "A catalog ID still present in the library cannot lose its history to a reassignment.");
+Check(app.History().Single(h => h.IgdbId == 303).LibraryGameKey == "other" &&
+    app.History().Single(h => h.IgdbId == 101).Id == originalHistoryId &&
+    app.Load().Single(g => g.Id == "local-original").TotalPlaytimeMinutes == 0,
+    "Reassigning a catalog ID cannot transfer its record to another local item.");
+
+// Regressão do Supermarket Simulator: o histórico legado tem SteamAppId, mas o
+// item local perdeu LocalSteamAppId. Reconciliar apenas pelo ID local criava uma
+// entrada nova a cada gravação e o sync somava todas elas.
+app.SelectUser("legacy-steam-history");
+app.SaveHistory(new()
+{
+    new() { Id = "legacy-steam-entry", Name = "Supermarket Simulator", SteamAppId = 2670630,
+        TotalPlaytimeMinutes = 492, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "entity-library", Name = "Supermarket Simulator", Path = "supermarket.exe",
+        TotalPlaytimeMinutes = 492, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+Check(app.History().Count == 1 && app.History().Single().LibraryGameKey == "entity-library",
+    "A legacy Steam history entry lost its library key and was duplicated on save.");
+Check(app.History().Single().TotalPlaytimeMinutes == 492,
+    "A legacy Steam history entry changed playtime during reconciliation.");
+app.Save(app.Load());
+app.Save(app.Load());
+Check(app.History().Count == 1 && app.History().Single().TotalPlaytimeMinutes == 492,
+    "Repeated library saves inflated or duplicated legacy Steam playtime.");
+
+app.SelectUser("deleted-steam-name");
+app.SaveHistory(new()
+{
+    new() { Id = "deleted-steam-entry", Name = "Marvel Rivals", SteamAppId = 111,
+        LibraryGameKey = "deleted-item", TotalPlaytimeMinutes = 10000 }
+});
+app.Save(new() { new() { Id = "new-homonym", Name = "Marvel Rivals", Path = "zelda.exe" } });
+Check(app.Load().Single().TotalPlaytimeMinutes == 0 &&
+    app.History().Single() is { LibraryGameKey: "deleted-item", SteamAppId: 111, TotalPlaytimeMinutes: 10000 },
+    "A new homonym inherited a deleted game's confirmed Steam history.");
+
+app.SelectUser("legacy-steam-confirmed");
+app.SaveHistory(new()
+{
+    new() { Id = "confirmed-entry", Name = "Supermarket Simulator", SteamAppId = 2670630,
+        IgdbId = 274920, TotalPlaytimeMinutes = 492, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "confirmed-library", Name = "Supermarket Simulator", IgdbId = 274920, Path = "supermarket.exe",
+        TotalPlaytimeMinutes = 492, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+Check(app.History().Count == 1 && app.History().Single().LibraryGameKey == "confirmed-library" &&
+    app.History().Single().TotalPlaytimeMinutes == 492,
+    "An IGDB-confirmed game did not reuse its legacy Steam history entry.");
+Check(app.Load().Single().LocalSteamAppId == 2670630,
+    "A legacy Steam identity in history was not restored to the local item.");
+app.Save(app.Load());
+Check(app.History().Count == 1 && app.History().Single().TotalPlaytimeMinutes == 492,
+    "An IGDB-confirmed game duplicated its history after a second save.");
+
+app.SelectUser("rename-confirmed");
+app.SaveHistory(new()
+{
+    new() { Id = "rename-entry", Name = "Supermarket Simulator", SteamAppId = 2670630,
+        IgdbId = 274920, LibraryGameKey = "rename-library", TotalPlaytimeMinutes = 492,
+        LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "rename-library", Name = "Supermarket Simulator", IgdbId = 274920, Path = "supermarket.exe",
+        TotalPlaytimeMinutes = 492, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+var renameGame = app.Load().Single();
+renameGame.Name = "Supermarket Simulator Renamed";
+app.Rename(renameGame, "Supermarket Simulator");
+app.Save([renameGame]);
+Check(app.History().Count == 1 && app.History().Single() is
+    { Name: "Supermarket Simulator Renamed", TotalPlaytimeMinutes: 492, SteamAppId: 2670630,
+      IgdbId: 274920, LibraryGameKey: "rename-library" },
+    "Renaming an IGDB-confirmed game split or erased its legacy Steam history.");
+app.Save([renameGame]);
+Check(app.History().Count == 1 && app.History().Single().TotalPlaytimeMinutes == 492,
+    "A renamed game duplicated its history after a second save.");
+
+app.SelectUser("identity-change-igdb");
+app.SaveHistory(new()
+{
+    new() { Id = "identity-old", Name = "Marvel Rivals", IgdbId = 111, LibraryGameKey = "identity-item",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "identity-item", Name = "Marvel Rivals", IgdbId = 111, Path = "marvel.exe",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+var identity = app.Load().Single();
+identity.IgdbId = 222;
+identity.Name = "Zelda";
+app.Save([identity]);
+Check(app.Load().Single().TotalPlaytimeMinutes == 0,
+    "A changed IGDB identity inherited the previous game's playtime.");
+Check(app.History().Single() is { IgdbId: 111, TotalPlaytimeMinutes: 10000, LibraryGameKey: "" },
+    "The old IGDB record was rewritten or lost when the identity changed.");
+identity = app.Load().Single();
+identity.TotalPlaytimeMinutes = 5;
+identity.LastPlayed = new DateTime(2025, 12, 6, 12, 0, 0);
+app.Save([identity]);
+Check(app.History().Count == 2 &&
+    app.History().Single(h => h.IgdbId == 222).TotalPlaytimeMinutes == 5 &&
+    app.History().Single(h => h.IgdbId == 111).TotalPlaytimeMinutes == 10000,
+    "The new IGDB identity did not start its own record.");
+identity = app.Load().Single();
+identity.IgdbId = 111;
+app.Save([identity]);
+Check(app.Load().Single().TotalPlaytimeMinutes == 10000 &&
+    app.History().Single(h => h.IgdbId == 111).LibraryGameKey == "identity-item" &&
+    app.History().Single(h => h.IgdbId == 222).TotalPlaytimeMinutes == 5,
+    "Switching back did not restore each IGDB record independently.");
+
+app.SelectUser("identity-change-steam");
+app.SaveHistory(new()
+{
+    new() { Id = "steam-old", Name = "Marvel Rivals", SteamAppId = 111, LibraryGameKey = "steam-item",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "steam-item", Name = "Marvel Rivals", LocalSteamAppId = 111, Path = "marvel.exe",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+var steamIdentity = app.Load().Single();
+steamIdentity.LocalSteamAppId = 222;
+steamIdentity.Name = "Zelda";
+app.Save([steamIdentity]);
+Check(app.Load().Single().TotalPlaytimeMinutes == 0,
+    "A changed Steam identity inherited the previous game's playtime.");
+Check(app.History().Single() is { SteamAppId: 111, TotalPlaytimeMinutes: 10000, LibraryGameKey: "" },
+    "The old Steam record was rewritten or lost when the identity changed.");
+steamIdentity = app.Load().Single();
+steamIdentity.TotalPlaytimeMinutes = 5;
+steamIdentity.LastPlayed = new DateTime(2025, 12, 6, 12, 0, 0);
+app.Save([steamIdentity]);
+Check(app.History().Count == 2 &&
+    app.History().Single(h => h.SteamAppId == 222).TotalPlaytimeMinutes == 5 &&
+    app.History().Single(h => h.SteamAppId == 111).TotalPlaytimeMinutes == 10000,
+    "The new Steam identity did not start its own record.");
+steamIdentity = app.Load().Single();
+steamIdentity.LocalSteamAppId = 111;
+app.Save([steamIdentity]);
+Check(app.Load().Single().TotalPlaytimeMinutes == 10000 &&
+    app.History().Single(h => h.SteamAppId == 111).LibraryGameKey == "steam-item" &&
+    app.History().Single(h => h.SteamAppId == 222).TotalPlaytimeMinutes == 5,
+    "Switching back did not restore each Steam record independently.");
+
+app.SelectUser("dual-identity-merge");
+app.SaveHistory(new()
+{
+    new() { Id = "dual-steam", Name = "Supermarket Simulator", SteamAppId = 2670630,
+        LibraryGameKey = "dual-item", TotalPlaytimeMinutes = 492,
+        LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) },
+    new() { Id = "dual-igdb", Name = "Supermarket Simulator", IgdbId = 274920,
+        LibraryGameKey = "dual-item", TotalPlaytimeMinutes = 300,
+        LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "dual-item", Name = "Supermarket Simulator", IgdbId = 274920,
+        Path = "supermarket.exe", TotalPlaytimeMinutes = 492,
+        LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+Check(app.History().Count == 1 &&
+    app.History().Single() is { SteamAppId: 2670630, IgdbId: 274920, TotalPlaytimeMinutes: 492,
+        LibraryGameKey: "dual-item" },
+    "Compatible Steam and IGDB records were not unified into one identity.");
+Check(app.Load().Single() is { LocalSteamAppId: 2670630, IgdbId: 274920, TotalPlaytimeMinutes: 492 },
+    "A unified identity did not restore both IDs to the local item.");
+
+app.SelectUser("identity-steam-to-igdb");
+app.SaveHistory(new()
+{
+    new() { Id = "s2i-old", Name = "Marvel Rivals", SteamAppId = 111, LibraryGameKey = "s2i-item",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+app.Save(new()
+{
+    new() { Id = "s2i-item", Name = "Marvel Rivals", LocalSteamAppId = 111, Path = "marvel.exe",
+        TotalPlaytimeMinutes = 10000, LastPlayed = new DateTime(2025, 12, 4, 18, 0, 0) }
+});
+var steamToIgdb = app.Load().Single();
+steamToIgdb.LocalSteamAppId = 0;
+steamToIgdb.IgdbId = 222;
+steamToIgdb.Name = "Zelda";
+app.Save([steamToIgdb]);
+Check(app.Load().Single().TotalPlaytimeMinutes == 0,
+    "Changing Steam to IGDB inherited the previous game's playtime.");
+Check(app.History().Single() is { SteamAppId: 111, TotalPlaytimeMinutes: 10000, LibraryGameKey: "" },
+    "The old Steam record was reattached after changing to IGDB.");
+steamToIgdb = app.Load().Single();
+steamToIgdb.TotalPlaytimeMinutes = 3;
+steamToIgdb.LastPlayed = new DateTime(2025, 12, 7, 12, 0, 0);
+app.Save([steamToIgdb]);
+Check(app.History().Count == 2 &&
+    app.History().Single(h => h.IgdbId == 222).TotalPlaytimeMinutes == 3 &&
+    app.History().Single(h => h.SteamAppId == 111).TotalPlaytimeMinutes == 10000,
+    "The new IGDB identity received the old Steam hours.");
+
+app.SelectUser("rename-cross-identity");
+app.SaveHistory(new()
+{
+    new() { Id = "cross-marvel", Name = "Marvel Rivals", SteamAppId = 111, LibraryGameKey = "cross-marvel-item",
+        TotalPlaytimeMinutes = 10000 },
+    new() { Id = "cross-zelda", Name = "Zelda", IgdbId = 222, LibraryGameKey = "cross-zelda-item",
+        TotalPlaytimeMinutes = 5 }
+});
+app.Save(new()
+{
+    new() { Id = "cross-marvel-item", Name = "Marvel Rivals", LocalSteamAppId = 111, TotalPlaytimeMinutes = 10000 },
+    new() { Id = "cross-zelda-item", Name = "Zelda", IgdbId = 222, TotalPlaytimeMinutes = 5 }
+});
+var crossLibrary = app.Load();
+var crossZelda = crossLibrary.Single(game => game.Id == "cross-zelda-item");
+crossZelda.Name = "Marvel Rivals";
+app.Rename(crossZelda, "Zelda");
+app.Save(crossLibrary);
+Check(app.History().Single(h => h.SteamAppId == 111).TotalPlaytimeMinutes == 10000 &&
+    app.History().Single(h => h.IgdbId == 222) is { TotalPlaytimeMinutes: 5, Name: "Marvel Rivals", LibraryGameKey: "cross-zelda-item" },
+    "Renaming a confirmed game absorbed another identity's history.");
+
+app.SelectUser("rename-without-identity");
+app.SaveHistory(new()
+{
+    new() { Id = "orphan-marvel", Name = "Marvel Rivals", SteamAppId = 111, TotalPlaytimeMinutes = 10000 }
+});
+app.Save(new() { new() { Id = "unknown-item", Name = "Zelda", Path = "zelda.exe", TotalPlaytimeMinutes = 5 } });
+var unknown = app.Load().Single();
+unknown.Name = "Marvel Rivals";
+app.Rename(unknown, "Zelda");
+app.Save([unknown]);
+Check(app.History().Single(h => h.SteamAppId == 111).TotalPlaytimeMinutes == 10000 &&
+    app.Load().Single().TotalPlaytimeMinutes == 5,
+    "An unidentified game stole a confirmed game's hours by renaming.");
+
+app.SelectUser("restore-history-identity");
+app.SaveHistory(new()
+{
+    new() { Id = "restore-entry", Name = "Marvel Rivals", IgdbId = 111, LibraryGameKey = "restore-item",
+        TotalPlaytimeMinutes = 42 }
+});
+app.Save(new() { new() { Id = "restore-item", Name = "Marvel Rivals", Path = "marvel.exe" } });
+Check(app.Load().Single() is { IgdbId: 111, TotalPlaytimeMinutes: 42 },
+    "A confirmed history identity was not restored to the local item.");
+
+app.SelectUser("duplicate-library-rows");
+app.Save(new()
+{
+    new() { Id = "duplicate-a", Name = "Shared Steam title", LocalSteamAppId = 99001,
+        TotalPlaytimeMinutes = 100, LastPlayed = new DateTime(2025, 12, 5, 12, 0, 0) },
+    new() { Id = "duplicate-b", Name = "Shared Steam title", LocalSteamAppId = 99001,
+        TotalPlaytimeMinutes = 100, LastPlayed = new DateTime(2025, 12, 5, 12, 0, 0) }
+});
+Check(app.History().Single().TotalPlaytimeMinutes == 100,
+    "Duplicate library rows of the same game were summed into playtime.");
+app.SelectUser("changed-command");
+app.Save([new() { Id="game-slot", Path="old.exe", IgdbId=888, Name="Local", TotalPlaytimeMinutes=600000, LastPlayed=new DateTime(2025,10,8) }]);
+var changedCommand = app.Load().Single();
+changedCommand.LaunchCommand = "other.exe";
+changedCommand.Name = "New";
+app.Save([changedCommand]);
+Check(app.Load().Single() is { TotalPlaytimeMinutes:0, IgdbId:0, StatisticsKey.Length:>0 } &&
+    app.History().Single() is { TotalPlaytimeMinutes:600000, IgdbId:888, LibraryGameKey:"" }, "Changing executable must detach the old record");
+var cleanSlot = app.Load().Single();
+cleanSlot.TotalPlaytimeMinutes=12;
+app.Save([cleanSlot]);
+app.Save(app.Load());
+Check(app.History().Count==2 && app.History().Single(h=>h.LibraryGameKey=="game-slot").TotalPlaytimeMinutes==12,
+    "A later save brought back the previous executable's hours");
 app.SelectUser("rom-icons");
 app.Save(new() { new() { Name = "ROM", Path = "game.nsp", RomPath = "game.nsp", EmulatorId = "eden",
     Source = "emulator", IconBase64 = "generic", LogoImage = "manual.png", IgdbId = 991, TotalPlaytimeMinutes = 14 } });
@@ -165,6 +448,7 @@ namespace Doorpi
         }
         public List<GameHistoryEntry> History() => LoadGameHistory();
         public void SaveHistory(List<GameHistoryEntry> history) => SaveGameHistory(history);
+        public void Rename(GameModel game, string oldName) => RenameGameHistoryEntry(currentUserId, game, oldName, game.Name);
         public void SaveArt(List<GameModel> games, GameModel item) => SaveGameArtwork(games, item);
         public void SaveRelated(List<GameModel> games, string path, string content, long revision)
             => SaveGames(games, new Dictionary<string, string?> { [path] = content }, new Dictionary<string, long> { [path] = revision });

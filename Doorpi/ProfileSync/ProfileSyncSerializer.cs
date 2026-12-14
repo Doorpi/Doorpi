@@ -214,6 +214,7 @@ public static class ProfileSyncSerializer
             {
                 GameKey = game.GameKey ?? "",
                 SteamAppId = game.SteamAppId,
+                IgdbId = game.IgdbId,
                 Name = game.Name ?? "",
                 TotalPlaytimeSeconds = Math.Max(0, game.TotalPlaytimeSeconds),
                 LastSessionSeconds = Math.Max(0, game.LastSessionSeconds),

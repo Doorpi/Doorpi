@@ -16,6 +16,10 @@
     document.addEventListener('error', event => {
         const img = event.target;
         if (!(img instanceof HTMLImageElement)) return;
+        if (img.closest('[data-retro-game] .nav-profile-game-art')) {
+            img.remove();
+            return;
+        }
         if (img.closest('.nav-trophy-art')) {
             const url = new URL(img.src);
             if (url.hostname === 'cdn.cloudflare.steamstatic.com') {
@@ -38,10 +42,6 @@
             postToHost?.({ action: 'steamGameHeader', appId: id });
         }
     }, true);
-    function _steamConnectPayload() {
-        const keys=['export','exporting','identifying','saving','unavailable','captureError','changed','openError','title'];
-        return {action:'steamConnect',texts:Object.fromEntries(keys.map(key=>[key,_t('steam.'+key)]))};
-    }
     function _steamView(requestStatus = true) {
         const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
         if (_steamProfileView.profileId !== profileId) {
@@ -149,8 +149,8 @@
     function _steamSummaryMarkup(showPlatinum=true) {
         const state = _steamView();
         const value = count => count == null ? '—' : Math.max(0,Number(count)||0).toLocaleString();
-        return `<div class="nav-achievement-summary" title="${_t('steam.medalsNote')}" aria-label="${_t('steam.steamAchievements')}">
-            ${showPlatinum?`<span class="nav-medal nav-medal-platinum" title="${_t('steam.platinumTitle')}">${_trophySvg('platinum')}<strong>${value(state.completedGames)}</strong><small>${_t('steam.platinum')}</small></span>`:''}
+        return `<div class="nav-achievement-summary" title="${_t('steam.medalsNote')}" aria-label="${_t('steam.achievements')}">
+            ${showPlatinum?`<span class="nav-medal nav-medal-platinum" title="${_t('steam.platinumTitle')}">${_trophySvg('platinum')}<strong>${value((state.completedGames ?? 0)+(state.retroCompleted || 0))}</strong><small>${_t('steam.platinum')}</small></span>`:''}
             ${Object.entries(_steamMedalNames()).map(([key,name])=>`<span class="nav-medal nav-medal-${key}" title="${name}"><i>${_trophySvg(key)}</i><strong>${value(state.medals?.[key])}</strong><small>${name}</small></span>`).join('')}</div>`;
     }
 
@@ -163,10 +163,23 @@
         if (key === 'unknown') return _t('steam.medalUnknown');
         return _steamMedalNames()[key]+' · '+Number(percent).toLocaleString(undefined,{maximumFractionDigits:2})+_t('steam.players');
     }
-    function _requestSteamAchievements(appId, offset = 0) {
+    function _acceptRetroTrophyItems(data) {
+        const appId = 'retro:'+data.gameId;
+        if (appId!==_steamAchievementGame || data.profileId!==_steamView(false).profileId ||
+            data.requestId!==String(_steamAchievementRequest)) return;
+        const all = data.items || [];
+        const previous = _steamAchievementDetail?.items || [];
+        const focused = document.activeElement?.dataset.retroTrophy;
+        const index = focused ? all.findIndex(item=>String(item.ApiName)===focused) : -1;
+        const limit = Math.max(40,previous.length,index+1);
+        _acceptSteamPresentation({...data, type:'steamProfileAchievements', appId,
+            error:data.items ? '' : _t('steam.loadError'), total:all.length, restoreIndex:index,
+            items:all.slice(0,limit), remaining:all.slice(limit)});
+    }
+    function _requestSteamAchievements(appId, offset = 0, refresh = false) {
         _steamAchievementGame = appId;
         _steamAchievementOffset = offset;
-        if (!offset) _steamAchievementDetail = null;
+        if (!offset && !refresh) _steamAchievementDetail = null;
         const pendingId = ++_steamAchievementRequest;
         if (offset && _steamAchievementDetail?.remaining) {
             const detail = _steamAchievementDetail;
@@ -176,8 +189,11 @@
             return;
         }
         if (_steamAchievementDetail) _steamAchievementDetail.pending = true;
-        postToHost?.({ action:'steamProfileAchievements', appId, offset, requestId:String(pendingId) });
         const request = _steamAchievementRequest, profile = _steamView().profileId;
+        if (typeof appId === 'string') {
+            postToHost?.({action:'retroTrophyItems', profileId:profile,
+                gameId:Number(appId.slice('retro:'.length)), requestId:String(pendingId)});
+        } else postToHost?.({ action:'steamProfileAchievements', appId, offset, requestId:String(pendingId) });
         setTimeout(()=>{
             if(request!==_steamAchievementRequest || profile!==_steamView().profileId || (_steamAchievementDetail && !_steamAchievementDetail.pending)) return;
             _acceptSteamPresentation({type:'steamProfileAchievements',profileId:profile,requestId:String(request),appId,items:[],error:_t('steam.loadError')});
@@ -191,13 +207,20 @@
             if (!Array.isArray(data.achievementIndex)) return;
 
             state.games = data.achievementIndex;
+            const retroChanged = Array.isArray(data.retroIndex) &&
+                JSON.stringify(state.retroIndex || []) !== JSON.stringify(data.retroIndex);
+            if (retroChanged) {
+                state.retroIndex = data.retroIndex;
+                state.retroEarned = data.retroIndex.reduce((sum,game)=>sum+game.unlocked,0);
+                state.retroCompleted = data.retroIndex.filter(game=>game.total>0 && game.total===game.unlocked).length;
+            }
             for (const key of ['achievementCount','completedGames','achievementGames','medals','gameCount'])
                 state[key] = data[key];
             const view = document.querySelector('.nav-achievements-profile');
-            view?.refreshTrophies?.(data);
+            view?.refreshTrophies?.(data,retroChanged);
             document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
             document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
-            for (const [tier,count] of Object.entries({...state.medals,platinum:state.completedGames})) {
+            for (const [tier,count] of Object.entries({...state.medals,platinum:(state.completedGames || 0)+(state.retroCompleted || 0)})) {
                 for (const value of document.querySelectorAll('.nav-achievement-summary .nav-medal-'+tier+' strong')) {
                     const text = Number(count || 0).toLocaleString();
                     if (value.textContent!==text) value.textContent=text;
@@ -207,8 +230,7 @@
         }
         if (data.type === 'steamProfileStatus') {
             const summaryChanged = ['achievementCount','completedGames','achievementGames','gameCount'].some(key => data[key] != null && data[key] !== state[key]);
-            if (!data.busy) state.userRequestedSync = false;
-            for (const key of ['hasKey','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
+            for (const key of ['linked','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
                 if (data[key] != null) state[key] = data[key];
             window._refreshSteamProfileSyncUi?.();
             if (Array.isArray(data.achievementIndex)) {
@@ -246,7 +268,7 @@
             }
             const active = document.activeElement;
             const enterTrophies = active?.dataset.enterTrophies === data.requestId && data.type === 'steamProfileAchievements' && data.items?.length;
-            const focusKey = enterTrophies ? 'trophy-0' : active?.dataset.steamFocus;
+            const focusKey = enterTrophies ? 'trophy-0' : data.restoreIndex>=0 ? 'trophy-'+data.restoreIndex : active?.dataset.steamFocus;
             const gameScroll = document.querySelector('.nav-achievement-game-list')?.scrollTop || 0;
             const detailScroll = document.querySelector('.nav-achievement-detail-list')?.scrollTop || 0;
             _renderContent('profile');
@@ -258,6 +280,7 @@
                 if (index >= 0) _contentIdx = index;
                 _contentIdx = Math.max(0,Math.min(_contentIdx,_contentItems.length-1));
                 _updateContentFocus();
+                if (data.restoreIndex>=0 && details) _revealInsideScrollContainer(_contentItems[_contentIdx],details,12,true);
             }
         }
     }
@@ -272,24 +295,36 @@
             ? 'https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/'+Number(appId)+'/'+item.IconFile : '';
     }
     function _steamTrophyCard(item,index) {
+        const retro = typeof _steamAchievementGame === 'string';
         const tier = _steamTier(item.GlobalUnlockPercent);
-        const src = trophyImage(item, _steamAchievementGame);
+        const src = !retro && trophyImage(item, _steamAchievementGame);
         const art = src ? '<img loading="'+(index < 6 ? 'eager' : 'lazy')+'" decoding="async" alt="" src="'+_esc(src)+'">' : '';
         const date = item.Unlocked && item.UnlockTimeUnix > 0 ? ' · '+new Date(item.UnlockTimeUnix*1000).toLocaleDateString() : '';
-        return `<article class="nav-achievement-item nav-medal-${tier}${item.Unlocked?' is-unlocked':''}" tabindex="-1" data-steam-focus="trophy-${index}">
+        const population = retro && Number.isInteger(item.NumDistinctPlayers) && item.NumDistinctPlayers > 0 &&
+            Number.isInteger(item.NumAwarded) && item.NumAwarded >= 0 && item.NumAwarded <= item.NumDistinctPlayers
+            ? item.NumAwarded.toLocaleString() + '/' + item.NumDistinctPlayers.toLocaleString() : '';
+        const points = retro && Number.isInteger(item.RetroPoints) && item.RetroPoints > 0
+            ? item.RetroPoints.toLocaleString() + ' RetroPoints' : '';
+        const context = [population,points].filter(Boolean).join(' · ');
+        const caption = _steamMedal(item.GlobalUnlockPercent) + (context ? '<br>' + context : '');
+        return `<article class="nav-achievement-item nav-medal-${tier}${item.Unlocked?' is-unlocked':''}" tabindex="-1" data-steam-focus="trophy-${index}" ${retro ? 'data-retro-trophy="'+Number(item.ApiName)+'"' : ''}>
             <span class="nav-trophy-art">${_trophySvg(tier)}${art}</span>
-            <small>${_steamMedal(item.GlobalUnlockPercent)}</small><h4>${_esc(item.Name)}</h4>
+            <small>${caption}</small><h4>${_esc(item.Name)}</h4>
             ${item.Description ? '<p>'+_esc(item.Description)+'</p>' : ''}
-            <small>${_t(item.Unlocked?'steam.unlocked':'steam.locked')}${date}</small></article>`;
+            <small>${_t(item.Unlocked?'steam.unlocked':'steam.locked')}${item.Hardcore ? ' · Hardcore' : ''}${date}</small></article>`;
     }
     function _loadMoreTrophies() {
         const detail = _steamAchievementDetail;
         if (detail && !detail.pending && !detail.error && detail.items.length < detail.total)
             _requestSteamAchievements(_steamAchievementGame,detail.items.length);
     }
-    function _bindSteamFocus(item,index) {
-        item.addEventListener('mouseenter',() => {
-            _contentIdx=_contentItems.indexOf(item);
+    function _bindSteamFocus(item) {
+        // A stationary pointer may enter a different card when the controller scrolls the list.
+        item.addEventListener('pointermove',event => {
+            if ((!event.movementX && !event.movementY) || document.activeElement===item) return;
+            const index = _contentItems.indexOf(item);
+            if (index < 0) return;
+            _contentIdx=index;
             _setTopbarFocus(false);
         });
     }
@@ -297,53 +332,45 @@
         const rows = new Map();
         for (const game of state.games) {
             const key = 'steam:'+game.AppId;
-            rows.set(key,{key, name:game.Name, minutes:game.PlaytimeMinutes || 0, lastPlayed:(game.LastPlayedUnix || 0)*1000, steam:game});
+            const previous = rows.get(key);
+            rows.set(key,{key, name:game.Name, minutes:Math.max(previous?.minutes || 0,game.PlaytimeMinutes || 0),
+                lastPlayed:Math.max(previous?.lastPlayed || 0,(game.LastPlayedUnix || 0)*1000), steam:game});
         }
-        const byPath = new Map(state.games.filter(g=>g.libraryPath).map(g=>[g.libraryPath.toLowerCase(),'steam:'+g.AppId]));
-        // History can win the playtime ranking and carry only its own entity ID.
-        // Recover the path from the registered installation for an unambiguous name.
-        const byHistoryKey = new Map();
-        const normalizedName = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-        for (const game of state.games) {
-            const historyKey='name:'+normalizedName(game.Name);
-            const key='steam:'+game.AppId;
-            byHistoryKey.set(historyKey,byHistoryKey.has(historyKey) && byHistoryKey.get(historyKey)!==key ? null : key);
-        }
-        for (const installed of _menuData.games || []) {
-            const historyKey = 'name:'+normalizedName(installed.Name);
-            const catalogKey = byPath.get(String(installed.Path || '').toLowerCase()) || null;
-            if (!byHistoryKey.has(historyKey)) byHistoryKey.set(historyKey,catalogKey);
-            else if (byHistoryKey.get(historyKey)!==catalogKey) byHistoryKey.set(historyKey,null);
-        }
-        for (const [libraryKey,item] of library) {
-            if (/^Steam \d+$/.test(item.Name || '') && !rows.has(libraryKey)) continue;
-            const key = byPath.get(String(item.Path || item.Id || '').toLowerCase()) || byHistoryKey.get(libraryKey) || libraryKey;
-            if (state.openGame === libraryKey) state.openGame = key;
+        for (const [key,item] of library) {
+            if (/^Steam \d+$/.test(item.Name || '') && !rows.has(key)) continue;
             const row = rows.get(key) || {key,name:item.Name};
             row.minutes = Math.max(row.minutes || 0,Number(item.TotalPlaytimeMinutes) || 0);
             row.lastPlayed = Math.max(row.lastPlayed || 0,Date.parse(item.LastPlayed) || 0);
             row.banner = item.ProfileBannerLocalImage || item.ProfileBannerImageUrl;
             row.art = item.GridHorizontalStaticImage || item.HistoryHorizontalLocalImage || item.GridHorizontalImage || item.HistoryHorizontalImageUrl || item.GridStaticImage || item.GridImage;
-            const historyMatch = (_menuData.history || []).find(history =>
-                history?.Name && String(history.Name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() ===
-                    String(item.Name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+            const historyMatch = item.profileHistory;
             if (historyMatch) {
                 row.historyId = historyMatch.Id || '';
                 row.historyName = historyMatch.Name;
             }
             rows.set(key,row);
         }
+        // A RetroAchievements game can have the same numeric ID or title as an unrelated Steam edition.
+        for (const retro of state.retroIndex || []) {
+            const key = 'retro:'+retro.id;
+            const art = /^https:\/\//i.test(retro.art || '') ? retro.art : '';
+            rows.set(key,{key,retro,art,name:retro.name,minutes:0,lastPlayed:0});
+        }
         const score = row => {
             if (state.gameOrder === 'recent') return row.lastPlayed;
             if (state.gameOrder === 'hours') return row.minutes;
-            return row.steam?.unlocked || 0;
+            return row.retro?.unlocked || row.steam?.unlocked || 0;
         };
         return [...rows.values()].sort((a,b) => score(b)-score(a) || b.minutes-a.minutes || a.name.localeCompare(b.name));
     }
     function _gameProgress(row) {
-        const game = row.steam;
+        const game = row.retro || row.steam;
         if (!game?.total) return _t('steam.noTrophies');
         return _t('steam.progress','',game.unlocked,game.total)+' · '+_t('steam.remaining','',game.total-game.unlocked);
+    }
+    function _retroSource(game) {
+        const mastery = game.total>0 && game.hardcore===game.total;
+        return 'RetroAchievements · '+_esc(game.system || '')+(mastery ? ' · '+_t('steam.retroMastery') : '');
     }
     function _gameTiers(game) {
         if (!game?.total) return '';
@@ -358,11 +385,13 @@
         return row.art || (row.steam ? 'https://cdn.cloudflare.steamstatic.com/steam/apps/'+Number(row.steam.AppId)+'/header.jpg' : '');
     }
     function _profileGameRow(row,index,fmtSeconds) {
-        const game = row.steam;
+        const game = row.retro || row.steam;
         const art = _profileGameArt(row);
-        return `<button class="nav-achievement-game" data-game-row="${index}" ${game?'data-steam-game="'+Number(game.AppId)+'"':''} ${row.historyName?`data-history-game-name="${_esc(row.historyName)}" data-history-game-id="${_esc(row.historyId || '')}"`:''} data-steam-focus="${_esc(row.key)}" tabindex="-1">
-            <span class="nav-profile-game-art" aria-hidden="true"><i>${_esc(row.name.trim().slice(0,2).toLocaleUpperCase())}</i>${art?'<img loading="lazy" alt="" src="'+_esc(art)+'">':''}</span>
-            <span class="nav-profile-game-title"><strong>${_esc(row.name)}</strong><small>${row.minutes?fmtSeconds(row.minutes*60):_t('steam.zeroHours')}</small></span>
+        const source = row.retro ? _retroSource(row.retro) : row.minutes?fmtSeconds(row.minutes*60):_t('steam.zeroHours');
+        const retroArt = '<svg viewBox="0 0 88 48" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 2H80V6H84V42H80V46H8V42H4V6H8ZM10 8V40H78V8Z M20 14H28V20H34V28H28V34H20V28H14V20H20Z M53 24H61V32H53Z M64 16H72V24H64Z"/></svg>';
+        return `<button class="nav-achievement-game" data-game-row="${index}" ${row.retro ? 'data-retro-game="'+game.id+'"' : game?'data-steam-game="'+Number(game.AppId)+'"':''} ${row.historyName?`data-history-game-name="${_esc(row.historyName)}" data-history-game-id="${_esc(row.historyId || '')}"`:''} data-steam-focus="${_esc(row.key)}" tabindex="-1">
+            <span class="nav-profile-game-art" aria-hidden="true">${row.retro ? retroArt : '<i>'+_esc(row.name.trim().slice(0,2).toLocaleUpperCase())+'</i>'}${art?'<img loading="lazy" alt="" src="'+_esc(art)+'">':''}</span>
+            <span class="nav-profile-game-title"><strong>${_esc(row.name)}</strong><small>${source}</small></span>
             <span class="nav-game-progress" aria-label="${_gameProgress(row)}" title="${_gameProgress(row)}">${game?.total?`<b>${Math.floor(game.unlocked/game.total*100)}%</b><progress aria-hidden="true" max="${game.total}" value="${game.unlocked}"></progress>`:'—'}</span>
             <span class="nav-game-tier-list">${_gameTiers(game)}</span></button>`;
     }
@@ -373,9 +402,11 @@
         const rows = _profileGameRows(library,state);
         const selected = rows.find(row=>row.key===state.openGame);
         const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic']];
-        if (selected?.steam?.total && _steamAchievementGame !== selected.steam.AppId)
-            _requestSteamAchievements(selected.steam.AppId);
-        const detail = selected?.steam ? _steamAchievementDetail : null;
+        const selectedGame = selected?.retro || selected?.steam;
+        const selectedId = selected?.retro ? selected.key : selected?.steam?.AppId;
+        if (selectedGame?.total && _steamAchievementGame !== selectedId)
+            _requestSteamAchievements(selectedId);
+        const detail = selectedGame ? _steamAchievementDetail : null;
         const items = detail?.items || [];
         const orders = [['earned','steam.achievements'],['recent','steam.recentOrder'],['hours','steam.hoursOrder']];
         const sortOptions = `<div class="nav-game-sort" role="group" aria-label="${_t('steam.sortBy')}">
@@ -384,11 +415,11 @@
             <dialog class="nav-profile-sort-dialog" aria-label="${_esc(_t('steam.sortBy'))}"><h3>${_esc(_t('steam.sortBy'))}</h3>${sortOptions}</dialog>` : sortOptions;
         const back = '<button class="nav-back-btn" data-steam-focus="back" tabindex="-1">‹ '+_t('navGames')+'</button>';
         const content = selected ? `<section class="nav-achievement-details">
-            <header>${back}<div><h3>${_esc(selected.name)}</h3><p>${_gameProgress(selected)}${selected.steam?.total?' · '+_t(selected.steam.unlocked ? 'steam.earnedByRarity' : 'steam.rarestFirst'):''}</p></div><span class="nav-game-tier-list">${_gameTiers(selected.steam)}</span></header>
+            <header>${back}<div><h3>${_esc(selected.name)}</h3><p>${selected.retro ? _retroSource(selected.retro)+' · '+_t('steam.retroBase')+' · ' : ''}${_gameProgress(selected)}${selected.retro ? ' · '+selected.retro.hardcore+' Hardcore' : selected.steam?.total?' · '+_t(selected.steam.unlocked ? 'steam.earnedByRarity' : 'steam.rarestFirst'):''}</p></div><span class="nav-game-tier-list">${_gameTiers(selectedGame)}</span></header>
             <div class="nav-achievement-detail-list nav-profile-grid" aria-label="${_t('steam.list')}">
-            ${items.map(_steamTrophyCard).join('') || '<p class="nav-achievement-empty" role="status">'+_esc(detail?.error || (selected.steam?.total && !detail?_t('steam.loading'):_t('steam.noTrophies')))+'</p>'}</div>
+            ${items.map(_steamTrophyCard).join('') || '<p class="nav-achievement-empty" role="status">'+_esc(detail?.error || (selectedGame?.total && !detail?_t('steam.loading'):_t('steam.noTrophies')))+'</p>'}</div>
             ${items.length && detail.error?'<p role="status">'+_esc(detail.error)+'</p>':''}</section>`
-            : `<section class="nav-achievement-games"><header><div class="nav-steam-games-heading"><div><h3>${_t('steam.yourGames')}</h3><small id="navSteamGamesStatus" role="status" aria-live="polite"></small></div>${state.steamId?'':'<button data-steam-focus="connect" class="nav-icon-btn" tabindex="-1">'+_t('steam.connect')+'</button>'}</div>${compact?'':_steamSummaryMarkup()}${sortBar}</header>
+            : `<section class="nav-achievement-games"><header><div class="nav-steam-games-heading"><div><h3>${_t('steam.yourGames')}</h3><small id="navSteamGamesStatus" role="status" aria-live="polite"></small></div>${state.linked || state.retroIndex?.length?'':'<button data-steam-focus="connect" class="nav-icon-btn" tabindex="-1">'+_t('steam.connect')+'</button>'}</div>${compact?'':_steamSummaryMarkup()}${sortBar}</header>
             <div class="nav-steam-games-progress" id="navSteamGamesProgress" hidden><progress id="navSteamGamesProgressBar" max="100" value="0" aria-label="${_esc(_t('steam.syncProgress'))}"></progress><small id="navSteamGamesProgressHint"></small><span id="navSteamGamesFirstSyncHint" hidden>${_esc(_t('steam.firstSyncHint'))}</span></div>
             <div class="nav-achievement-game-list nav-profile-grid">${rows.map((row,i)=>_profileGameRow(row,i,fmtSeconds)).join('') || '<p class="nav-achievement-empty">'+_t('navGameHistoryEmpty')+'</p>'}</div></section>`;
         body.innerHTML = `<div class="nav-unified-profile nav-achievements-profile${entry==='standard'?' profile-standard':''}">
@@ -403,15 +434,16 @@
         window._refreshSteamProfileSyncUi = () => {
             const activeState = _steamView();
             const status = document.querySelector('#navSteamGamesStatus');
-            if (status) status.textContent = activeState.busy ? activeState.message || _t('steam.updating') : activeState.pending ? activeState.message || _t('steam.resumeHint') : '';
+            const isRunning = activeState.busy && activeState.phase !== 'authorizing';
+            if (status) status.textContent = activeState.phase === 'authorizing' ? _t('steam.waiting') :
+                isRunning ? _t('steam.syncing') : activeState.pending ? _t('steam.partialShort') : '';
             const progress = document.querySelector('#navSteamGamesProgress');
             const bar = document.querySelector('#navSteamGamesProgressBar');
             const hint = document.querySelector('#navSteamGamesProgressHint');
             const firstHint = document.querySelector('#navSteamGamesFirstSyncHint');
-            const isRunning = !!activeState.busy && !!activeState.userRequestedSync;
             if (progress) progress.hidden = !isRunning;
             if (bar) {
-                bar.value = Math.max(0, Math.min(100, Number(activeState.progressPercent) || 0));
+                bar.value = Math.max(0, Math.min(99, Number(activeState.progressPercent) || 0));
                 bar.classList.toggle('is-pending', !isRunning && !!activeState.pending);
             }
             if (hint) hint.textContent = activeState.progressTotal > 0
@@ -471,15 +503,45 @@
             const row = rows[Number(button.dataset.gameRow)];
             state.gameScroll = games.scrollTop;
             state.openGame = row.key;
-            if (row.steam?.total) _requestSteamAchievements(row.steam.AppId);
+            if (row.retro?.total) _requestSteamAchievements(row.key);
+            else if (row.steam?.total) _requestSteamAchievements(row.steam.AppId);
             _renderContent('profile');
             focus('back');
             _contentItems[_contentIdx].dataset.enterTrophies = String(_steamAchievementRequest);
         }; };
         body.querySelectorAll('[data-game-row]').forEach(bindGame);
         const profileView = body.querySelector('.nav-achievements-profile');
-        profileView.refreshTrophies = data => {
+        profileView.refreshTrophies = (data,retroChanged) => {
             const updated = _profileGameRows(library,state);
+            // A late cover is presentation data. Keep the existing row, focus and scroll.
+            if (retroChanged && updated.length === rows.length && updated.every((next,i) => {
+                const previous = rows[i];
+                if (previous.key !== next.key) return false;
+                if (!next.retro) return true;
+                const {art:a, igdbId:b, ...before} = previous.retro;
+                const {art:c, igdbId:d, ...after} = next.retro;
+                return JSON.stringify(before) === JSON.stringify(after);
+            })) retroChanged = false;
+            if (retroChanged && (games || selected?.retro)) {
+                if (dialog?.open) { dialog.dataset.refreshOnClose='true'; return; }
+                if (selected?.retro && updated.some(row=>row.key===selected.key)) {
+                    _requestSteamAchievements(selected.key,0,true);
+                    return;
+                }
+                const previous = _contentItems[_contentIdx];
+                const key = previous?.dataset.steamFocus;
+                const fallback = Math.max(0,rows.findIndex(row=>row.key===(selected?.key || key)));
+                state.gameScroll = games?.scrollTop ?? state.gameScroll;
+                closeDetail();
+                _renderContent('profile');
+                if (!_topbarFocus) {
+                    focus(!selected && _contentItems.some(item=>item.dataset.steamFocus===key)
+                        ? key : updated[Math.min(fallback,updated.length-1)]?.key || 'tab-gaming');
+                    const item = _contentItems[_contentIdx];
+                    if (item?.matches('[data-game-row]')) _revealInsideScrollContainer(item,item.parentElement,12,true);
+                }
+                return;
+            }
             for (const next of updated) {
                 const current = rows.find(row=>row.key===next.key || (row.historyId && row.historyId===next.historyId));
                 const button = current && games?.querySelector('[data-game-row="'+rows.indexOf(current)+'"]');
@@ -495,6 +557,17 @@
                     continue;
                 }
                 const old = current.steam, game = next.steam;
+                if (button && next.retro && current.art !== next.art) {
+                    const art = button.querySelector('.nav-profile-game-art');
+                    art.querySelector('img')?.remove();
+                    if (next.art) {
+                        const img = new Image();
+                        img.alt = '';
+                        img.loading = 'lazy';
+                        img.src = next.art;
+                        art.append(img);
+                    }
+                }
                 if (button && current.minutes!==next.minutes) button.querySelector('.nav-profile-game-title small').textContent=next.minutes?fmtSeconds(next.minutes*60):_t('steam.zeroHours');
                 Object.assign(current,next);
                 if (!game || (old?.AppId===game.AppId && old?.unlocked===game.unlocked && old?.total===game.total &&
@@ -612,7 +685,7 @@
             target = direction==='DOWN'?(content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content[0]):findSpatialCandidate(tabs,active,direction);
         } else if (active.hasAttribute('data-game-row')) {
             const games = active.parentElement.children;
-            const index = Number(active.dataset.gameRow);
+            const index = Array.prototype.indexOf.call(games,active);
             const columns = getComputedStyle(active.parentElement).gridTemplateColumns.split(' ').length;
             if (direction==='LEFT' && index%columns>0) target=games[index-1];
             if (direction==='RIGHT' && index%columns<columns-1) target=games[index+1];
@@ -639,7 +712,11 @@
             _updateContentFocus();
             const list=target.closest('.nav-profile-grid');
             if(list) {
-                const rapid = (direction==='UP' || direction==='DOWN') && (repeat || _libraryRapidNavigation);
+                // XInput can arrive as discrete key presses even while held. Do not queue smooth
+                // scrolling past the focused row when reversing direction or traversing many rows.
+                const now = performance.now();
+                const rapid = repeat || _libraryRapidNavigation || now - list.lastTrophyMove < 240;
+                list.lastTrophyMove = now;
                 _revealInsideScrollContainer(target,list,12,rapid);
             }
         }

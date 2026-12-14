@@ -8,9 +8,9 @@
                     if (!data.silent) window._refreshSteamAccountUi?.(data);
                 }
                 if (data.type === 'doorpiTrophiesChanged' && data.profileId === _steamProfileView.profileId) {
-                    postToHost?.({action:'steamProfileStatus',silent:true,openApp:_steamAchievementGame});
-
+                    postToHost?.({action:'steamProfileStatus',silent:true,openApp:Number.isInteger(_steamAchievementGame) ? _steamAchievementGame : 0});
                 }
+                if (data.type === 'retroTrophyItems') _acceptRetroTrophyItems(data);
                 if (data.type === 'steamGameHeader') acceptSteamHeader(data);
                 if (data.type === 'steamProfileAchievements') _acceptSteamPresentation(data);
 

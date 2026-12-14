@@ -10,14 +10,16 @@ public partial class MainWindow
         public bool Pending { get; set; }
         public string Account { get; set; } = "";
         public string Message { get; set; } = "";
+        public string Error { get; set; } = "";
         public string Phase { get; set; } = "";
         public int Current { get; set; }
         public int Total { get; set; }
         public int Percent { get; set; }
         public bool FirstSync { get; set; }
         public DateTimeOffset UpdatedUtc { get; set; }
+        public DateTimeOffset? RetryAt { get; set; }
+        public bool Personal { get; set; }
     }
-    private readonly HashSet<string> _steamResumeAttempts = new(StringComparer.OrdinalIgnoreCase);
     private sealed class SteamRefreshQueue
     {
         public string Account { get; set; } = "";
@@ -56,8 +58,19 @@ public partial class MainWindow
         try
         {
             string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
-            string account = SteamProfileStore.ReadConnectedAccount(directory);
-            if (string.IsNullOrEmpty(account) || !SteamProfileStore.HasKey(directory)) return;
+            var connection = TryReadSteamSession(directory);
+            string? account = connection?.SteamId;
+            bool personal = connection?.Personal == true;
+            var interval = TimeSpan.FromHours(personal ? 2 : 6);
+            if (string.IsNullOrEmpty(account)) return;
+            long sessionRevision = StateStorage.GetRevision(SteamProfileStore.SessionPath(directory));
+            var pending = ReadSteamOperation(directory);
+            if (pending?.Account == account && pending.Personal == personal && pending.Error == "personalKey") return;
+            if (pending?.Account == account && pending.Personal == personal && pending.RetryAt is { } retryAt && retryAt > DateTimeOffset.UtcNow)
+            {
+                ScheduleSteamRefresh(retryAt - DateTimeOffset.UtcNow);
+                return;
+            }
             if (IsGameplayBackgroundMode || _gameIsRunningAndDoorpiHidden || _gameIsMinimized || _steamImportGate.CurrentCount == 0)
             { ScheduleSteamRefresh(TimeSpan.FromSeconds(30)); return; }
             string path = Path.Combine(directory, "steam-refresh-queue.json");
@@ -65,21 +78,21 @@ public partial class MainWindow
             long generation = _themeProfileGeneration;
             var queue = ReadRefreshQueue(path, account);
             var now = DateTimeOffset.UtcNow;
-            bool full = now - queue.LastFull >= TimeSpan.FromDays(30);
-            if (!full && now - queue.LastDiscovery < TimeSpan.FromHours(6))
+            bool full = pending?.Pending == true && pending.Account == account || now - queue.LastFull >= TimeSpan.FromDays(7);
+            if (!full && now - queue.LastDiscovery < interval)
             {
-                ScheduleSteamRefresh(queue.LastDiscovery.AddHours(6) - now);
+                ScheduleSteamRefresh(queue.LastDiscovery + interval - now);
                 return;
             }
             bool success = false;
             using var request = JsonDocument.Parse(JsonSerializer.Serialize(new { account }));
             await TryHandleSteamProfileMessageAsync("steamImport", request.RootElement, ok => success = ok, !full);
-            if (owner != currentUserId || generation != _themeProfileGeneration) { ScheduleSteamRefresh(TimeSpan.FromSeconds(10)); return; }
+            if (!IsCurrentSession(owner, generation) || StateStorage.GetRevision(SteamProfileStore.SessionPath(directory)) != sessionRevision) { ScheduleSteamRefresh(TimeSpan.FromSeconds(10)); return; }
             if (!success) { ScheduleSteamRefresh(TimeSpan.FromMinutes(10)); return; }
             queue.LastDiscovery = now;
             if (full) queue.LastFull = now;
             StateStorage.WriteBatchIfRevision(new Dictionary<string,string?> { [path] = JsonSerializer.Serialize(queue) },
-                new Dictionary<string,long> { [path] = revision });
+                new Dictionary<string,long> { [path] = revision, [SteamProfileStore.SessionPath(directory)] = sessionRevision });
             ScheduleSteamRefresh(TimeSpan.FromSeconds(3));
         }
         catch (StorageConflictException) { ScheduleSteamRefresh(TimeSpan.FromSeconds(1)); }
@@ -90,48 +103,18 @@ public partial class MainWindow
         }
         finally { _steamRefreshRunning = false; }
     }
-    private void SaveSteamOperation(string directory, string account, bool pending, string message,
-        SteamImportProgressUpdate? progress = null, bool firstSync = false)
-        => StateStorage.WriteAllText(Path.Combine(directory, "steam-sync-operation.json"), JsonSerializer.Serialize(new SteamSyncOperation
-        {
-            Pending = pending, Account = account, Message = message, Phase = progress?.Phase ?? "",
-            Current = progress?.Current ?? 0, Total = progress?.Total ?? 0,
-            Percent = Math.Clamp(progress?.Percent ?? 0, 0, 100), FirstSync = firstSync,
-            UpdatedUtc = DateTimeOffset.UtcNow
-        }), keepBackup: false);
+    private static SteamSyncOperation? ReadSteamOperation(string directory)
+    {
+        string path = Path.Combine(directory, "steam-sync-operation.json");
+        if (!SteamProfileStore.HasSession(directory) || !StateStorage.Exists(path)) return null;
+        return JsonSerializer.Deserialize<SteamSyncOperation>(StateStorage.ReadAllText(path)) ??
+            throw new InvalidDataException("Sincronização Steam ilegível.");
+    }
+
     private void NotifySteamOperation(string owner, string message, bool pending)
         => PostProfileSyncMessage(new { type = "doorpiNotification", id = "steam-import-" + owner, category = "profile-sync", profileId = owner, title = pending ? "Sincronizando Steam" : "Sincronização Steam", message, persistent = true });
     private void ResumePendingSteamImport(string owner)
     {
-        ScheduleSteamRefresh(TimeSpan.FromSeconds(15));
-        if (string.IsNullOrWhiteSpace(owner) || !_steamResumeAttempts.Add(owner)) return;
-        string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
-        string path = Path.Combine(directory, "steam-sync-operation.json");
-        if (!StateStorage.Exists(path) || !SteamProfileStore.HasKey(directory)) return;
-        try
-        {
-            var operation = JsonSerializer.Deserialize<SteamSyncOperation>(StateStorage.ReadAllText(path));
-            if (operation?.Pending != true) return;
-            _ = Dispatcher.InvokeAsync(async () =>
-            {
-                await Task.Delay(2500);
-                if (currentUserId != owner) return;
-                long revision = StateStorage.GetRevision(path);
-                long generation = _themeProfileGeneration;
-                using var request = JsonDocument.Parse(JsonSerializer.Serialize(new { account = operation.Account }));
-                bool complete=false;
-                await TryHandleSteamProfileMessageAsync("steamImport", request.RootElement, ok=>complete=ok);
-                if (complete && currentUserId==owner && generation==_themeProfileGeneration)
-                {
-                    operation.Pending=false;
-                    operation.Phase="complete";
-                    operation.Percent=100;
-                    try { StateStorage.WriteBatchIfRevision(new Dictionary<string,string?>{[path]=JsonSerializer.Serialize(operation)},new Dictionary<string,long>{[path]=revision}); }
-                    catch(StorageConflictException) { }
-                }
-            });
-        }
-        catch (Exception exception) when (exception is IOException or JsonException)
-        { NotifySteamOperation(owner, "Não foi possível recuperar a sincronização. Solicite uma atualização manual.", false); }
+        if (!string.IsNullOrWhiteSpace(owner) && currentUserId == owner) ScheduleSteamRefresh(TimeSpan.FromSeconds(10));
     }
 }

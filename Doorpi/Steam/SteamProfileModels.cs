@@ -7,6 +7,12 @@ public sealed class SteamProfileData
 {
     [System.Text.Json.Serialization.JsonIgnore]
     public bool RetryRequired { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HiddenHours { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int[] PendingAppIds { get; set; } = [];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int[] CheckedLocalAppIds { get; set; } = [];
     public string SteamId { get; set; } = "";
     public string DisplayName { get; set; } = "";
     public string AvatarUrl { get; set; } = "";
@@ -90,13 +96,49 @@ public static class SteamProfileMerge
         return result;
     }
 
+    // The Doorpi ledger is a source in its own right. AppID namespaces the
+    // achievement definitions. Neither ownership nor a Steam login is required.
+    internal static List<SteamGameData> ProjectTrophies(
+        IReadOnlyDictionary<int, SteamGameData> localCatalogs,
+        IReadOnlyDictionary<string, long> ledger, SteamProfileData? profile)
+    {
+        var imported = (profile?.Games ?? []).ToDictionary(g => g.AppId);
+        var games = new List<SteamGameData>();
+        foreach (int app in localCatalogs.Keys.Concat(imported.Keys).Distinct())
+        {
+            var local = localCatalogs.GetValueOrDefault(app);
+            var remote = imported.GetValueOrDefault(app);
+            if (app <= 0 || local != null && local.AppId != app)
+                throw new InvalidDataException("Catálogo vinculado a outro jogo.");
+            var source = local ?? remote;
+            if (source == null || local == null && remote?.AchievementsCheckedUtc == null) continue;
+            var projection = new SteamGameData { AppId = app, Name = source.Name,
+                AchievementsCheckedUtc = source.AchievementsCheckedUtc ?? remote?.AchievementsCheckedUtc };
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in (local?.Achievements ?? []).Concat(remote?.Achievements ?? []))
+            {
+                if (item.AppId != 0 && item.AppId != app || string.IsNullOrWhiteSpace(item.ApiName))
+                    throw new InvalidDataException("Identidade da conquista inválida.");
+                if (!seen.Add(item.ApiName)) continue;
+                bool earned = ledger.TryGetValue(app + "/" + item.ApiName, out long timestamp);
+                projection.Achievements.Add(new() { AppId = app, ApiName = item.ApiName,
+                    Name = item.Name, Description = item.Description, IconUrl = item.IconUrl, IconFile = item.IconFile,
+                    GlobalUnlockPercent = item.GlobalUnlockPercent, Unlocked = earned, UnlockTimeUnix = timestamp });
+            }
+            games.Add(CombineDoorpiTrophies(projection, remote, false));
+        }
+        return games;
+    }
+
     internal static SteamGameData CombineDoorpiTrophies(SteamGameData game, SteamGameData? official, bool hasCurrentRarity)
     {
         if (official != null)
         {
+            if (game.AppId > 0 && game.AppId != official.AppId)
+                throw new InvalidDataException("Os catálogos pertencem a jogos diferentes.");
             game.AppId = official.AppId;
             if (official.Name.Length>0 && official.Name!=$"Steam {official.AppId}") game.Name = official.Name;
-            game.PlaytimeMinutes = official.PlaytimeMinutes;
+            game.PlaytimeMinutes = Math.Max(game.PlaytimeMinutes, official.PlaytimeMinutes);
             game.LastPlayedUnix = official.LastPlayedUnix;
             foreach (var item in official.Achievements)
             {

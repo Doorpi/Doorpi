@@ -287,6 +287,9 @@ window.AppStore = (() => {
                 return key == null ? undefined : (patch[key] ?? '');
             };
             if (patch.name || patch.Name) normalizedPatch.name = patch.name || patch.Name;
+            if (hasOwn('id') || hasOwn('Id')) normalizedPatch.id = firstPresent('id', 'Id') || id;
+            if (hasOwn('path') || hasOwn('Path')) normalizedPatch.path = firstPresent('path', 'Path');
+            if (hasOwn('launchUrl') || hasOwn('LaunchUrl')) normalizedPatch.launchUrl = firstPresent('launchUrl', 'LaunchUrl');
             if (hasOwn('staticVertical') || hasOwn('staticImageData') || hasOwn('GridStaticImage')) {
                 normalizedPatch.staticVertical = firstPresent('staticVertical', 'staticImageData', 'GridStaticImage');
             }
@@ -305,7 +308,7 @@ window.AppStore = (() => {
             if (hasOwn('iconBase64') || hasOwn('IconBase64')) normalizedPatch.iconBase64 = firstPresent('iconBase64', 'IconBase64');
             if (patch.assetQuery || patch.AssetQuery) normalizedPatch.assetQuery = patch.assetQuery || patch.AssetQuery;
             if (patch.url || patch.Url) normalizedPatch.url = patch.url || patch.Url;
-            if (patch.launchCommand || patch.LaunchCommand) normalizedPatch.launchCommand = patch.launchCommand || patch.LaunchCommand;
+            if (hasOwn('launchCommand') || hasOwn('LaunchCommand')) normalizedPatch.launchCommand = firstPresent('launchCommand', 'LaunchCommand');
             if (hasOwn('trailerSource') || hasOwn('TrailerSource')) normalizedPatch.trailerSource = firstPresent('trailerSource', 'TrailerSource');
             if (hasOwn('trailerType') || hasOwn('TrailerType')) normalizedPatch.trailerType = firstPresent('trailerType', 'TrailerType');
             if (hasOwn('totalPlaytimeMinutes') || hasOwn('TotalPlaytimeMinutes')) normalizedPatch.totalPlaytimeMinutes = Number(firstPresent('totalPlaytimeMinutes', 'TotalPlaytimeMinutes')) || 0;
@@ -324,6 +327,20 @@ window.AppStore = (() => {
 
             const target = item || pending;
             Object.assign(target, normalizedPatch);
+
+            const nextId = target.id || id;
+            if (item && nextId !== id) {
+                if (_state.featuredId[channel] === id) _state.featuredId[channel] = nextId;
+                if (_state.newIds.has(id)) {
+                    _state.newIds.delete(id);
+                    _state.newIds.add(nextId);
+                }
+                const artwork = _state.pendingArtwork[channel];
+                if (artwork?.has(id)) {
+                    artwork.set(nextId, artwork.get(id));
+                    artwork.delete(id);
+                }
+            }
 
             if (!item && pending) {
                 if (_requiresStaticBeforeRender(channel, pending)) {

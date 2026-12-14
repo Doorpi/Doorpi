@@ -189,6 +189,8 @@ public sealed class CloudGameHistoryEntryV1
     public string GameKey { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int SteamAppId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public long IgdbId { get; set; }
     public string Name { get; set; } = "";
     public long TotalPlaytimeSeconds { get; set; }
     public int LastSessionSeconds { get; set; }

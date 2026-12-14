@@ -23,26 +23,30 @@ internal static class SocialSnapshot
     internal static bool ValidCode(string code) => Regex.IsMatch(code, @"\A[0-9]{8}\z");
     internal static int SteamId(GameModel g)
     {
-        if (g.LocalSteamAppId > 0) return g.LocalSteamAppId;
+        if (!g.TargetIsCurrent || g.IsEmulated) return 0;
         string target = string.IsNullOrWhiteSpace(g.LaunchCommand) ? g.LaunchUrl ?? "" : g.LaunchCommand.Trim();
         var match = Regex.Match(target, @"^steam://(?:run|rungameid)/(\d+)(?:/|$)", RegexOptions.IgnoreCase);
-        if (int.TryParse(match.Groups[1].Value, out var id)) return id;
+        if (int.TryParse(match.Groups[1].Value, out var id))
+            return g.LocalSteamAppId > 0 && id != g.LocalSteamAppId ? 0 : id;
+        if (g.LocalSteamAppId > 0 && !target.Contains("://")) return g.LocalSteamAppId;
         return string.IsNullOrWhiteSpace(target) && string.Equals(g.Source,"Steam",StringComparison.OrdinalIgnoreCase) &&
             int.TryParse(g.Path, out id) && id > 0 ? id : 0;
     }
 
     internal static IEnumerable<GameModel> ProfileGames(List<GameModel> library, IEnumerable<GameHistoryEntry> history)
     {
-        var byKey = library.Where(g => !string.IsNullOrEmpty(g.Id)).ToDictionary(g => g.Id);
+        var byKey = library.Where(g => !string.IsNullOrEmpty(g.Id)).GroupBy(g => g.Id)
+            .Where(group => group.Select(g => (g.EvidenceKey, g.IgdbId, SteamId(g), g.TargetFingerprint())).Distinct().Count() == 1)
+            .ToDictionary(group => group.Key, group => group.MaxBy(g => g.TotalPlaytimeMinutes)!);
         var bySteam = library.Where(g => SteamId(g) > 0).ToLookup(SteamId);
-        var byName = library.ToLookup(g => g.Name.Trim(), StringComparer.OrdinalIgnoreCase);
+        var byIgdb = byKey.Values.Where(g => SteamId(g) == 0 && g.IgdbId > 0).ToLookup(g => g.IgdbId);
         foreach (var entry in history.Where(h => h.TotalPlaytimeMinutes > 0))
         {
             byKey.TryGetValue(entry.LibraryGameKey, out var game);
-            if (game == null && string.IsNullOrEmpty(entry.LibraryGameKey))
+            if (game != null && entry.StatisticsKey.Length > 0 && game.EvidenceKey != entry.StatisticsKey) continue;
+            if (game == null && string.IsNullOrEmpty(entry.LibraryGameKey) && entry.StatisticsKey.Length == 0)
             {
-                var matches = entry.SteamAppId > 0 ? bySteam[entry.SteamAppId] : byName[entry.Name.Trim()]
-                    .Where(g => SteamId(g) == 0 && (entry.IgdbId > 0 ? g.IgdbId == entry.IgdbId : entry.MatchesLegacySession(g)));
+                var matches = entry.SteamAppId > 0 ? bySteam[entry.SteamAppId] : byIgdb[entry.IgdbId];
                 var unique = matches.Take(2).ToArray();
                 if (unique.Length == 1) game = unique[0];
             }
@@ -51,12 +55,27 @@ internal static class SocialSnapshot
                 string key = string.IsNullOrEmpty(entry.LibraryGameKey) ? entry.Id : entry.LibraryGameKey;
                 if (string.IsNullOrEmpty(key) || byKey.ContainsKey(key)) continue;
                 game = new GameModel { Id = key, HistoryEntryId = entry.Id, Name = entry.Name, Source = entry.Source,
+                    StatisticsKey = entry.StatisticsKey, OriginalCatalogTitle = entry.OriginalCatalogTitle,
                     LocalSteamAppId = entry.SteamAppId, IgdbId = entry.IgdbId, CatalogLookupHandled = entry.CatalogLookupHandled,
                     CatalogReviewDeferred = entry.CatalogReviewDeferred };
                 byKey.Add(key, game);
             }
-            if (entry.SteamAppId > 0 && entry.SteamAppId != SteamId(game) ||
-                entry.IgdbId > 0 && game.IgdbId > 0 && entry.IgdbId != game.IgdbId) continue;
+            // A identidade do histórico é a que vale. Nunca aplique horas de
+            // um jogo a outro só porque o item local perdeu o ID ou o nome
+            // coincide. Um ID ausente é restaurado; um ID diferente é recusado.
+            int gameSteam = SteamId(game);
+            if (!game.TargetIsCurrent || game.LocalSteamAppId > 0 && gameSteam == 0) continue;
+            if (entry.SteamAppId > 0 && gameSteam > 0 && entry.SteamAppId != gameSteam) continue;
+            if (entry.IgdbId > 0 && game.IgdbId > 0 && entry.IgdbId != game.IgdbId) continue;
+            if (entry.SteamAppId > 0 && gameSteam == 0)
+            {
+                game.LocalSteamAppId = entry.SteamAppId;
+                gameSteam = entry.SteamAppId;
+            }
+            if (entry.IgdbId > 0 && gameSteam > 0 && entry.SteamAppId == 0) continue;
+            if (entry.IgdbId > 0 && game.IgdbId == 0) game.IgdbId = entry.IgdbId;
+            if (entry.CatalogReviewDeferred && entry.LibraryGameKey == game.Id && LegacyCatalog.Unidentified(game))
+                game.CatalogReviewDeferred = true;
             game.TotalPlaytimeMinutes = Math.Max(game.TotalPlaytimeMinutes, entry.TotalPlaytimeMinutes);
             if (entry.LastPlayed > game.LastPlayed) game.LastPlayed = entry.LastPlayed;
         }
@@ -68,12 +87,21 @@ internal static class SocialSnapshot
     {
         if (!ValidCode(code)) throw new ArgumentException("Digite o código de 8 dígitos gerado no Social.");
         if (Encoding.UTF8.GetByteCount(owner) is < 8 or > 128 || !Regex.IsMatch(owner, @"\A[\p{L}\p{Nd}_.:\-]+\z")) throw new ArgumentException("O identificador deste perfil não é aceito pelo Social.");
-        var games = library.Where(g => g.TotalPlaytimeMinutes > 0 && Encoding.UTF8.GetByteCount(g.Id) <= 200 && !UnsafeName(g.Id) && !g.Id.Contains('/') && !UnsafeName(g.Name))
+        var games = library.Where(g => (g.TotalPlaytimeMinutes > 0 ||
+                g.TotalPlaytimeMinutes == 0 && SteamId(g) > 0 && trophies.GetValueOrDefault(SteamId(g))?.Unlocked > 0) && g.TargetIsCurrent &&
+                (g.LocalSteamAppId <= 0 || SteamId(g) == g.LocalSteamAppId) &&
+                Encoding.UTF8.GetByteCount(g.EvidenceKey) <= 200 && !UnsafeName(g.EvidenceKey) && !g.EvidenceKey.Contains('/') && !UnsafeName(g.Name))
+            .GroupBy(g => g.EvidenceKey, StringComparer.Ordinal)
+            .Where(group => group.Select(g => (SteamId(g), g.IgdbId)).Distinct().Count() == 1)
+            .Select(group => group.MaxBy(g => g.TotalPlaytimeMinutes)!)
+            .Where(g => !g.CatalogReviewDeferred || !LegacyCatalog.Unidentified(g))
             .OrderBy(LegacyCatalog.Unidentified).ThenByDescending(g => g.LastPlayed).ThenBy(g => g.Id, StringComparer.Ordinal).Take(5000).Select(g =>
             {
                 int app = SteamId(g);
-                trophies.TryGetValue(app, out var progress);
-                return new { game_key = g.Id, igdb_id = app == 0 ? g.IgdbId : 0, steam_app_id = app,
+                TrophyCount? progress = app > 0 ? trophies.GetValueOrDefault(app) : null;
+                if (progress != null && (progress.Total <= 0 || progress.Unlocked < 0 || progress.Unlocked > progress.Total ||
+                    progress.Platinum != (progress.Unlocked == progress.Total))) progress = null;
+                return new { game_key = g.EvidenceKey, igdb_id = app == 0 ? g.IgdbId : 0, steam_app_id = app,
                     name = LimitUtf8(g.Name, 300),
                     total_playtime_seconds = Math.Min(long.MaxValue / 60, g.TotalPlaytimeMinutes) * 60,
                     last_played_utc = g.LastPlayed == DateTime.MinValue ? (DateTime?)null : g.LastPlayed.ToUniversalTime(),

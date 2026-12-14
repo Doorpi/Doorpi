@@ -63,12 +63,17 @@ namespace Doorpi
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("action", out var actionElement)) return;
                 string action = actionElement.GetString() ?? "";
+                if (action == "retroAccount")
+                {
+                    await HandleRetroAccountAsync(root);
+                    return;
+                }
                 if (action is "doorpiSocial" or "socialReview" or "socialLogin" or "socialCode" or "socialUnlink" or "socialCancel")
                 {
                     await HandleSocialUiAsync(action, root);
                     return;
                 }
-                if (action is "catalogSearch" or "catalogApply" or "catalogClose")
+                if (action is "catalogSearch" or "catalogApply" or "catalogUnavailable" or "catalogClose")
                 {
                     await HandleCatalogUiAsync(action, root);
                     return;
@@ -1686,11 +1691,15 @@ namespace Doorpi
                             long editGeneration = _themeProfileGeneration;
                             string previousTarget = GameExecutable.Target(game);
                             string previousCommand = game.LaunchCommand;
+                            string previousFingerprint = game.TargetFingerprint();
+                            string previousEvidence = game.EvidenceKey;
                             string previousTrailer = game.TrailerSource;
                             long previousIgdb = game.IgdbId;
                             int previousSteam = game.LocalSteamAppId;
+                            bool targetReplaced = false;
                             if (hasNewName && !string.IsNullOrEmpty(newName))
                             {
+                                game.OriginalCatalogTitle = game.CatalogTitle;
                                 game.Name = newName;
                                 changed = true;
                                 Debug.WriteLine($"[editGame] '{game.Path}' renomeado para: {newName}");
@@ -1701,8 +1710,20 @@ namespace Doorpi
                                 game.LaunchCommand = string.Equals(newLaunchCommand, defaultTarget, StringComparison.OrdinalIgnoreCase)
                                     ? ""
                                     : newLaunchCommand;
-                                if (!string.Equals(previousTarget, GameExecutable.Target(game), StringComparison.OrdinalIgnoreCase))
+                                targetReplaced = !string.Equals(previousTarget, GameExecutable.Target(game), StringComparison.OrdinalIgnoreCase) ||
+                                    (game.IsEmulated && game.TargetFingerprint() != previousFingerprint);
+                                if (targetReplaced)
                                 {
+                                    GameModel? duplicate = GameExecutable.FindLibraryDuplicate(games, game);
+                                    if (duplicate != null)
+                                    {
+                                        await ShowCatalogNoticeAsync("Executável já cadastrado",
+                                            $"O executável selecionado já pertence a “{duplicate.Name}”. Para evitar duplicatas na biblioteca, escolha outro arquivo.");
+                                        if (IsCurrentSession(editOwner, editGeneration))
+                                            SendSavedGameAfterRejectedEdit(game.Id, gameId);
+                                        return;
+                                    }
+
                                     int oldSteam = previousSteam > 0 ? previousSteam : Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(previousTarget);
                                     int newSteam = Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(GameExecutable.Target(game));
                                     if (newSteam == 0 && string.IsNullOrEmpty(game.EmulatorId) &&
@@ -1711,26 +1732,28 @@ namespace Doorpi
                                         newSteam = await Task.Run(() => Doorpi.Steam.LocalSteamCatalog.Identify(new GameModel { Path = executable }));
                                         if (!IsCurrentSession(editOwner, editGeneration)) return;
                                     }
-                                    bool identityConflict = (oldSteam > 0 && newSteam != oldSteam) || (newSteam > 0 && game.IgdbId > 0);
-                                    bool keep = !identityConflict;
-                                    if (identityConflict)
-                                        await ShowCatalogNoticeAsync("Identidade do jogo", "O destino altera a identificação do jogo. Adicione outro jogo para manter os históricos separados.");
-                                    else if (newSteam == 0 && game.IgdbId > 0)
+                                    bool sameSteam = oldSteam > 0 && oldSteam == newSteam;
+                                    if (!sameSteam && (oldSteam > 0 || game.IgdbId > 0 || game.TotalPlaytimeMinutes > 0))
                                     {
-                                        await System.Windows.Threading.Dispatcher.Yield();
+                                        bool replace = await ShowCatalogNoticeAsync("Trocar o executável?",
+                                            "O histórico atual será preservado. O novo destino terá identificação e horas próprias.", confirm: true);
+                                        if (!replace)
+                                        {
+                                            if (IsCurrentSession(editOwner, editGeneration))
+                                                SendSavedGameAfterRejectedEdit(game.Id, gameId);
+                                            return;
+                                        }
                                         if (!IsCurrentSession(editOwner, editGeneration)) return;
-                                        long? chosen = await ReviewReplacementAsync(game);
-                                        keep = chosen == game.IgdbId;
                                     }
-                                    if (!IsCurrentSession(editOwner, editGeneration)) return;
-                                    if (keep)
+                                    if (!sameSteam)
                                     {
-                                        game.CatalogLookupHandled = true;
-                                        game.CatalogReviewDeferred = newSteam == 0 && game.IgdbId == 0;
-                                        game.IgdbExecutableStamp = newSteam > 0 ? "" : GameExecutable.Stamp(game);
-                                        game.LocalSteamAppId = newSteam;
+                                        game.StartNewStatistics();
+                                        game.IgdbId = 0;
+                                        game.CatalogLookupHandled = newSteam > 0;
+                                        game.CatalogReviewDeferred = false;
+                                        game.IgdbExecutableStamp = "";
                                     }
-                                    else game.LaunchCommand = previousCommand;
+                                    game.LocalSteamAppId = newSteam;
                                 }
                                 changed = true;
                                 Debug.WriteLine($"[editGame] Comando atualizado para: {game.Name}");
@@ -1771,16 +1794,36 @@ namespace Doorpi
                                 var currentGames = LoadGames();
                                 var saved = currentGames.Find(item => item.Id == game.Id);
                                 if (saved == null) return;
+                                if (targetReplaced && GameExecutable.FindLibraryDuplicate(currentGames, game) is { } duplicate)
+                                {
+                                    SendGameUpdateToUI(saved, gameId);
+                                    await ShowCatalogNoticeAsync("Executável já cadastrado",
+                                        $"O executável selecionado já pertence a “{duplicate.Name}”. Para evitar duplicatas na biblioteca, escolha outro arquivo.");
+                                    return;
+                                }
                                 if (saved.Name != previousGameName || saved.LaunchCommand != previousCommand ||
+                                    saved.TargetFingerprint() != previousFingerprint || saved.EvidenceKey != previousEvidence ||
                                     saved.IgdbId != previousIgdb || saved.LocalSteamAppId != previousSteam ||
                                     (hasNewTrailerSource && saved.TrailerSource != previousTrailer))
                                 {
-                                    SendGameUpdateToUI(saved);
+                                    SendGameUpdateToUI(saved, gameId);
                                     await ShowCatalogNoticeAsync("Biblioteca atualizada", "Este jogo mudou durante a edição. Reabra os metadados para conferir.");
                                     return;
                                 }
+                                bool replaced = previousEvidence != game.EvidenceKey;
+                                if (replaced)
+                                {
+                                    saved.StatisticsKey = game.StatisticsKey;
+                                    saved.StatisticsDigest = "";
+                                    saved.IgdbId = 0;
+                                    saved.CatalogLookupHandled = game.CatalogLookupHandled;
+                                    saved.TotalPlaytimeMinutes = saved.LastSessionMinutes = 0;
+                                    saved.LastPlayed = DateTime.MinValue;
+                                }
+                                saved.OriginalCatalogTitle = game.OriginalCatalogTitle;
                                 saved.Name = game.Name;
                                 saved.LaunchCommand = game.LaunchCommand;
+                                saved.StatisticsTarget = saved.TargetFingerprint();
                                 saved.LocalSteamAppId = game.LocalSteamAppId;
                                 saved.IgdbExecutableStamp = game.IgdbExecutableStamp;
                                 saved.CatalogLookupHandled |= game.CatalogLookupHandled;
@@ -1797,11 +1840,22 @@ namespace Doorpi
                                 lock (_gameHistoryFileLock)
                                     Doorpi.Storage.StateStorage.ExecuteTransaction(() =>
                                     {
-                                        if (renamed) RenameGameHistoryEntry(currentUserId,game,previousGameName,game.Name);
+                                        if (replaced)
+                                        {
+                                            var history = LoadGameHistoryForOwner(editOwner);
+                                            foreach (var old in history.Where(entry => entry.LibraryGameKey == game.Id))
+                                            {
+                                                if (old.StatisticsKey.Length == 0) old.StatisticsKey = previousEvidence;
+                                                old.LibraryGameKey = "";
+                                            }
+                                            SaveGameHistory(history);
+                                        }
+                                        else if (renamed) RenameGameHistoryEntry(currentUserId,game,previousGameName,game.Name);
                                         SaveGames(games);
                                     });
-                                SendGameUpdateToUI(game);
-                                if (renamed) PublishTrophyChange(currentUserId);
+                                SendGameUpdateToUI(game, gameId);
+                                if (renamed || replaced) PublishTrophyChange(currentUserId);
+                                if (replaced && LegacyCatalog.Unidentified(game)) QueueImportReview([game]);
                             }
                         }
                         else
@@ -2885,6 +2939,16 @@ namespace Doorpi
                 }
             }
             catch (Exception ex) { Debug.WriteLine($"Erro no WebView Message: {ex.Message}"); }
+        }
+
+        private void SendSavedGameAfterRejectedEdit(string libraryId, string uiGameId)
+        {
+            var saved = LoadGames().FirstOrDefault(item =>
+                (!string.IsNullOrEmpty(libraryId) && item.Id == libraryId) ||
+                (string.IsNullOrEmpty(libraryId) &&
+                 (string.Equals(item.Path, uiGameId, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(item.LaunchUrl, uiGameId, StringComparison.OrdinalIgnoreCase))));
+            if (saved != null) SendGameUpdateToUI(saved, uiGameId);
         }
 
         private static bool IsTrustedMainWebMessageSource(string source)

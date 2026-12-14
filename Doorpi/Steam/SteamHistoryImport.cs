@@ -9,42 +9,55 @@ public static class SteamHistoryImport
         var match = Regex.Match(url ?? "", "\\Asteam://(?:rungameid|run)/(\\d+)(?:/|\\z)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return match.Success && int.TryParse(match.Groups[1].Value, out int id) ? id : 0;
     }
-    private static string Key(string value) => ProfileSync.ProfileSyncSnapshotFactory.NormalizeGameKey(value);
+
+    // Titles are editable. Do not infer an AppID from a name, path, image or another user's playtime.
+    internal static int LibraryAppId(GameModel game)
+    {
+        if (game.IsEmulated || !game.TargetIsCurrent) return 0;
+        var app = AppIdFromUrl(game.LaunchTarget);
+        if (app > 0)
+            return game.LocalSteamAppId > 0 && app != game.LocalSteamAppId ? 0 : app;
+        if (game.LaunchTarget.Contains("://") || game.LocalSteamAppId <= 0) return 0;
+        return game.LocalSteamAppId;
+    }
 
     public static void Apply(SteamProfileData imported, List<GameHistoryEntry> history, List<GameModel> library)
     {
-        var names = imported.Games.GroupBy(game => Key(game.Name)).ToDictionary(group => group.Key, group => group.Count());
+        var byApp = history.Where(h => h.SteamAppId > 0).ToLookup(h => h.SteamAppId);
+        var linked = history.Where(h => !string.IsNullOrEmpty(h.LibraryGameKey)).ToLookup(h => h.LibraryGameKey);
+        var installed = library.ToLookup(LibraryAppId);
+        var keys = history.Select(h => h.Id).ToHashSet();
         foreach (var source in imported.Games)
         {
-            var candidates = history.Where(item => item.SteamAppId == source.AppId).ToList();
-            if (candidates.Count == 0 && names[Key(source.Name)] == 1)
-                candidates = history.Where(item => item.SteamAppId == 0 && Key(item.Name) == Key(source.Name)).ToList();
-            GameHistoryEntry? target = candidates.Count == 1 ? candidates[0] : null;
-            if (target == null && candidates.Count == 0 && names[Key(source.Name)] == 1 && source.PlaytimeMinutes > 0)
+            if (source.AppId <= 0) continue;
+            var games = installed[source.AppId].Where(g => string.IsNullOrEmpty(g.Id) ||
+                !linked[g.Id].Any(h => h.SteamAppId > 0 && h.SteamAppId != source.AppId ||
+                    h.StatisticsKey.Length > 0 && h.StatisticsKey != g.EvidenceKey ||
+                    h.IgdbId > 0 && h.IgdbId != g.IgdbId)).ToList();
+            var matches = byApp[source.AppId].ToList();
+            var target = matches.OrderByDescending(h => !string.IsNullOrEmpty(h.LibraryGameKey))
+                .ThenByDescending(h => h.TotalPlaytimeMinutes).FirstOrDefault();
+            var minutes = Math.Max(source.PlaytimeMinutes, Math.Max(
+                matches.Select(h => h.TotalPlaytimeMinutes).DefaultIfEmpty().Max(),
+                games.Select(g => g.TotalPlaytimeMinutes).DefaultIfEmpty().Max()));
+            if (target == null)
             {
-                // Ambiguous names must not overwrite another game's statistics.
-                target = new GameHistoryEntry { Id = "steam-" + source.AppId, Name = source.Name, Source = "Steam", SteamAppId = source.AppId };
+                if (minutes == 0) continue;
+                string key = "steam-" + source.AppId;
+                if (!keys.Add(key)) continue;
+                target = new GameHistoryEntry { Id = key, Name = source.Name, Source = "Steam", SteamAppId = source.AppId };
                 history.Add(target);
             }
-            if (target != null)
+            if (games.Count == 1 && target.LibraryGameKey.Length == 0 && games[0].Id.Length > 0 && !linked.Contains(games[0].Id))
             {
-                target.SteamAppId = source.AppId;
-                SteamHistoryArtwork.FillMissing(target);
-                long libraryMinutes = library.Where(game => AppIdFromUrl(game.LaunchUrl) == source.AppId || (AppIdFromUrl(game.LaunchUrl) == 0 && Key(game.Name) == Key(source.Name)))
-                    .Select(game => game.TotalPlaytimeMinutes).DefaultIfEmpty(0).Max();
-                target.TotalPlaytimeMinutes = Math.Max(
-                    source.PlaytimeMinutes,
-                    Math.Max(libraryMinutes, target.TotalPlaytimeMinutes));
-                if (source.LastPlayedUnix > 0 && source.LastPlayedUnix <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
-                    target.LastPlayed = new[] { target.LastPlayed, DateTimeOffset.FromUnixTimeSeconds(source.LastPlayedUnix).LocalDateTime }.Max();
+                target.LibraryGameKey = games[0].Id;
+                if (target.StatisticsKey.Length == 0) target.StatisticsKey = games[0].StatisticsKey;
             }
-            foreach (var game in library.Where(game => AppIdFromUrl(game.LaunchUrl) == source.AppId ||
-                (AppIdFromUrl(game.LaunchUrl) == 0 && names[Key(source.Name)] == 1 && Key(game.Name) == Key(source.Name))))
-            {
-                game.TotalPlaytimeMinutes = Math.Max(
-                    game.TotalPlaytimeMinutes,
-                    Math.Max(source.PlaytimeMinutes, target?.TotalPlaytimeMinutes ?? 0));
-            }
+            SteamHistoryArtwork.FillMissing(target);
+            target.TotalPlaytimeMinutes = minutes;
+            if (source.LastPlayedUnix > 0 && source.LastPlayedUnix <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
+                target.LastPlayed = new[] { target.LastPlayed, DateTimeOffset.FromUnixTimeSeconds(source.LastPlayedUnix).LocalDateTime }.Max();
+            foreach (var game in games) game.TotalPlaytimeMinutes = minutes;
         }
     }
 }

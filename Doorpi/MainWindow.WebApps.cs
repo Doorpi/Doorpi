@@ -7230,7 +7230,7 @@ namespace Doorpi
             });
         }
 
-        private async Task OpenWebViewInlineAsync(string url, bool isYouTube = false, string appName = "", string heroImg = "", string gridImg = "", bool isGenericBrowser = false, string logoImg = "", SteamConnectAttempt? steamConnection = null, SteamGridBrowser? steamGridBrowser = null, SocialLinkAttempt? socialLink = null)
+        private async Task OpenWebViewInlineAsync(string url, bool isYouTube = false, string appName = "", string heroImg = "", string gridImg = "", bool isGenericBrowser = false, string logoImg = "", SteamGridBrowser? steamGridBrowser = null, SocialLinkAttempt? socialLink = null)
         {
             string openingUser = currentUserId;
             long openingGeneration = Interlocked.Read(ref _themeProfileGeneration);
@@ -7241,13 +7241,13 @@ namespace Doorpi
             ResetWebKeyboardBackState(suppressUntilPhysicalRelease: IsWebKeyboardBackPhysicallyDown());
             HideWebAppCloseHoldOverlay();
 
-            bool isUtility = steamConnection != null || steamGridBrowser != null || socialLink != null || url.Contains("chromewebstore.google.com");
+            bool isUtility = steamGridBrowser != null || socialLink != null || url.Contains("chromewebstore.google.com");
             bool isTrailerCapture = isGenericBrowser && _genericBrowserCaptureWebAppUrl &&
                                     string.Equals(_genericBrowserCaptureTarget, "gameTrailer", StringComparison.OrdinalIgnoreCase);
 
             if (_ytWebView != null)
             {
-                if (isUtility && _webAppWindow == null && steamConnection == null && steamGridBrowser == null && socialLink == null)
+                if (isUtility && _webAppWindow == null && steamGridBrowser == null && socialLink == null)
                 {
                     Panel.SetZIndex(_ytWebView, 1000);
                     _ytWebView.Visibility = Visibility.Visible;
@@ -7471,7 +7471,6 @@ namespace Doorpi
                 _genericBrowserEnvironment = env;
             await EnsureWebViewWithProfileAsync(permissionView, env, profile.ProfileName);
             if (currentUserId != permissionContext.UserId || !CurrentView()) return;
-            if (steamConnection != null) await AttachSteamConnectAsync(permissionView.CoreWebView2, steamConnection);
             if (socialLink != null) await AttachSocialLinkAsync(permissionView.CoreWebView2, socialLink);
             if (steamGridBrowser != null)
             {
@@ -8771,7 +8770,6 @@ namespace Doorpi
             ClosePopupWindowAndDispose();
 
             var coreWebView = ytWebView.CoreWebView2;
-            EndSteamConnectAttempt(coreWebView);
             EndSocialLinkAttempt(coreWebView);
             var closedSteamGridBrowser = _steamGridBrowser is { } browser &&
                 (browser.Core == null || ReferenceEquals(browser.Core, coreWebView)) ? browser : null;
@@ -9021,7 +9019,6 @@ namespace Doorpi
             try { msg = e.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; }
             if (msg == null) return;
-            if (msg.StartsWith(SteamConnectionCapture.Prefix, StringComparison.Ordinal)) return;
 
             bool isPopup = (_popupWebView != null && sender == _popupWebView.CoreWebView2);
             var senderView = isPopup ? _popupWebView : _ytWebView;

@@ -83,6 +83,20 @@ var combinedEdition = SteamProfileMerge.CombineDoorpiTrophies(localEdition, purc
 Check(combinedEdition.Achievements.Count(a => a.Unlocked) == 3 && combinedEdition.PlaytimeMinutes == 130, "Local-to-official transition lost progress");
 Check(combinedEdition.Achievements.Single(a => a.ApiName == "both").UnlockTimeUnix == 12, "Purchase lost the earliest unlock time");
 Check(!purchasedEdition.Achievements[0].Unlocked, "Doorpi unlocks overwrote official account state");
+var doorpiOnly = new Dictionary<int, SteamGameData> {
+    [91] = new() { AppId = 91, Name = "Local", Achievements = [new() { AppId = 91, ApiName = "A" }, new() { AppId = 91, ApiName = "B" }] }
+};
+var localProof = new Dictionary<string, long> { ["91/A"] = 100, ["91/B"] = 101, ["99/C"] = 102 };
+var withoutAccount = SteamProfileMerge.ProjectTrophies(doorpiOnly, localProof, null).Single();
+Check(withoutAccount.Achievements.Count == 2 && withoutAccount.Achievements.All(a => a.Unlocked),
+    "Doorpi-only platinum must work without a Steam profile or a purchase");
+var shorter = new SteamProfileData { Games = [new() { AppId = 91, Achievements = [new() { AppId = 91, ApiName = "A" }] }] };
+Check(SteamProfileMerge.ProjectTrophies(doorpiOnly, localProof, shorter).Single().Achievements.Count(a => a.Unlocked) == 2,
+    "A shorter Steam list suppressed Doorpi trophies");
+shorter.Games.Single().Achievements.Add(new() { AppId = 91, ApiName = "C" });
+var extended = SteamProfileMerge.ProjectTrophies(doorpiOnly, localProof, shorter).Single();
+Check(extended.Achievements.Count == 3 && extended.Achievements.Count(a => a.Unlocked) == 2,
+    "A shorter catalog or a different game's unlock produced a false platinum");
 var pilotLocal = new CloudProfileV1 { PhantomBladeTrophies = new() { ["ACH_001"] = 22 } };
 var pilotRemote = new CloudProfileV1 { PhantomBladeTrophies = new() { ["ACH_001"] = 18, ["ACH_002"] = 30 } };
 var pilotMerged = ProfileSyncEngine.MergePilotTrophies(pilotLocal.PhantomBladeTrophies, pilotRemote.PhantomBladeTrophies)!;
@@ -102,18 +116,24 @@ Check(SteamMedals.InDisplayOrder(mixedUnlocks.Where(item=>!item.Unlocked)).First
 void Check(bool value, string message) { if (!value) throw new Exception(message); checks++; }
 async Task Reject<T>(Func<Task> operation, string message) where T : Exception
 { try { await operation(); } catch (T) { checks++; return; } throw new Exception(message); }
-const string id = "76561198000000000", key = "0123456789abcdef0123456789abcdef";
+const string id = "76561198000000000", key = "test-session-fixture-0000000000000000000000";
 Check(SteamWebApiClient.ParseAccount("https://steamcommunity.com/profiles/" + id) == id, "SteamID URL parsing failed");
 Check(SteamWebApiClient.ParseAccount("https://steamcommunity.com/id/my-profile/") == "my-profile", "Vanity URL parsing failed");
 await Reject<InvalidDataException>(() => Task.FromResult(SteamWebApiClient.ParseAccount("https://steamcommunity.com.evil.test/id/foo")), "Lookalike domain accepted");
 await Reject<InvalidDataException>(() => Task.FromResult(SteamWebApiClient.ParseAccount("http://steamcommunity.com/id/foo")), "Insecure profile URL accepted");
-Check(!SteamWebApiClient.IsValidKey("not a key"), "Malformed key accepted");
-string captureMessage = SteamConnectionCapture.Prefix + JsonSerializer.Serialize(new {nonce="session",key,account=id});
-Check(SteamConnectionCapture.Parse("https://steamcommunity.com/dev/apikey",captureMessage,"session")?.Account == id, "Official-page capture rejected");
-Check(SteamConnectionCapture.Parse("https://steamcommunity.com.evil.test/dev/apikey",captureMessage,"session") == null, "Lookalike capture origin accepted");
-Check(SteamConnectionCapture.Parse("https://steamcommunity.com/profiles/"+id,captureMessage,"session") == null, "Capture accepted outside the key page");
-Check(SteamConnectionCapture.Parse("https://steamcommunity.com/dev/apikey",captureMessage,"other-session") == null, "Stale capture session accepted");
-Check(SteamConnectionCapture.Parse("https://steamcommunity.com/dev/apikey",SteamConnectionCapture.Prefix+"{}","session") == null, "Malformed capture accepted");
+Check(!SteamLinkClient.ValidToken("not a token") && SteamLinkClient.ValidToken(key), "Session format invalid");
+Check(!SteamLinkClient.ValidSteamId("76561190000000000") && SteamLinkClient.ValidSteamId(id), "SteamID bounds failed");
+await SteamLinkTests.Run();
+var personalKey = new string('b',32);
+var direct = new FixtureHandler(personalKey) { Personal=true };
+using var personalClient = new HttpClient(direct);
+var access = new SteamPersonalAccess(personalKey);
+await access.VerifyAsync(personalClient,id,default);
+var privateImport = await new SteamWebApiClient(personalClient) { Personal=access }.ImportAsync(id,"",null,null,default);
+Check(privateImport.Games.Count == 2 && !privateImport.RetryRequired && !JsonSerializer.Serialize(privateImport).Contains(personalKey),
+    "Private import without shared token did not preserve account data");
+direct.Mode = "denied";
+await Reject<SteamLinkException>(()=>access.VerifyAsync(personalClient,id,default),"Invalid private key accepted");
 var handler = new FixtureHandler(key);
 using var client = new HttpClient(handler);
 var imported = await new SteamWebApiClient(client).ImportAsync(id, key, null, null, CancellationToken.None);
@@ -121,21 +141,44 @@ Check(imported.Games.Count == 2 && imported.DisplayName == "Steam Player", "Stea
 Check(imported.Games[0].PlaytimeMinutes == 7200, "Steam minutes were incorrectly converted");
 Check(imported.Games[0].Achievements.Single().Unlocked, "Unlocked achievement was not imported");
 Check(imported.Games[0].Achievements.Single().IconFile == new string('a',40)+".jpg", "Missing Steam artwork");
-Check(handler.Calls == 5, "Never-played game caused achievement requests");
+Check(handler.Calls == 7, "Missing recent games or achievement check for an unplayed game");
 Check(imported.Games[0].Achievements.Single().GlobalUnlockPercent == 0.5, "Global percentages did not match API identity");
 using (var percent = JsonDocument.Parse("\"0.5\"")) Check(SteamMedals.ParsePercent(percent.RootElement) == 0.5, "Steam string percentages were not classified");
 using (var percent = JsonDocument.Parse("\"invalid\"")) Check(SteamMedals.ParsePercent(percent.RootElement) == null, "Invalid rarity became a iron trophy");
 Check(SteamMedals.Classify(0) == "gold" && SteamMedals.Classify(7) == "gold" && SteamMedals.Classify(7.01) == "silver" && SteamMedals.Classify(20) == "silver" && SteamMedals.Classify(20.01) == "bronze" && SteamMedals.Classify(50) == "bronze" && SteamMedals.Classify(50.01) == "iron" && SteamMedals.Classify(100) == "iron" && SteamMedals.Classify(null) == null && SteamMedals.Classify(double.NaN) == null, "Medal thresholds incorrect");
+// Frozen public examples at retroachievements.org/achievement/{id}. RetroPoints can change independently.
+var retroSamples = new[] {
+    (636835, 1, 12, 1301, "silver"),
+    (408328, 4, 48, 335, "silver"), (624700, 11, 132, 164, "silver"),
+    (273581, 7, 100, 155, "gold"), (6, 12753, 62697, 19, "bronze"), (467933, 81, 100, 14, "iron")
+};
+foreach (var (retroId, awarded, players, rp, medal) in retroSamples)
+{
+    var item = new RetroAchievement(retroId, "RA", "", true, false, 0, RetroAchievement.Rarity(awarded,players),
+        RetroPoints: rp, NumAwarded: awarded, NumDistinctPlayers: players);
+    Check(SteamMedals.Classify(item.GlobalUnlockPercent) == medal, $"Unexpected RA medal for {retroId}");
+}
+Check(RetroAchievement.Rarity(1, 0) == null && RetroAchievement.Rarity(2, 1) == null &&
+    RetroAchievement.Rarity(null, 50) == null && RetroAchievement.Rarity(1, null) == null &&
+    SteamMedals.Classify(RetroAchievement.Rarity(7001, 100000)) == "silver", "Missing or rounded RA rates");
 handler.Calls = 0;
 await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None);
-Check(handler.Calls == 2, "Unchanged fresh achievements were downloaded again");
+Check(handler.Calls == 3, "Unchanged fresh achievements were downloaded again");
 handler.Calls = 0;
 var targeted = await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None, 582660);
-Check(handler.Calls == 1 && targeted.Games.Count == 2 && targeted.Games.First(g => g.AppId == 582660).Achievements.Single().IconFile != null, "Targeted refresh lost cached data or fetched the entire library");
+Check(handler.Calls == 3 && targeted.Games.Count == 2 && targeted.Games.First(g => g.AppId == 582660).Achievements.Single().IconFile != null, "Targeted refresh lost cached data or fetched the entire library");
 handler.Mode = "recent";
 handler.Calls = 0;
 var recent = await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None, recentOnly: true);
 Check(handler.Calls == 2 && recent.Games.Count == 2, "Recent refresh lost dormant games or reloaded the catalog");
+handler.Calls = 0;
+await new SteamWebApiClient(client) { Automatic = true }.ImportAsync(id,key,imported,null,default,recentOnly:true);
+Check(handler.Calls == 1,"Automatic shared refresh rechecked unchanged games");
+var lastWeek = SteamProfileMerge.Merge(null, imported)!;
+foreach(var g in lastWeek.Games) g.AchievementsCheckedUtc = DateTimeOffset.UtcNow.AddDays(-8);
+handler.Calls = 0;
+await new SteamWebApiClient(client) { Automatic = true }.ImportAsync(id,key,lastWeek,null,default);
+Check(handler.Calls == 3,"Weekly scan requested unchanged achievement catalogs before the 28 day review");
 handler.Mode = "unlisted";
 var unlisted = await new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None, 123);
 Check(unlisted.Games.Any(game => game.AppId == 123 && game.Achievements.Single().Unlocked), "New game with player stats was skipped");
@@ -147,7 +190,7 @@ Check(shared.Games.Single(game => game.AppId == 1593500).PlaytimeMinutes == 86, 
 handler.Mode = "";
 Check(shared.Games.Single(game => game.AppId == 1593500).Achievements.Single().Unlocked, "Installed shared title absent from owned list was skipped");
 Check(shared.Games.Single(game => game.AppId == 1593500).Achievements.Single().IconUrl?.Contains("steamstatic.com/") == true, "Original schema icon URL was lost");
-var history = new List<GameHistoryEntry> { new() { Name = "Black Desert", TotalPlaytimeMinutes = 1200 } };
+var history = new List<GameHistoryEntry> { new() { SteamAppId = 582660, Name = "Black Desert", TotalPlaytimeMinutes = 1200 } };
 var library = new List<GameModel> { new() { Name = "Black Desert", LaunchUrl = "steam://rungameid/582660", Path = "D:/local/game.exe", TotalPlaytimeMinutes = 1200 } };
 SteamHistoryImport.Apply(imported, history, library);
 Check(history.Single().TotalPlaytimeMinutes == 7200 && library.Single().TotalPlaytimeMinutes == 7200, "20h Doorpi / 120h Steam did not keep 120h");
@@ -161,7 +204,8 @@ Check(SteamHistoryArtwork.Fallback("https://cdn.cloudflare.steamstatic.com/steam
 Check(library.Single().Path == "D:/local/game.exe" && library.Count == 1, "Steam import changed machine-specific installations");
 var ambiguous = new List<GameHistoryEntry> { new() { Name = "Black Desert", TotalPlaytimeMinutes = 20 }, new() { Name = "Black Desert", TotalPlaytimeMinutes = 30 } };
 SteamHistoryImport.Apply(imported, ambiguous, new());
-Check(ambiguous.Count == 2 && ambiguous.Sum(item => item.TotalPlaytimeMinutes) == 50, "Ambiguous history names were merged or duplicated automatically");
+Check(ambiguous.Count == 3 && ambiguous.Where(h => h.SteamAppId == 0).Sum(item => item.TotalPlaytimeMinutes) == 50 &&
+    ambiguous.Single(h => h.SteamAppId == 582660).TotalPlaytimeMinutes == 7200, "Unrelated names acquired Steam hours");
 SteamHistoryImport.Apply(imported, history, library);
 Check(history.Single().TotalPlaytimeMinutes == 7200 && history.Count == 1, "Repeated import accumulated playtime or duplicated history");
 history[0].TotalPlaytimeMinutes = 9000;
@@ -180,7 +224,9 @@ await Reject<InvalidOperationException>(() => new SteamWebApiClient(client).Impo
 handler.Mode = "incomplete";
 await Reject<InvalidDataException>(() => new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None), "Incomplete Steam response was accepted");
 handler.Mode = "rate-limit";
-await Reject<InvalidOperationException>(() => new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None), "Rate limit was ignored");
+var limitedClient = new SteamWebApiClient(client);
+await Reject<InvalidOperationException>(() => limitedClient.ImportAsync(id, key, imported, null, CancellationToken.None), "Rate limit was ignored");
+Check(limitedClient.RetryAt > DateTimeOffset.UtcNow.AddSeconds(59), "Rate limit retry scheduled too soon");
 handler.Mode = "malformed";
 await Reject<InvalidDataException>(() => new SteamWebApiClient(client).ImportAsync(id, key, imported, null, CancellationToken.None), "Malformed response did not produce a recoverable import error");
 handler.Mode = "ok";
@@ -261,20 +307,74 @@ Check(LocalSteamCatalog.Identify(new GameModel{Path=executable})==620,"Local Ste
 foreach(string source in new[]{"Epic","GOG Galaxy","Xbox","Steam"})
     Check(LocalSteamCatalog.Identify(new GameModel{Source=source,Path=executable})==0,"Inspected official store files");
 Check(LocalSteamCatalog.Identify(new GameModel{LaunchUrl="steam://rungameid/620",Path="missing.exe"})==620,"Steam link required folder access");
-SteamProfileStore.SaveKey(directory, key);
-Check(SteamProfileStore.ReadKey(directory) == key, "Protected Steam credential could not be recovered");
-SteamProfileStore.SaveConnection(directory,key,id);
-Check(SteamProfileStore.ReadKey(directory) == key && SteamProfileStore.ReadConnectedAccount(directory) == id, "Automatic connection did not persist key and account together");
-Check(!StateStorage.ReadAllText(Path.Combine(directory, "steam-credentials.json")).Contains(key), "Steam key stored as plaintext");
+var sessionPath = SteamProfileStore.SessionPath(directory);
+var accountPath = Path.Combine(directory, SteamProfileStore.DataNames[0]);
+var fixtureSession = new SteamSession(id, key);
+var legacyCredentialPath = Path.Combine(directory,"steam-credentials.json");
+var oldConnection = Path.Combine(directory,"steam-connection.json");
+StateStorage.WriteAllText(legacyCredentialPath, access.Protect(directory));
+StateStorage.WriteAllText(oldConnection, JsonSerializer.Serialize(id));
+var legacyAccess = SteamProfileStore.ReadSession(directory)!;
+Check(legacyAccess.Personal == true && legacyAccess.SteamId == id && legacyAccess.Token == "", "Legacy user lost personal mode");
+Check(!StateStorage.ReadAllText(legacyCredentialPath).Contains(personalKey), "Plaintext legacy key");
+direct.Mode = "ok";
+await SteamPersonalAccess.Read(directory).VerifyAsync(personalClient, id, default);
+var oldVersions = SteamProfileStore.ModeRevisions(directory);
+await Reject<OperationCanceledException>(()=>Task.Run(()=>SteamProfileStore.ChangeMode(directory,legacyAccess,true,access,oldVersions,()=>false)),
+    "Switched profile overwrote mode");
+var sharedSession = new SteamSession(id,key) { Personal=false };
+SteamProfileStore.SaveSession(directory,sharedSession,StateStorage.GetRevision(sessionPath),StateStorage.GetRevision(accountPath));
+Check(SteamProfileStore.ReadSession(directory)!.Personal==false && SteamProfileStore.HasPersonal(directory,id),"Cannot switch from legacy to shared");
+await Reject<StorageConflictException>(()=>Task.Run(()=>SteamProfileStore.ChangeMode(directory,sharedSession,true,access,oldVersions,()=>true)),
+    "A stale mode change overwrote a new connection");
+var stagePath = Path.Combine(directory,"steam-import-stage.json");
+StateStorage.WriteAllText(stagePath,"{}");
+SteamProfileStore.ChangeMode(directory,sharedSession,true,access,SteamProfileStore.ModeRevisions(directory),()=>true);
+Check(SteamProfileStore.ReadSession(directory)!.Personal==true && StateStorage.Exists(stagePath),"Mode switch lost the batch");
+SteamProfileStore.ChangeMode(directory,sharedSession,false,null,SteamProfileStore.ModeRevisions(directory),()=>true);
+Check(SteamProfileStore.ReadSession(directory)!.Personal==false && StateStorage.Exists(stagePath),"Return to shared mode lost the batch");
+SteamProfileStore.Disconnect(directory,StateStorage.GetRevision(sessionPath),removeLegacy:false);
+Check(!SteamProfileStore.HasSession(directory) && SteamProfileStore.ReadSession(directory)==null && StateStorage.Exists(stagePath),
+    "Expired authorization reactivated a dormant credential or lost the batch");
+SteamProfileStore.SaveSession(directory,new SteamSession(id,key),StateStorage.GetRevision(sessionPath),StateStorage.GetRevision(accountPath));
+Check(SteamProfileStore.ReadSession(directory)?.Personal==false && StateStorage.Exists(stagePath),"Renewal lost mode or progress");
+SteamProfileStore.Disconnect(directory,StateStorage.GetRevision(sessionPath));
+StateStorage.WriteAllText(legacyCredentialPath, JsonSerializer.Serialize("opaque-test-envelope"));
+SteamProfileStore.SaveSession(directory, fixtureSession, StateStorage.GetRevision(sessionPath), StateStorage.GetRevision(accountPath));
+Check(StateStorage.ReadAllText(legacyCredentialPath)==JsonSerializer.Serialize("opaque-test-envelope"), "Login discarded the encrypted legacy configuration");
+Check(SteamProfileStore.ReadSession(directory)?.Token == key && SteamProfileStore.ReadSession(directory)?.SteamId == id, "Session round-trip");
+Check(!StateStorage.ReadAllText(sessionPath).Contains(key), "Steam session exposed in plain text");
+await Reject<SteamLinkException>(() => Task.Run(() => SteamProfileStore.SaveSession(directory, new SteamSession("76561198000000001", key),
+    StateStorage.GetRevision(sessionPath), StateStorage.GetRevision(accountPath))), "Cross-account session accepted");
+await Reject<StorageConflictException>(() => Task.Run(() => SteamProfileStore.SaveSession(directory, fixtureSession,
+    StateStorage.GetRevision(sessionPath) - 1, StateStorage.GetRevision(accountPath))), "Late connection wrote stale revision");
 Check(SteamProfileStore.Read(directory)!.Games[0].Achievements.Count == 1, "Normalized Steam rows did not round-trip");
 Check(SteamProfileStore.Read(directory)!.Games[0].Achievements[0].GlobalUnlockPercent == 0.5, "SQLite persistence lost the global percentage");
 var noPercent = SteamProfileMerge.Merge(null, imported)!;
 noPercent.Games[0].Achievements[0].GlobalUnlockPercent = null;
 Check(SteamProfileMerge.Merge(imported, noPercent)!.Games.Single(game => game.AppId == 582660).Achievements[0].GlobalUnlockPercent == 0.5, "Unavailable percentages erased known data");
 Check(!Directory.Exists(directory), "Steam state wrote physical JSON files");
-SteamProfileStore.DeleteKey(directory);
-Check(SteamProfileStore.ReadConnectedAccount(directory) == "", "Removing credentials left the local connection active");
-Check(!SteamProfileStore.HasKey(directory) && SteamProfileStore.Read(directory)!.Games.Count == 2, "Disconnect deleted imported profile data");
+SteamProfileStore.Disconnect(directory, StateStorage.GetRevision(sessionPath));
+Check(!StateStorage.Exists(legacyCredentialPath), "Explicit disconnect retained credentials");
+Check(SteamProfileStore.ReadSession(directory) == null && !StateStorage.Exists(sessionPath + ".bak"), "Removing session left the local connection active");
+Check(!SteamProfileStore.HasSession(directory) && SteamProfileStore.Read(directory)!.Games.Count == 2, "Disconnect deleted imported profile data");
+var duplicateHistory = new List<GameHistoryEntry>
+{
+    new() { Name = "Supermarket Simulator", TotalPlaytimeMinutes = 492 },
+    new() { Name = "Supermarket Simulator", TotalPlaytimeMinutes = 984 }
+};
+var deduplicated = ProfileSyncSnapshotFactory.Create(
+    new UserProfile { Id = "alice", Name = "Alice" }, duplicateHistory, "device", DateTimeOffset.UtcNow);
+Check(deduplicated.Games.Single().TotalPlaytimeSeconds == 984 * 60,
+    "Duplicate history entries were summed into the cloud profile");
+var sameTitle = Enumerable.Range(1,350).Select(i => new GameHistoryEntry { SteamAppId = 2670630, Name = i % 2 == 0 ? "Nome local" : "Supermarket Simulator", TotalPlaytimeMinutes = 492 }).ToList();
+sameTitle.Add(new() { IgdbId = 555, Name = "Nome local", TotalPlaytimeMinutes = 810 });
+sameTitle.Add(new() { SteamAppId = 333, Name = "Nome local", TotalPlaytimeMinutes = 13 });
+var identitySnapshot = ProfileSyncSnapshotFactory.Create(new UserProfile { Id = "alice" }, sameTitle, "pc", DateTimeOffset.UtcNow);
+var identityRoundTrip = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(identitySnapshot))!;
+Check(identityRoundTrip.Games.Count == 3 && identityRoundTrip.TotalPlaytimeSeconds == (492+810+13)*60 &&
+    identityRoundTrip.Games.Single(g => g.SteamAppId == 2670630).TotalPlaytimeSeconds == 29520 &&
+    identityRoundTrip.Games.Single(g => g.IgdbId == 555).TotalPlaytimeSeconds == 810*60, "Cloud identity mixed homonyms, lost IGDB or multiplied 492 minutes");
 var snapshot = ProfileSyncSnapshotFactory.Create(new UserProfile { Id = "alice", Name = "Alice" }, history, "device", DateTimeOffset.UtcNow);
 snapshot.Steam = imported;
 string json = ProfileSyncSerializer.SerializeProfile(snapshot);
@@ -351,17 +451,30 @@ sealed class FixtureHandler(string expectedKey) : HttpMessageHandler
 {
     public int Calls;
     public string Mode = "ok";
+    public bool Personal;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         Calls++;
-        if (request.RequestUri!.Host != "api.steampowered.com" || request.RequestUri.Scheme != "https" || request.RequestUri.Query.Contains(expectedKey) || request.Headers.GetValues("x-webapi-key").Single() != expectedKey)
+        if (Personal)
+        {
+            if (request.RequestUri!.GetLeftPart(UriPartial.Authority) != "https://api.steampowered.com" ||
+                request.RequestUri.Query.Contains(expectedKey) || request.Headers.Authorization != null ||
+                request.Headers.GetValues("x-webapi-key").Single() != expectedKey)
+                throw new Exception("Personal key crossed the service boundary");
+            if (Mode == "denied") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
+        }
+        else if (!request.RequestUri!.AbsoluteUri.StartsWith(SteamLinkClient.Origin + "/v1/steam/", StringComparison.Ordinal) ||
+            request.RequestUri.Query.Contains(expectedKey) || request.Headers.Authorization?.Scheme != "Bearer" ||
+            request.Headers.Authorization.Parameter != expectedKey || request.Headers.Contains("x-webapi-key"))
             throw new Exception("Steam credential escaped its authorized HTTPS header");
         string body;
         if (Mode == "rate-limit") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
         if (Mode == "malformed") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
-        if (request.RequestUri.AbsolutePath.Contains("GetPlayerSummaries")) body = "{\"response\":{\"players\":[{\"personaname\":\"Steam Player\",\"avatarfull\":\"https://avatars.steamstatic.com/avatar.jpg\"}]}}";
-        else if (Mode == "shared-hours" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"games":[{"appid":1593500,"playtime_forever":86,"playtime_2weeks":7}]}}""";
+        if (request.RequestUri.AbsolutePath.Contains("GetPlayerSummaries")) body = "{\"response\":{\"players\":[{\"steamid\":\"76561198000000000\",\"personaname\":\"Steam Player\",\"avatarfull\":\"https://avatars.steamstatic.com/avatar.jpg\"}]}}";
+        else if (request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements") && request.RequestUri.Query.Contains("&appid=10&"))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        else if (Mode == "shared-hours" && request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":1593500,"playtime_forever":86,"playtime_2weeks":7}]}}""";
         else if (request.RequestUri.AbsolutePath.Contains("GetRecentlyPlayedGames")) body = """{"response":{"total_count":1,"games":[{"appid":582660,"name":"Black Desert","playtime_forever":7200}]}}""";
         else if (Mode == "unlisted" && request.RequestUri.AbsolutePath.Contains("GetOwnedGames")) body = """{"response":{"game_count":0}}""";
         else if (Mode == "unlisted" && request.RequestUri.AbsolutePath.Contains("GetPlayerAchievements")) body = """{"playerstats":{"gameName":"New game","success":true,"achievements":[{"apiname":"ACH_ONE","achieved":1}]}}""";

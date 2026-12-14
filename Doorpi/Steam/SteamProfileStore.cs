@@ -6,7 +6,7 @@ using Doorpi.Storage;
 
 namespace Doorpi.Steam;
 
-public static class SteamProfileStore
+public static partial class SteamProfileStore
 {
     public static string[] DataNames => ["steam-account.json", "steam-games.json", "steam-achievements.json"];
     private sealed class Account
@@ -33,7 +33,7 @@ public static class SteamProfileStore
 
     public static void Validate(SteamProfileData data)
     {
-        if (string.IsNullOrWhiteSpace(data.SteamId) || SteamWebApiClient.ParseAccount(data.SteamId) != data.SteamId || !data.SteamId.All(char.IsDigit)) throw new InvalidDataException("Identidade Steam inválida.");
+        if (string.IsNullOrWhiteSpace(data.SteamId) || !SteamLinkClient.ValidSteamId(data.SteamId)) throw new InvalidDataException("Identidade Steam inválida.");
         if (data.DisplayName == null || data.DisplayName.Length > 1024 || data.AvatarUrl == null || data.AvatarUrl.Length > 2048) throw new InvalidDataException("Dados de perfil Steam inválidos.");
         if (data.Games == null || data.Games.Count > 20000 || data.Games.Any(game => game == null) || data.Games.Select(game => game.AppId).Distinct().Count() != data.Games.Count) throw new InvalidDataException("Biblioteca Steam inválida.");
         foreach (var game in data.Games)
@@ -97,34 +97,106 @@ public static class SteamProfileStore
         return repaired;
     }
 
-    public static bool HasKey(string directory) => StateStorage.Exists(Path.Combine(directory, "steam-credentials.json"));
-    public static void SaveKey(string directory, string key)
+    internal static string SessionPath(string directory) => Path.Combine(directory, "steam-session.json");
+    internal static bool HasSession(string directory) => StateStorage.Exists(SessionPath(directory))
+        ? StateStorage.ReadAllText(SessionPath(directory)) != "null" : LegacySession(directory) != null;
+
+    private static byte[] Entropy(string directory) => Encoding.UTF8.GetBytes(
+        "Doorpi.Steam.Session.v1|" + Path.GetFullPath(directory).ToUpperInvariant());
+
+    internal static SteamSession? ReadSession(string directory)
     {
-        if (!SteamWebApiClient.IsValidKey(key)) throw new InvalidDataException("A chave Steam deve ter 32 caracteres hexadecimais. Ela é diferente da chave SteamGridDB.");
-        byte[] encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(Path.GetFullPath(directory).ToUpperInvariant()), DataProtectionScope.CurrentUser);
-        StateStorage.WriteAllText(Path.Combine(directory, "steam-credentials.json"), JsonSerializer.Serialize(Convert.ToBase64String(encrypted)), keepBackup: false);
+        if (!StateStorage.Exists(SessionPath(directory))) return LegacySession(directory);
+        if (!HasSession(directory)) return null;
+        var envelope = JsonSerializer.Deserialize<string>(StateStorage.ReadAllText(SessionPath(directory)))
+            ?? throw new InvalidDataException("Vínculo Steam inválido.");
+        var bytes = ProtectedData.Unprotect(Convert.FromBase64String(envelope), Entropy(directory), DataProtectionScope.CurrentUser);
+        try
+        {
+            var session = JsonSerializer.Deserialize<SteamSession>(bytes);
+            if (session == null || !SteamLinkClient.ValidSteamId(session.SteamId) ||
+                (!SteamLinkClient.ValidToken(session.Token) && !(session.Personal == true && session.Token == "")))
+                throw new InvalidDataException("Sessão Steam inválida.");
+            session.Personal ??= HasPersonal(directory, session.SteamId);
+            return session;
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
-    public static void SaveConnection(string directory, string key, string account)
+
+    internal static void SaveSession(string directory, SteamSession session, long sessionRevision, long accountRevision,
+        SteamPersonalAccess? personal = null)
     {
-        account = SteamWebApiClient.ParseAccount(account);
-        StateStorage.ExecuteTransaction(() => {
-            SaveKey(directory, key);
-            StateStorage.WriteAllText(Path.Combine(directory, "steam-connection.json"), JsonSerializer.Serialize(account), keepBackup: false);
-        });
+        if (!SteamLinkClient.ValidSteamId(session.SteamId) || !SteamLinkClient.ValidToken(session.Token))
+            throw new InvalidDataException("Dados de autorização Steam inválidos.");
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(session);
+        try
+        {
+            var encrypted = ProtectedData.Protect(bytes, Entropy(directory), DataProtectionScope.CurrentUser);
+            string path = SessionPath(directory);
+            StateStorage.ExecuteTransaction(() =>
+            {
+                var current = Read(directory);
+                if (current != null && current.SteamId != session.SteamId && current.Games.Count != 0)
+                    throw new SteamLinkException("account", "Este perfil já tem dados de outra conta Steam. Entre com a conta original ou crie outro perfil no Doorpi.");
+                // Re-authentication of the same account preserves its private import batch.
+                var changes = ClearSessionWrites(directory, removeLegacy: false);
+                if (StateStorage.Exists(path) && !HasSession(directory) && session.Personal == null)
+                {
+                    session.Personal = false;
+                    var updated = JsonSerializer.SerializeToUtf8Bytes(session);
+                    try { encrypted = ProtectedData.Protect(updated, Entropy(directory), DataProtectionScope.CurrentUser); }
+                    finally { CryptographicOperations.ZeroMemory(updated); }
+                }
+                if (current?.SteamId == session.SteamId || ReadSessionAccount(directory) == session.SteamId ||
+                    SteamImportWriter.StageAccount(directory) == session.SteamId)
+                {
+                    changes.Remove(Path.Combine(directory,"steam-import-stage.json"));
+                    changes.Remove(Path.Combine(directory,"steam-refresh-queue.json"));
+                }
+                if (personal != null)
+                {
+                    changes[PersonalPath(directory)] = personal.Protect(directory);
+                    changes[PersonalPath(directory) + ".bak"] = null;
+                    changes[ConnectedPath(directory)] = JsonSerializer.Serialize(session.SteamId);
+                }
+                changes[path] = JsonSerializer.Serialize(Convert.ToBase64String(encrypted));
+                // The first full scan is durable even if Windows stops before the first API call.
+                changes[Path.Combine(directory, "steam-sync-operation.json")] = JsonSerializer.Serialize(new {
+                    Account = session.SteamId, Pending = true, FirstSync = current == null || current.Games.Count == 0,
+                    Phase = "starting", Message = "Preparando a importação da Steam…", UpdatedUtc = DateTimeOffset.UtcNow
+                });
+                StateStorage.WriteBatchIfRevision(changes, new Dictionary<string, long>
+                {
+                    [path] = sessionRevision, [Path.Combine(directory, DataNames[0])] = accountRevision
+                });
+            });
+        }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
     }
-    public static string ReadConnectedAccount(string directory)
+
+    // No legacy key or stale callback may restore a disconnected session.
+    private static Dictionary<string, string?> ClearSessionWrites(string directory, bool removeLegacy)
     {
-        string path = Path.Combine(directory, "steam-connection.json");
-        if (!StateStorage.Exists(path)) return "";
-        string account = JsonSerializer.Deserialize<string>(StateStorage.ReadAllText(path)) ?? throw new InvalidDataException("Conexão Steam inválida.");
-        return SteamWebApiClient.ParseAccount(account);
+        var changes = new Dictionary<string, string?>();
+        foreach (var name in new[] { "steam-session.json", "steam-credentials.json", "steam-connection.json",
+            "steam-sync-operation.json", "steam-refresh-queue.json", "steam-import-stage.json" })
+        {
+            if (!removeLegacy && name is "steam-credentials.json" or "steam-connection.json") continue;
+            string path = Path.Combine(directory, name);
+            changes[path] = changes[path + ".bak"] = null;
+        }
+        return changes;
     }
-    public static string ReadKey(string directory)
+
+    internal static void Disconnect(string directory, long revision, bool removeLegacy = true)
     {
-        string encrypted = JsonSerializer.Deserialize<string>(StateStorage.ReadAllText(Path.Combine(directory, "steam-credentials.json"))) ?? throw new InvalidDataException("Credencial Steam inválida.");
-        return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(encrypted), Encoding.UTF8.GetBytes(Path.GetFullPath(directory).ToUpperInvariant()), DataProtectionScope.CurrentUser));
+        var changes = ClearSessionWrites(directory, removeLegacy);
+        if (!removeLegacy)
+        {
+            // Expiry must not reactivate a dormant credential or discard resumable work.
+            changes[SessionPath(directory)] = "null";
+            changes.Remove(Path.Combine(directory, "steam-import-stage.json"));
+        }
+        StateStorage.WriteBatchIfRevision(changes, new Dictionary<string, long> { [SessionPath(directory)] = revision });
     }
-    public static void DeleteKey(string directory) => StateStorage.WriteBatch(new Dictionary<string, string?> {
-        [Path.Combine(directory, "steam-credentials.json")] = null, [Path.Combine(directory, "steam-credentials.json.bak")] = null,
-        [Path.Combine(directory, "steam-connection.json")] = null, [Path.Combine(directory, "steam-connection.json.bak")] = null });
 }

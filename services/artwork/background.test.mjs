@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bestBackground } from './background.mjs';
-import { ArtworkCatalog } from './worker.mjs';
+import { ArtworkCatalog, normalizeTitle, rankGames, relaxedQueries } from './worker.mjs';
 
 const image = (image_id, width, height) => ({ image_id, width, height });
 
@@ -19,6 +19,30 @@ test('invalid IDs, unknown dimensions and vertical images are not ranked', () =>
     assert.equal(bestBackground({}), null);
     assert.equal(bestBackground({artworks: [image('../', 4000, 3000), image('unknown'), image('flat', 100, 0),
         image('portrait', 900, 1000), image('invalid', '4000', 2000)]}), null);
+});
+
+test('the main game outranks track packs and modules with more ratings', () => {
+    const rows = [
+        { id: 30, name: 'Guitar Hero III: Legends of Rock - Track Pack 2', game_type: 1, total_rating_count: 9000 },
+        { id: 10, name: 'Guitar Hero III: Legends of Rock', game_type: 0, total_rating_count: 900 },
+        { id: 20, name: 'Guitar Hero III: Legends of Rock (Wii)', game_type: 0, total_rating_count: 10 },
+        { id: 40, name: 'Guitar Hero: Aerosmith', game_type: 0, total_rating_count: 4000 }
+    ];
+    assert.equal(rankGames('Guitar Hero III', rows)[0].id, 10);
+    assert.equal(rankGames('Guitar Hero III', rows).length, 3);
+    // Se a resposta só tinha DLCs, ainda devolvemos as suspeitas em vez de vazio.
+    assert.equal(rankGames('Guitar Hero III', [rows[0]])[0].id, 30);
+});
+
+test('typo-tolerant search keeps the obvious game first and relaxes long titles', () => {
+    const rows = [
+        { id: 1, name: 'The Legend of Zelda: Ocarina of Time', game_type: 0, total_rating_count: 2000 },
+        { id: 2, name: 'The Legend of Zelda: Majora’s Mask', game_type: 0, total_rating_count: 1500 }
+    ];
+    assert.equal(rankGames('the legend of zelda ocarina of teme', rows)[0].id, 1);
+    assert.deepEqual(relaxedQueries('Guitar Hero III Legends of Rock').slice(0, 2),
+        ['Guitar Hero III Legends of', 'Hero III Legends of Rock']);
+    assert.equal(normalizeTitle('  Pokémon: Let’s Go, Pikachu!  '), 'pokemon lets go pikachu');
 });
 
 test('one IGDB query, ranking before the gallery cutoff and cache reuse', async t => {

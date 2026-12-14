@@ -9,7 +9,7 @@ function Get-Member([string]$signature) {
     return $source.Substring($start,$next-$start)
 }
 $members=@('void SaveGames(', 'List<GameModel> LoadGames()', 'List<GameHistoryEntry> LoadGameHistory()',
- 'void SaveGameHistory(', 'void MergeGamesWithHistory(', 'static long SaturatingAddPlaytimeMinutes(',
+ 'void SaveGameHistory(', 'void MergeGamesWithHistory(', 'void RenameGameHistoryEntry(', 'static long SaturatingAddPlaytimeMinutes(',
  'static long SaturatingSumPlaytimeMinutes(', 'static bool HasGameBeenPlayed(', 'static string FirstNotBlank(', 'string NormalizeGameName(',
  'Dictionary<string,int> ProfileGameNames(', 'int HistoryAppId(', 'sealed record HistoryReconciliation(',
  'static HistoryReconciliation CaptureHistoryReconciliation(')

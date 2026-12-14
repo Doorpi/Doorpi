@@ -8,8 +8,18 @@ namespace Doorpi.Steam;
 
 public sealed class SteamWebApiClient(HttpClient http)
 {
-    private sealed class RateLimitedException() : InvalidOperationException("A Steam limitou as consultas. Aguarde antes de sincronizar novamente.");
-    public static bool IsValidKey(string key) => Regex.IsMatch(key, "\\A[0-9a-fA-F]{32}\\z", RegexOptions.CultureInvariant);
+    internal sealed class RateLimitedException(TimeSpan? delay) : InvalidOperationException("A Steam limitou as consultas. O Doorpi retomará a importação automaticamente.")
+    {
+        internal DateTimeOffset RetryAt { get; } = DateTimeOffset.UtcNow.AddSeconds(
+            Math.Clamp(delay?.TotalSeconds ?? 600, 60, 86400) + Random.Shared.Next(5, 60));
+    }
+    internal DateTimeOffset? RetryAt { get; private set; }
+    internal SteamPersonalAccess? Personal { get; init; }
+    internal bool Automatic { get; init; }
+    private int _pace = 225;
+    internal Func<SteamProfileData, CancellationToken, Task>? CheckpointAsync { get; init; }
+    internal bool Resume { get; init; }
+    private long _nextRequest;
 
     public static string ParseAccount(string input)
     {
@@ -24,13 +34,31 @@ public sealed class SteamWebApiClient(HttpClient http)
         throw new InvalidDataException("Informe o SteamID64 ou o endereço https://steamcommunity.com/id/... do perfil.");
     }
 
-    private async Task<JsonDocument> GetAsync(string method, string arguments, string key, CancellationToken token)
+    private async Task<JsonDocument> GetAsync(string method, string arguments, string session, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.steampowered.com/" + method + "/?" + arguments);
-        request.Headers.Add("x-webapi-key", key);
+        // Requests are sequential. Pace every endpoint, including schema and rarity.
+        long wait = _nextRequest - Environment.TickCount64;
+        if (wait > 0) await Task.Delay(TimeSpan.FromMilliseconds(wait), token).ConfigureAwait(false);
+        _nextRequest = Environment.TickCount64 + _pace;
+        using var request = Personal?.Request(method, arguments) ??
+            new HttpRequestMessage(HttpMethod.Get, SteamLinkClient.Origin + "/v1/steam/" + method + "?" + arguments);
+        if (Personal == null) request.Headers.Authorization = new("Bearer", session);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new InvalidOperationException("A chave Steam foi recusada. Confira ou gere uma nova chave na página oficial.");
-        if (response.StatusCode == HttpStatusCode.TooManyRequests) throw new RateLimitedException();
+        if (Personal == null && response.Headers.Contains("X-Doorpi-Paced")) _pace = 750;
+        if (Personal != null && (response.StatusCode == HttpStatusCode.Unauthorized ||
+            response.StatusCode == HttpStatusCode.Forbidden && method == "ISteamUser/GetPlayerSummaries/v2"))
+            throw SteamPersonalAccess.Invalid();
+        if (response.StatusCode == HttpStatusCode.Unauthorized) throw new SteamLinkException("login", "A sessão Steam expirou. Entre novamente.");
+        if (response.StatusCode == HttpStatusCode.Forbidden) throw PrivateProfile();
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound && method.EndsWith("/GetPlayerAchievements/v1", StringComparison.Ordinal))
+            return JsonDocument.Parse("""{"playerstats":{"success":false}}""");
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            var header = response.Headers.RetryAfter;
+            var failure = new RateLimitedException(header?.Delta ?? (header?.Date - DateTimeOffset.UtcNow));
+            RetryAt = failure.RetryAt;
+            throw failure;
+        }
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("A Steam está indisponível para esta consulta. Os dados anteriores foram preservados.");
         if (response.Content.Headers.ContentLength > 16 * 1024 * 1024) throw new InvalidDataException("Resposta Steam excede o limite permitido.");
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -45,12 +73,16 @@ public sealed class SteamWebApiClient(HttpClient http)
         return JsonDocument.Parse(buffer.ToArray());
     }
 
-    private async Task LoadAchievementIconsAsync(SteamGameData game, string key, CancellationToken token)
+    private async Task LoadAchievementIconsAsync(SteamGameData game, string session, CancellationToken token)
     {
-        using var schema = await GetAsync("ISteamUserStats/GetSchemaForGame/v2", "appid=" + game.AppId, key, token);
+        using var schema = await GetAsync("ISteamUserStats/GetSchemaForGame/v2", "appid=" + game.AppId, session, token);
         if (!schema.RootElement.GetProperty("game").TryGetProperty("availableGameStats", out var stats) ||
-            !stats.TryGetProperty("achievements", out var entries)) return;
+            !stats.TryGetProperty("achievements", out var entries))
+            throw new InvalidDataException("Catálogo de conquistas Steam incompleto.");
         var achievements = game.Achievements.ToDictionary(item => item.ApiName, StringComparer.Ordinal);
+        if (!entries.EnumerateArray().Select(a => a.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal)
+                .SetEquals(achievements.Keys))
+            throw new InvalidDataException("As conquistas do jogador divergem do catálogo Steam.");
         foreach (var entry in entries.EnumerateArray())
         {
             if (!entry.TryGetProperty("name", out var name) || !achievements.TryGetValue(name.GetString() ?? "", out var item) ||
@@ -62,171 +94,231 @@ public sealed class SteamWebApiClient(HttpClient http)
         }
     }
 
-    public async Task<SteamProfileData> ImportAsync(string account, string key, SteamProfileData? previous, IProgress<SteamImportProgressUpdate>? progress, CancellationToken token, int? targetAppId = null, bool recentOnly = false, IReadOnlyDictionary<int,string>? localGames = null)
+    public async Task<SteamProfileData> ImportAsync(string account, string session, SteamProfileData? previous, IProgress<SteamImportProgressUpdate>? progress, CancellationToken token, int? targetAppId = null, bool recentOnly = false, IReadOnlyDictionary<int,string>? localGames = null)
     {
-        try { return await ImportCoreAsync(account, key, previous, progress, token, targetAppId, recentOnly, localGames).ConfigureAwait(false); }
+        try { return await ImportCoreAsync(account, session, previous, progress, token, targetAppId, recentOnly, localGames).ConfigureAwait(false); }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or OverflowException or FormatException)
         {
             throw new InvalidDataException("A Steam retornou dados incompletos ou em formato inesperado. Os dados anteriores foram preservados.");
         }
     }
 
-    private async Task<SteamProfileData> ImportCoreAsync(string account, string key, SteamProfileData? previous, IProgress<SteamImportProgressUpdate>? progress, CancellationToken token, int? targetAppId, bool recentOnly, IReadOnlyDictionary<int,string>? localGames)
+    private static SteamLinkException PrivateProfile() => new("private",
+        "A Steam restringiu os dados. Torne públicos o perfil, os detalhes dos jogos e as horas jogadas e sincronize novamente.");
+
+    private static bool Transient(Exception e, CancellationToken token) => !token.IsCancellationRequested &&
+        (e is HttpRequestException or JsonException or IOException or InvalidDataException or KeyNotFoundException or
+         FormatException or OverflowException or OperationCanceledException || e is InvalidOperationException and not SteamLinkException);
+
+    private async Task<SteamProfileData> ImportCoreAsync(string account, string session, SteamProfileData? previous,
+        IProgress<SteamImportProgressUpdate>? progress, CancellationToken token, int? targetAppId, bool recentOnly,
+        IReadOnlyDictionary<int,string>? localGames)
     {
-        if (!IsValidKey(key)) throw new InvalidDataException("Chave Steam inválida. A chave SteamGridDB não serve para esta integração.");
+        if (!SteamLinkClient.ValidSteamId(account) || Personal == null && !SteamLinkClient.ValidToken(session))
+            throw new SteamLinkException("login", "Entre com a Steam para sincronizar.");
+        if (previous != null && previous.SteamId != account)
+        {
+            if (previous.Games.Count > 0) throw new SteamLinkException("account", "Os dados deste perfil pertencem a outra conta Steam.");
+            previous = null;
+        }
+        token.ThrowIfCancellationRequested();
+        bool full = !recentOnly && !targetAppId.HasValue;
+        var result = new SteamProfileData { SteamId = account };
+        var oldGames = previous?.Games.ToDictionary(x => x.AppId) ?? new();
+        var candidates = new Dictionary<int, SteamGameData>();
+        var confirmed = new HashSet<int>();
         progress?.Report(new("account", "Identificando o perfil Steam…", Percent: 0));
-        string steamId = ParseAccount(account);
-        if (!steamId.All(char.IsDigit))
+        if (full || previous == null)
         {
-            using var resolve = await GetAsync("ISteamUser/ResolveVanityURL/v1", "vanityurl=" + Uri.EscapeDataString(steamId), key, token);
-            if (!resolve.RootElement.TryGetProperty("response", out var resolved) || !resolved.TryGetProperty("success", out var success) || success.GetInt32() != 1)
-                throw new InvalidDataException("Perfil Steam não encontrado.");
-            steamId = resolved.GetProperty("steamid").GetString() ?? "";
-            if (!steamId.All(char.IsDigit) || ParseAccount(steamId) != steamId) throw new InvalidDataException("A Steam retornou uma identidade inválida.");
+            using var summary = await GetAsync("ISteamUser/GetPlayerSummaries/v2", "steamids=" + account, session, token).ConfigureAwait(false);
+            var players = summary.RootElement.GetProperty("response").GetProperty("players");
+            if (players.GetArrayLength() != 1 || players[0].GetProperty("steamid").GetString() != account)
+                throw new InvalidDataException("A Steam não confirmou a identidade do jogador.");
+            result.DisplayName = players[0].GetProperty("personaname").GetString() ?? "";
+            result.AvatarUrl = players[0].GetProperty("avatarfull").GetString() ?? "";
         }
-        var result = new SteamProfileData { SteamId = steamId };
-        progress?.Report(new("library", "Consultando biblioteca e horas na Steam…", Percent: 3));
-        var known = previous?.SteamId == steamId ? previous.Games.FirstOrDefault(game => game.AppId == targetAppId) : null;
-        if (known != null)
-            result.Games.Add(new() { AppId = known.AppId, Id = known.Id, Name = known.Name, PlaytimeMinutes = known.PlaytimeMinutes, LastPlayedUnix = known.LastPlayedUnix });
-        else
-        {
-            if (!recentOnly && !targetAppId.HasValue || previous?.SteamId != steamId)
-            using (var summary = await GetAsync("ISteamUser/GetPlayerSummaries/v2", "steamids=" + steamId, key, token))
-            {
-                var players = summary.RootElement.GetProperty("response").GetProperty("players");
-                if (players.GetArrayLength() != 1) throw new InvalidDataException("Perfil Steam não encontrado.");
-                result.DisplayName = players[0].GetProperty("personaname").GetString() ?? "";
-                result.AvatarUrl = players[0].GetProperty("avatarfull").GetString() ?? "";
-            }
-            string libraryMethod = recentOnly ? "IPlayerService/GetRecentlyPlayedGames/v1" : "IPlayerService/GetOwnedGames/v1";
-            string filter = targetAppId.HasValue ? "&appids_filter[0]=" + targetAppId.Value : "";
-            using (var library = await GetAsync(libraryMethod, "steamid=" + steamId + "&include_appinfo=true&include_played_free_games=true" + filter, key, token))
-            {
-                var body = library.RootElement.GetProperty("response");
-                if (!body.TryGetProperty(recentOnly ? "total_count" : "game_count", out var count)) throw new InvalidOperationException("A Steam não disponibilizou sua biblioteca. Deixe o perfil e os detalhes dos jogos públicos e desative a opção de ocultar horas jogadas.");
-                int expected = count.GetInt32();
-                if (expected < 0 || expected > 20000) throw new InvalidDataException("Quantidade de jogos Steam inválida.");
-                if (expected > 0 && (!body.TryGetProperty("games", out var games) || games.GetArrayLength() != expected)) throw new InvalidDataException("Biblioteca Steam incompleta; dados anteriores preservados.");
-                if (body.TryGetProperty("games", out var entries))
-                    foreach (var game in entries.EnumerateArray())
-                    {
-                        int appId = game.GetProperty("appid").GetInt32();
-                        if (targetAppId.HasValue && appId != targetAppId.Value) continue;
-                    if (appId <= 0) throw new InvalidDataException("AppID Steam inválido.");
-                        if (!game.TryGetProperty("playtime_forever", out var minutes)) throw new InvalidOperationException("A Steam não disponibilizou as horas jogadas. Confira a privacidade das horas no perfil.");
-                        result.Games.Add(new() { Id = appId.ToString(), AppId = appId, Name = game.GetProperty("name").GetString() ?? "", PlaytimeMinutes = Math.Max(0, minutes.GetInt64()), LastPlayedUnix = game.TryGetProperty("rtime_last_played", out var last) ? Math.Max(0, last.GetInt64()) : 0 });
-                    }
-            }
-        }
-        // Shared and newly added games can have player stats before they appear in the owned list.
-        SteamGameData? unlisted = null;
-        if (targetAppId is int requested && result.Games.Count == 0)
-        {
-            unlisted = new SteamGameData { AppId = requested, Id = requested.ToString() };
-            result.Games.Add(unlisted);
-        }
-        var oldGames = previous?.SteamId == steamId ? previous.Games.ToDictionary(game => game.AppId) : new Dictionary<int, SteamGameData>();
-        var localCandidates = new HashSet<int>();
-        if (!targetAppId.HasValue && localGames != null)
-        {
-            var listed = result.Games.Select(game => game.AppId).ToHashSet();
-            foreach (var (id, title) in localGames)
-            {
-                if (id <= 0 || listed.Contains(id) || (recentOnly && oldGames.TryGetValue(id, out var prior) && prior.Achievements.Count > 0)) continue;
-                result.Games.Add(new SteamGameData { AppId = id, Id = id.ToString(), Name = title });
-                localCandidates.Add(id);
-            }
-        }
+        bool limited = false, retry = false, hiddenHours = false;
         int unavailable = 0;
-        bool limited = false;
-        // Borrowed games may report lifetime minutes in recent activity only.
-        if (!recentOnly && localCandidates.Count > 0)
+        progress?.Report(new("library", "Consultando a biblioteca e as horas…", Percent: 3));
+
+        async Task ReadLibrary(bool recent)
         {
-            try
+            string method = recent ? "IPlayerService/GetRecentlyPlayedGames/v1" : "IPlayerService/GetOwnedGames/v1";
+            string filter = !recent && targetAppId.HasValue ? "&appids_filter[0]=" + targetAppId.Value : "";
+            string args = "steamid=" + account + (recent ? "" : "&include_appinfo=true&include_played_free_games=true" + filter);
+            using var library = await GetAsync(method, args, session, token).ConfigureAwait(false);
+            var body = library.RootElement.GetProperty("response");
+            if (!body.TryGetProperty(recent ? "total_count" : "game_count", out var count)) throw PrivateProfile();
+            int expected = count.GetInt32();
+            bool hasGames = body.TryGetProperty("games", out var entries);
+            if (expected < 0 || expected > 20000 || (hasGames ? entries.GetArrayLength() : 0) != expected)
+                throw new InvalidDataException("Biblioteca Steam incompleta. Os dados anteriores foram mantidos.");
+            if (!hasGames) return;
+            var seenIds = new HashSet<int>();
+            foreach (var entry in entries.EnumerateArray())
             {
-                using var recent = await GetAsync("IPlayerService/GetRecentlyPlayedGames/v1", "steamid=" + steamId, key, token);
-                var borrowed = result.Games.Where(game => localCandidates.Contains(game.AppId)).ToDictionary(game => game.AppId);
-                if (recent.RootElement.GetProperty("response").TryGetProperty("games", out var activity))
-                    foreach (var entry in activity.EnumerateArray())
-                        if (entry.TryGetProperty("appid", out var id) && id.TryGetInt32(out int appId) &&
-                            borrowed.TryGetValue(appId, out var game) && entry.TryGetProperty("playtime_forever", out var time) &&
-                            time.TryGetInt64(out long minutes) && minutes > 0 && minutes <= long.MaxValue / 60)
-                            game.PlaytimeMinutes = minutes;
+                int app = entry.GetProperty("appid").GetInt32();
+                if (targetAppId.HasValue && app != targetAppId.Value) continue;
+                if (app <= 0 || !seenIds.Add(app)) throw new InvalidDataException("AppID Steam inválido ou repetido.");
+                long minutes = 0;
+                if (entry.TryGetProperty("playtime_forever", out var time)) minutes = time.GetInt64();
+                else hiddenHours = true;
+                if (minutes < 0 || minutes > long.MaxValue / 60) throw new InvalidDataException("Horas Steam inválidas.");
+                var title = entry.TryGetProperty("name", out var name) ? name.GetString() : null;
+                if (!candidates.TryGetValue(app, out var game))
+                    candidates.Add(app, game = new() { AppId = app, Id = app.ToString(),
+                        Name = title ?? oldGames.GetValueOrDefault(app)?.Name ?? localGames?.GetValueOrDefault(app) ?? "Steam " + app });
+                game.PlaytimeMinutes = Math.Max(minutes, game.PlaytimeMinutes);
+                if (entry.TryGetProperty("rtime_last_played", out var last)) game.LastPlayedUnix = Math.Max(game.LastPlayedUnix, last.GetInt64());
+                confirmed.Add(app);
             }
-            catch (RateLimitedException) { limited = true; }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or KeyNotFoundException or JsonException or InvalidDataException) { }
         }
-        var pendingGames = result.Games.Where(game => (game.PlaytimeMinutes > 0 || targetAppId.HasValue || localGames?.ContainsKey(game.AppId) == true) && (!targetAppId.HasValue || game.AppId == targetAppId)
-            && (recentOnly || targetAppId.HasValue || !oldGames.TryGetValue(game.AppId, out var cached) || (localCandidates.Contains(game.AppId) && cached.Achievements.Count == 0) || cached.AchievementsCheckedUtc <= DateTimeOffset.UtcNow.AddHours(-24) || cached.AchievementsCheckedUtc == null || cached.PlaytimeMinutes != game.PlaytimeMinutes || cached.Achievements.Any(item => !item.GlobalUnlockPercent.HasValue || item.IconUrl == null))).ToList();
-        progress?.Report(new("achievements", pendingGames.Count > 0
-            ? $"Importando troféus: 0 de {pendingGames.Count} jogos concluídos…"
-            : "Troféus já estão atualizados.", 0, pendingGames.Count, pendingGames.Count == 0 ? 98 : 5));
-        int achievementsCompleted = 0;
-        foreach (var game in pendingGames)
+        if (!recentOnly) await ReadLibrary(false).ConfigureAwait(false);
+        try { await ReadLibrary(true).ConfigureAwait(false); }
+        catch (RateLimitedException) when (!recentOnly) { limited = true; }
+        catch (SteamLinkException ex) when (ex.Code == "private" && !recentOnly) { hiddenHours = true; }
+        catch (Exception ex) when (!recentOnly && Transient(ex, token)) { retry = true; }
+
+        if (targetAppId is > 0)
+            candidates.TryAdd(targetAppId.Value, new() { AppId = targetAppId.Value, Id = targetAppId.Value.ToString(),
+                Name = oldGames.GetValueOrDefault(targetAppId.Value)?.Name ?? "" });
+        else if (!recentOnly && localGames != null)
+        {
+            foreach (var (id, title) in localGames)
+                if (id > 0 && !string.IsNullOrEmpty(title))
+                    candidates.TryAdd(id, new() { AppId = id, Id = id.ToString(), Name = oldGames.GetValueOrDefault(id)?.Name ?? title });
+        }
+
+        var forced = previous?.PendingAppIds.ToHashSet() ?? [];
+        // Local candidates can disappear between boots (for example on a
+        // removable drive). Still finish the requests already in the queue.
+        if (Resume)
+            foreach (int id in forced)
+                candidates.TryAdd(id, new() { AppId = id, Id = id.ToString(), Name = oldGames.GetValueOrDefault(id)?.Name ?? "Steam " + id });
+        var checkedLocal = previous?.CheckedLocalAppIds.ToHashSet() ?? [];
+        var now = DateTimeOffset.UtcNow;
+        var refreshBefore = now.AddDays(Personal == null ? -7 : -1);
+        var reviewBefore = now.AddDays(Automatic && Personal == null ? -28 : -1);
+        bool NeedsCheck(SteamGameData game) =>
+            forced.Contains(game.AppId) || targetAppId.HasValue ||
+            (!(Resume && !confirmed.Contains(game.AppId) && checkedLocal.Contains(game.AppId)) &&
+            (!oldGames.TryGetValue(game.AppId, out var cached) ||
+            !cached.AchievementsCheckedUtc.HasValue || (!Resume && cached.AchievementsCheckedUtc <= reviewBefore) ||
+            game.PlaytimeMinutes > cached.PlaytimeMinutes || game.LastPlayedUnix > cached.LastPlayedUnix ||
+            recentOnly && confirmed.Contains(game.AppId) &&
+            (!Automatic || Personal != null || cached.AchievementsCheckedUtc <= now.AddDays(-1))));
+        var pending = candidates.Values.Where(NeedsCheck)
+            .OrderByDescending(g => g.PlaytimeMinutes > 0 || localGames?.ContainsKey(g.AppId) == true)
+            .ThenByDescending(g => g.LastPlayedUnix).ThenByDescending(g => g.PlaytimeMinutes).ToList();
+        var remaining = pending.Select(g => g.AppId).ToHashSet();
+        int total = Resume ? candidates.Count : pending.Count;
+        SteamProfileData Snapshot()
+        {
+            result.Games = candidates.Values.Where(g => confirmed.Contains(g.AppId) ||
+                (g.Achievements.Any(a => a.Unlocked) && g.Name.Length > 0)).ToList();
+            var merged = SteamProfileMerge.Merge(previous, result)!;
+            merged.PendingAppIds = remaining.Order().ToArray();
+            merged.CheckedLocalAppIds = checkedLocal.Order().ToArray();
+            merged.HiddenHours = hiddenHours;
+            return merged;
+        }
+        async Task Checkpoint()
+        {
+            if (CheckpointAsync == null) return;
+            var snapshot = Snapshot();
+            snapshot.RetryRequired = true;
+            await CheckpointAsync(snapshot, token).ConfigureAwait(false);
+        }
+        if (full && pending.Count > 0) await Checkpoint().ConfigureAwait(false);
+        int completed = 0;
+        foreach (var game in pending)
         {
             if (limited) break;
-            progress?.Report(new("achievements", $"Importando troféus de {game.Name} ({achievementsCompleted + 1} de {pendingGames.Count})…",
-                achievementsCompleted, pendingGames.Count, 5 + (pendingGames.Count == 0 ? 93 : achievementsCompleted * 93 / pendingGames.Count)));
+            token.ThrowIfCancellationRequested();
+            int checkedCount = total - remaining.Count;
+            progress?.Report(new("achievements", $"Consultando {game.Name} ({checkedCount + 1} de {total})…",
+                checkedCount, total, 5 + checkedCount * 93 / total));
             try
             {
-                using var achievements = await GetAsync("ISteamUserStats/GetPlayerAchievements/v1", "steamid=" + steamId + "&appid=" + game.AppId + "&l=portuguese", key, token);
-                var stats = achievements.RootElement.GetProperty("playerstats");
-                if (stats.TryGetProperty("success", out var success) && success.GetBoolean() && stats.TryGetProperty("achievements", out var list))
+                using var response = await GetAsync("ISteamUserStats/GetPlayerAchievements/v1",
+                    "steamid=" + account + "&appid=" + game.AppId + "&l=portuguese", session, token).ConfigureAwait(false);
+                var stats = response.RootElement.GetProperty("playerstats");
+                if (stats.TryGetProperty("steamID", out var identity) && identity.GetString() != account)
+                    throw new InvalidDataException("Conquistas de outro jogador.");
+                if (stats.TryGetProperty("gameName", out var title) && title.GetString() is { Length: > 0 } name && !confirmed.Contains(game.AppId))
+                    game.Name = name;
+                bool success = stats.GetProperty("success").GetBoolean();
+                if (!success && stats.TryGetProperty("error", out var reason) &&
+                    reason.GetString()?.Contains("private", StringComparison.OrdinalIgnoreCase) == true)
+                    throw PrivateProfile();
+                if (success && stats.TryGetProperty("achievements", out var entries))
                 {
-                    if (game == unlisted && stats.TryGetProperty("gameName", out var title)) game.Name = title.GetString() ?? "";
-                    foreach (var item in list.EnumerateArray())
+                    var items = new List<SteamAchievementData>();
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var entry in entries.EnumerateArray())
                     {
-                        string apiName = item.GetProperty("apiname").GetString() ?? throw new InvalidDataException("Conquista sem identidade.");
-                        game.Achievements.Add(new() { Id = game.AppId + "/" + apiName, AppId = game.AppId, ApiName = apiName, Name = item.TryGetProperty("name", out var name) ? name.GetString() ?? apiName : apiName, Description = item.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "", Unlocked = item.GetProperty("achieved").GetInt32() != 0, UnlockTimeUnix = item.TryGetProperty("unlocktime", out var time) ? Math.Max(0, time.GetInt64()) : 0 });
+                        string id = entry.GetProperty("apiname").GetString() ?? "";
+                        var earned = entry.GetProperty("achieved").GetInt32();
+                        if (string.IsNullOrWhiteSpace(id) || !seen.Add(id) || earned is < 0 or > 1)
+                            throw new InvalidDataException("Conquista Steam inconsistente.");
+                        items.Add(new() { Id = game.AppId + "/" + id, AppId = game.AppId, ApiName = id,
+                            Name = entry.TryGetProperty("name", out var label) ? label.GetString() ?? id : id,
+                            Description = entry.TryGetProperty("description", out var desc) ? desc.GetString() ?? "" : "",
+                            Unlocked = earned == 1, UnlockTimeUnix = entry.TryGetProperty("unlocktime", out var time)
+                                ? Math.Max(0, time.GetInt64()) : 0 });
                     }
-                    game.AchievementsCheckedUtc = DateTimeOffset.UtcNow;
-                    // Global percentages enrich presentation. Failure must not
-                    // discard player unlocks or prevent importing the profile.
-                    try
+                    if (items.Count == 0 && oldGames.GetValueOrDefault(game.AppId)?.Achievements.Count > 0)
+                        throw new InvalidDataException("A lista de conquistas Steam está incompleta.");
+                    if (items.Count > 0)
                     {
-                        bool reusePercentages = oldGames.TryGetValue(game.AppId, out var prior) &&
-                            prior.AchievementsCheckedUtc > DateTimeOffset.UtcNow.AddDays(-1) &&
-                            game.Achievements.All(a => prior.Achievements.Any(old => old.ApiName == a.ApiName && old.GlobalUnlockPercent.HasValue));
-                        if (!reusePercentages)
+                        var old = oldGames.GetValueOrDefault(game.AppId);
+                        var cached = old?.Achievements.ToDictionary(a => a.ApiName, StringComparer.Ordinal);
+                        if (old?.AchievementsCheckedUtc <= refreshBefore || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.GlobalUnlockPercent == null))
                         {
-                            using var global = await GetAsync("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2", "gameid=" + game.AppId, key, token);
+                            using var global = await GetAsync("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2", "gameid=" + game.AppId, session, token).ConfigureAwait(false);
                             if (global.RootElement.TryGetProperty("achievementpercentages", out var percentages) && percentages.TryGetProperty("achievements", out var values))
                             {
-                                var byName = game.Achievements.ToDictionary(item => item.ApiName, StringComparer.Ordinal);
+                                var byName = items.ToDictionary(item => item.ApiName, StringComparer.Ordinal);
                                 foreach (var value in values.EnumerateArray())
-                                    if (value.TryGetProperty("name", out var name) && byName.TryGetValue(name.GetString() ?? "", out var achievement) && value.TryGetProperty("percent", out var raw) && SteamMedals.ParsePercent(raw) is { } percent)
-                                        achievement.GlobalUnlockPercent = percent;
+                                    if (value.TryGetProperty("name", out var key) && byName.TryGetValue(key.GetString() ?? "", out var item)
+                                        && value.TryGetProperty("percent", out var raw)) item.GlobalUnlockPercent = SteamMedals.ParsePercent(raw);
                             }
                         }
+                        if (cached?.Count != items.Count || items.Any(a => cached?.GetValueOrDefault(a.ApiName)?.IconUrl == null))
+                            await LoadAchievementIconsAsync(new SteamGameData { AppId = game.AppId, Achievements = items }, session, token).ConfigureAwait(false);
                     }
-                    catch (RateLimitedException) { limited = true; }
-                    catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or InvalidDataException) { }
-                    try
-                    {
-                        if (!limited && game.Achievements.Count > 0 && (!oldGames.TryGetValue(game.AppId, out var existing) || existing.Achievements.Count != game.Achievements.Count || existing.Achievements.Any(item => item.IconUrl == null)))
-                            await LoadAchievementIconsAsync(game, key, token).ConfigureAwait(false);
-                    }
-                    catch (RateLimitedException) { limited = true; }
-                    catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException or InvalidDataException) { }
+                    game.Achievements = items;
                 }
-                else { if (!localCandidates.Contains(game.AppId)) unavailable++; game.AchievementsCheckedUtc = DateTimeOffset.UtcNow; }
+                else if (success || oldGames.GetValueOrDefault(game.AppId)?.Achievements.Count > 0)
+                    throw new InvalidDataException("A Steam não retornou as conquistas esperadas.");
+                else unavailable++;
+                game.AchievementsCheckedUtc = DateTimeOffset.UtcNow;
+                remaining.Remove(game.AppId);
             }
             catch (RateLimitedException) { limited = true; break; }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException or OverflowException) { unavailable++; }
-            achievementsCompleted++;
-            progress?.Report(new("achievements", $"Troféus importados: {achievementsCompleted} de {pendingGames.Count} jogos concluídos.",
-                achievementsCompleted, pendingGames.Count, 5 + achievementsCompleted * 93 / Math.Max(1, pendingGames.Count)));
-            await Task.Delay(200, token).ConfigureAwait(false);
-            if (limited) break;
+            catch (SteamLinkException ex) when (ex.Code == "private")
+            {
+                unavailable++;
+                if (confirmed.Contains(game.AppId)) hiddenHours = true;
+                else remaining.Remove(game.AppId);
+            }
+            catch (Exception ex) when (Transient(ex, token))
+            {
+                unavailable++;
+                retry = true;
+            }
+            if (!confirmed.Contains(game.AppId) && !remaining.Contains(game.AppId)) checkedLocal.Add(game.AppId);
+            completed++;
+            if (completed % 20 == 0 && completed < pending.Count) await Checkpoint().ConfigureAwait(false);
         }
-        result.Games.RemoveAll(game => localCandidates.Contains(game.AppId) && game.Achievements.Count == 0 && game.PlaytimeMinutes == 0);
-        if (unlisted != null && (string.IsNullOrWhiteSpace(unlisted.Name) || unlisted.Achievements.Count == 0)) result.Games.Remove(unlisted);
-        string completionMessage = limited ? "Horas importadas. A Steam limitou a atualização dos troféus; os dados anteriores foram preservados."
-            : unavailable == 0 ? "Dados Steam importados." : $"Dados importados. Troféus indisponíveis em {unavailable} jogo(s); dados anteriores foram preservados.";
-        progress?.Report(new("complete", completionMessage, pendingGames.Count, pendingGames.Count, limited || unavailable > 0 ? 98 : 100));
-        var merged = SteamProfileMerge.Merge(previous?.SteamId == steamId ? previous : null, result)!;
-        merged.RetryRequired = limited || ((recentOnly || targetAppId.HasValue) && (unavailable > 0 || (targetAppId.HasValue && !result.Games.Any(game => game.AppId == targetAppId))));
-        return merged;
+        var imported = Snapshot();
+        imported.RetryRequired = limited || retry || hiddenHours || remaining.Count > 0;
+        string message = limited ? "A Steam limitou as consultas. O Doorpi vai retomar a importação."
+            : hiddenHours ? PrivateProfile().Message
+            : retry ? "Importação parcial. O Doorpi vai tentar novamente."
+            : unavailable == 0 ? "Dados da Steam atualizados." : $"Dados atualizados. Conquistas indisponíveis em {unavailable} jogos.";
+        progress?.Report(new("complete", message, total - remaining.Count, total,
+            total == 0 ? 98 : 5 + (total - remaining.Count) * 93 / total));
+        return imported;
     }
 }
