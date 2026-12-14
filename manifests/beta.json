@@ -1,51 +1,57 @@
 {
     "schemaVersion":  1,
     "channel":  "beta",
-    "manifestVersion":  1797104554519,
-    "publishedAt":  "2026-12-12T19:44:31.2251987Z",
-    "expiresAt":  "2026-12-26T19:44:31.2251987Z",
+    "manifestVersion":  1797225210456,
+    "publishedAt":  "2026-12-14T05:15:40.4111763Z",
+    "expiresAt":  "2026-12-28T05:15:40.4111763Z",
     "minimumSupportedManifestVersion":  1,
     "doorpi":  {
-                   "version":  "0.11.46",
-                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.46/doorpi-0.11.46.doorpiupdate.zip",
-                   "sha256":  "3b44a1ef118306803ed0aac968f48d378ad5988005c08756d615cdeeb6c96d23",
-                   "sizeBytes":  138573754,
+                   "version":  "0.12.0",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.0/doorpi-0.12.0.doorpiupdate.zip",
+                   "sha256":  "1031e2de16a77e707132bb5ca5a81c693aba11f95e66125c18e23e11eb45be7e",
+                   "sizeBytes":  138765851,
                    "minUpdaterVersion":  "0.1.3",
                    "forceUpdate":  false,
                    "allowRollback":  false
                },
     "updater":  {
                     "version":  "0.1.3",
-                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.11.46/updater-0.1.3.doorpiupdate.zip",
-                    "sha256":  "76e59ad2d7ced1ca50fcc1db7a30bf257fd1dcc43a9e0cc27af832e8ead4bd86",
-                    "sizeBytes":  71344796,
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.0/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "94bef30608a98e9588363f0879518e0309a66cf6948bbc754f313a333a549b88",
+                    "sizeBytes":  71344839,
                     "forceUpdate":  false,
                     "allowRollback":  false
                 },
     "changelog":  [
                       {
-                          "version":  "0.11.46",
-                          "title":  "Doorpi 0.11.46",
+                          "version":  "0.12.0",
+                          "title":  "Doorpi 0.12.0",
                           "items":  [
-                                        "Teclado virtual corrigido para aparecer nos aplicativos web.",
-                                        "Atualizações do Windows passam a ser reconhecidas como instaladas sem verificação manual.",
-                                        "O estado do Windows Update é atualizado automaticamente após o reinício."
+                                        "RetroAchievements integrado, com vínculo da conta neste console, importação de jogos e conquistas e acompanhamento da maestria.",
+                                        "Vínculo com a Steam refeito: entre por QR Code ou pelo navegador, sem digitar a senha no Doorpi.",
+                                        "Importação da Steam em segundo plano, com modo padrão ou chave pessoal e retomada do último lote salvo.",
+                                        "Conta e perfil reorganizados, com RetroAchievements exibido junto aos troféus do perfil.",
+                                        "Histórico corrigido para não duplicar horas e preservar a identidade Steam e IGDB dos jogos, com busca de artes mais precisa."
                                     ],
                           "locales":  {
                                           "pt-BR":  {
-                                                        "title":  "Doorpi 0.11.46",
+                                                        "title":  "Doorpi 0.12.0",
                                                         "items":  [
-                                                                      "Teclado virtual corrigido para aparecer nos aplicativos web.",
-                                                                      "Atualizações do Windows passam a ser reconhecidas como instaladas sem verificação manual.",
-                                                                      "O estado do Windows Update é atualizado automaticamente após o reinício."
+                                                                      "RetroAchievements integrado, com vínculo da conta neste console, importação de jogos e conquistas e acompanhamento da maestria.",
+                                                                      "Vínculo com a Steam refeito: entre por QR Code ou pelo navegador, sem digitar a senha no Doorpi.",
+                                                                      "Importação da Steam em segundo plano, com modo padrão ou chave pessoal e retomada do último lote salvo.",
+                                                                      "Conta e perfil reorganizados, com RetroAchievements exibido junto aos troféus do perfil.",
+                                                                      "Histórico corrigido para não duplicar horas e preservar a identidade Steam e IGDB dos jogos, com busca de artes mais precisa."
                                                                   ]
                                                     },
                                           "en":  {
-                                                     "title":  "Doorpi 0.11.46",
+                                                     "title":  "Doorpi 0.12.0",
                                                      "items":  [
-                                                                   "Fixed the virtual keyboard not appearing in web apps.",
-                                                                   "Windows updates are now recognized as installed without a manual check.",
-                                                                   "Windows Update status refreshes automatically after restart."
+                                                                   "RetroAchievements integration with account linking on this device, game and achievement import, and mastery tracking.",
+                                                                   "Steam linking rebuilt: sign in with a QR code or browser, without typing your password into Doorpi.",
+                                                                   "Steam imports run in the background, with standard or personal-key mode and resume from the last saved batch.",
+                                                                   "Account and profile pages reorganized, with RetroAchievements shown alongside profile trophies.",
+                                                                   "History fixes stop duplicate playtime and preserve each game\u0027s Steam and IGDB identity; IGDB artwork search now favors the main game."
                                                                ]
                                                  }
                                       }
@@ -54,6 +60,6 @@
     "signature":  {
                       "algorithm":  "RSA-SHA256-PKCS1",
                       "keyId":  "6b65ba1c963d49d6",
-                      "value":  "XbWiv2F/WW60Z0koGwz6iWo+6JFwkjh1Xcr3xdnrHH8FdT/o/0soQ5izcgGce1ME+q0wXxZ4cOLbup6zIvHWyTZcP+iPcY94HGcYoeUphTpfJwuBAUXizZKS2ashOpSHa/qJhv8si1mK+wP+tpM68Uq4+6L+UT69memTYhM1Z4WzCk9oYJqlSsq7PVACGxL6hX01T1RiAHmj2hz9xLcMEs1UozKviL+sxrjOdjQ0P/TWP/npynIi0ko2LUH7HEPYZ90cVzndbJs0vsozsKmNNjIQvsXoUu4/+D2Ihkc8/l1/HxvcUdoXMBeVaEQTNtV3Z1c5y5H2qEK/ygLZHVNqDZQhqrlD9LazjORK5NNylolYEdS3iXec9Vg5/Qg4G28WXbUb/wccvnrIUu8m/cC7A5csCzeeg5dF+EVOCv/R6GHPlg9PB/4nZCACrl0No/X1yqx0sQ1t8lxuhu/MxdpQBc7GWV1YJpyGYHh86Cfv87FMjj6CGkb72mwlKJXVNbzd"
+                      "value":  "mIRWwoXHDqBu1crl9ufuXCzQWyFf6UE//tCBZOwet2kANRHTdmKNeoswVf61eca9Kcvxbtq40P0VEZw9/P/ytuB530anwac4V+wXZ8AzXnFfloipXTWTZJFQIwqxNeNyvbbL/eWKEzuNjk00jrDNupP9AikWX6PEIHFNwgGLvS8z5STVMJueB1ObjsmXSPGxhvlo8KDMiZQrtL6WPV05dYo93lbxaSFSVtV89z4wiH4cSPDga7ruohU9b4wy+pJIQcH8QMOyTm6ypGvcGHpxfqBWOoRCmuB7VRGfP7bldbf6qEQO87W1JU+njIflFe7H3kDrPEG0NTdk1YZSXi/5fElozSJFS9rWU6cWEis2oKGhLYn0WoN523jFkVr85cD+OqxLO15yoW5SrXSjHthKCeOzm7G4WYqe4dOCWHBs8Nv/J1oVOShhbmzeoKw5M7MsFig5huzscZPlYLOg1NPCILm5cjfqr69E8d0ZznIBqZIbbWQy1D0KhV7rr5tqocUH"
                   }
 }
