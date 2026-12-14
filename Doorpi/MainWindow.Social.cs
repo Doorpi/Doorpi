@@ -42,10 +42,17 @@ public partial class MainWindow
 
     private string BuildSocialPayload(string directory,long generation,string owner,string profileName,string code,DateTimeOffset now)
     {
-        var library = PlayedCatalog();
-        var trophies = ProfileTrophyGames(directory, ReadSteamPresentation(directory, generation))
+        var library = SocialSnapshot.ProfileGames(LoadGames(), LoadGameHistoryForOwner(owner)).ToList();
+        var catalog = ProfileTrophyGames(directory, ReadSteamPresentation(directory, generation));
+        var trophies = catalog
             .Where(g => g.Achievements.Count > 0).ToDictionary(g => g.AppId, g => new TrophyCount(
                 g.Achievements.Count(a => a.Unlocked), g.Achievements.Count, g.Achievements.All(a => a.Unlocked)));
+        // An earned trophy may predate the first full minute, or the shortcut
+        // may have been removed. Never invent playtime to carry the unlock.
+        var knownApps = library.Select(SocialSnapshot.SteamId).ToHashSet();
+        foreach (var game in catalog.Where(g => !knownApps.Contains(g.AppId) &&
+                     g.Achievements.Any(a => a.Unlocked)))
+            library.Add(new GameModel { Id = "doorpi-app-" + game.AppId, Name = game.Name, LocalSteamAppId = game.AppId });
         return SocialSnapshot.Build(code,owner,profileName,library,trophies,now);
     }
 
@@ -84,7 +91,7 @@ public partial class MainWindow
         var api = ResolveSocialApiBase();
         if (action == "doorpiSocial")
         {
-            int pending = PlayedCatalog(includeImports: true).Count(LegacyCatalog.Unidentified);
+            int pending = PlayedCatalog(includeImports: true).Count(LegacyCatalog.NeedsImportCheck);
             SocialState? saved = null;
             if (api != null)
             {
@@ -101,7 +108,7 @@ public partial class MainWindow
         }
         if (action == "socialReview")
         {
-            OpenIgdbReview(PlayedCatalog(includeImports: true).Where(LegacyCatalog.Unidentified));
+            OpenIgdbReview(PlayedCatalog(includeImports: true).Where(LegacyCatalog.NeedsImportCheck));
             return;
         }
         if (api == null || _socialSignIn != null)
@@ -157,6 +164,7 @@ public partial class MainWindow
 
             accepted = true;
             CommitSocialState(statePath,stateRevision,session == null ? null : new(session,result.Id,SocialDigest(payload)),owner,generation,path,revision,display);
+            if (session != null) ScheduleRetroRefresh(owner,generation,false);
         }
         catch (SocialApiException ex) { error = ex.Message; }
         catch (ArgumentException ex) { error = ex.Message; }

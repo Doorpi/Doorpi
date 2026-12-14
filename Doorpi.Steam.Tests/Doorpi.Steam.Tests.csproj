@@ -9,6 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="../Doorpi.Storage/Doorpi.Storage.csproj" />
     <Compile Include="../Doorpi/Steam/*.cs" Link="Steam/%(Filename)%(Extension)" />
+    <Compile Include="../Doorpi/Social/RetroAchievements.cs" Link="RetroAchievements.cs" />
     <Compile Include="../Doorpi/GameModel.cs" Link="GameModel.cs" />
     <Compile Include="../Doorpi/ProfileSync/ProfileSyncModels.cs" Link="ProfileSyncModels.cs" />
     <Compile Include="../Doorpi/ProfileSync/ProfileSyncSerializer.cs" Link="ProfileSyncSerializer.cs" />

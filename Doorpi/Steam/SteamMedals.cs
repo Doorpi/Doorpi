@@ -19,10 +19,13 @@ public static class SteamMedals
             .ThenBy(item => item.ApiName, StringComparer.Ordinal);
 
     public static Dictionary<string, int> Count(IEnumerable<SteamAchievementData> achievements)
+        => CountUnlocked(achievements.Where(item => item.Unlocked).Select(item => item.GlobalUnlockPercent));
+
+    public static Dictionary<string, int> CountUnlocked(IEnumerable<double?> unlockPercentages)
     {
         var result = new Dictionary<string, int> { ["gold"] = 0, ["silver"] = 0, ["bronze"] = 0, ["iron"] = 0, ["unclassified"] = 0 };
-        foreach (var achievement in achievements.Where(item => item.Unlocked))
-            result[Classify(achievement.GlobalUnlockPercent) ?? "unclassified"]++;
+        foreach (var percent in unlockPercentages)
+            result[Classify(percent) ?? "unclassified"]++;
         return result;
     }
 }

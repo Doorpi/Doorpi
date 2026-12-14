@@ -557,18 +557,8 @@
                     });
                 }
 
-                if (launchCommandChanged) {
-                    document.querySelectorAll('.card, .nav-vertical-card').forEach(candidate => {
-                        if (candidate.dataset.gameId === gameId || candidate.dataset.appId === gameId)
-                            candidate.dataset.launchCommand = newLaunchTarget;
-                    });
-                    window.AppStore?.mutations?.patchItem?.(libraryChannel, gameId, { launchCommand: newLaunchTarget });
-                    if (typeof _menuData !== 'undefined' && Array.isArray(_menuData[libraryChannel])) {
-                        const menuItem = _menuData[libraryChannel].find(item =>
-                            (item.LaunchUrl || item.Path || item.Url || item.Id) === gameId);
-                        if (menuItem) menuItem.LaunchCommand = newLaunchTarget;
-                    }
-                }
+                // O caminho só muda no cartão depois que o host confirma a troca.
+                // Aplicá-lo aqui deixava o "Voltar" do aviso com o novo destino visível.
 
                 if (webUrlChanged) {
                     document.querySelectorAll('.card, .nav-vertical-card').forEach(candidate => {

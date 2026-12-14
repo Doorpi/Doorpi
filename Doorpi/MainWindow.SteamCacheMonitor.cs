@@ -29,91 +29,62 @@ public partial class MainWindow
                 string owner = currentUserId;
                 long generation = _themeProfileGeneration;
                 string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(owner));
-                string account = SteamProfileStore.ReadConnectedAccount(directory);
-                if (!ulong.TryParse(account, out var steamId)) return;
-                string identity = owner + "/" + account + "/" + generation;
-                if (priorIdentity != identity) { processed.Clear(); priorIdentity = identity; }
                 var session = _localSession;
-                if (session == null) return;
-                var registered = _registeredSteamGames;
-                var ready = _localCatalogs.Keys.Concat(ReadSteamPresentation(directory,generation)?.Games.Where(g=>g.AchievementsCheckedUtc.HasValue).Select(g=>g.AppId) ?? []).ToHashSet();
-                string prefix = "UserGameStats_" + (uint)steamId + "_";
-                var revs = new[]{"user.json","steam-connection.json"}.Select(key => Path.Combine(directory,key)).ToDictionary(path => path, path => StateStorage.GetRevision(path));
-                var changes = await Task.Run(() =>
+                if (session == null || !_registeredSteamGames.TryGetValue(active.App, out var selected)) return;
+                string identity = owner + "/" + generation + "/" + selected.EvidenceKey;
+                if (priorIdentity != identity) { processed.Clear(); priorIdentity = identity; }
+                var revisions = StateStorage.ReadRevisions(new[] { "user.json", "games.json", "steam-session.json" }
+                    .Select(key => Path.Combine(directory, key)));
+                // Steam login is optional. When linked we can select that account's
+                // cache. Otherwise only accept fresh unlocks in one active session.
+                string account = TryReadSteamSession(directory)?.SteamId ?? "";
+                string prefix = ulong.TryParse(account, out var steamId) ? ((uint)steamId).ToString() : "*";
+                int app = active.App;
+                string? changedFile = null;
+                DateTime changedTime = default;
+                var observed = await Task.Run(() =>
                 {
-                    var results = new List<(FileInfo? File, int App, List<SteamAchievementData> Items)>();
-                    if (!Directory.Exists(root)) return results;
-                    foreach (var file in new DirectoryInfo(root).EnumerateFiles(prefix + active.App + ".bin"))
+                    var changes = new Dictionary<string,long>(StringComparer.Ordinal);
+                    string schema = Path.Combine(root, $"UserGameStatsSchema_{app}.bin");
+                    if (!File.Exists(schema)) return changes;
+                    foreach (var file in new DirectoryInfo(root).EnumerateFiles($"UserGameStats_{prefix}_{app}.bin"))
                     {
                         if (processed.GetValueOrDefault(file.Name) == file.LastWriteTimeUtc) continue;
-                        if (!int.TryParse(Path.GetFileNameWithoutExtension(file.Name)[prefix.Length..], out int id) || !registered.ContainsKey(id) || !ready.Contains(id)) continue;
-                        string schema = Path.Combine(root, $"UserGameStatsSchema_{id}.bin");
-                        if (!File.Exists(schema)) continue;
-                        try { results.Add((file,id,SteamCachedAchievements.ReadUnlocked(file.FullName,schema,id))); }
-                        catch (IOException) { continue; }
-                        catch (InvalidDataException) { continue; }
+                        if (!uint.TryParse(file.Name.Split('_')[1], out uint player) || player == 0) continue;
+                        var time = file.LastWriteTimeUtc;
+                        var items = SteamCachedAchievements.ReadUnlocked(file.FullName, schema, app)
+                            .Where(item => session.HasSessionTimestamp(item.UnlockTimeUnix)).ToList();
+                        if (items.Count == 0) { processed[file.Name] = time; continue; }
+                        if (changes.Count > 0) return new Dictionary<string,long>(); // ambiguous Windows session
+                        changedFile = file.Name;
+                        changedTime = time;
+                        foreach (var item in items) changes.TryAdd(item.ApiName, item.UnlockTimeUnix);
                     }
-                    return results;
+                    return changes;
                 });
-                if (changes.Count == 0 || !CatalogOwnerMatches || owner != currentUserId ||
-                    generation != _themeProfileGeneration || session != _localSession || active != CurrentTrophySession()) return;
-
-                bool changed = false;
-                bool applied = false;
-                string? completedGameName = null;
-                StateStorage.ExecuteTransaction(() =>
+                if (observed.Count == 0 || !CatalogOwnerMatches || !IsCurrentSession(owner, generation) ||
+                    session != _localSession || active != CurrentTrophySession()) return;
+                var catalog = ProfileTrophyGames(directory, ReadSteamPresentation(directory, generation))
+                    .Find(game => game.AppId == app);
+                if (catalog == null) return; // retry when the local catalog is available
+                var earned = catalog.Achievements.Where(a => a.Unlocked).Select(a => a.ApiName).ToHashSet(StringComparer.Ordinal);
+                var fresh = catalog.Achievements.Where(a => !earned.Contains(a.ApiName) && observed.ContainsKey(a.ApiName))
+                    .Select(a => a.ApiName).ToHashSet(StringComparer.Ordinal);
+                if (fresh.Count == 0)
                 {
-                    StateStorage.WriteBatchIfRevision(new Dictionary<string,string?>(), revs);
-                    var profile = SteamProfileStore.Read(directory);
-                    if (profile?.SteamId != account) return;
-                    applied = true;
-                    foreach (var entry in changes)
-                    {
-                        var game = profile.Games.FirstOrDefault(g => g.AppId == entry.App);
-                        if (entry.Items.Count == 0) continue;
-                        if (game == null)
-                        {
-                            if (!registered.TryGetValue(entry.App,out var identified)) continue;
-                            var catalog=_localCatalogs.GetValueOrDefault(entry.App)?.Achievements;
-                            if(catalog==null) continue;
-                            game = new() { AppId = entry.App, Name = identified.Name, AchievementsCheckedUtc=DateTimeOffset.UtcNow,
-                                Achievements=catalog.Select(a=>new SteamAchievementData{AppId=entry.App, ApiName=a.ApiName, Name=a.Name, Description=a.Description, IconUrl=a.IconUrl,GlobalUnlockPercent=a.GlobalUnlockPercent}).ToList() };
-                            profile.Games.Add(game);
-                        }
-                        var requirements = _localCatalogs.GetValueOrDefault(entry.App) ?? game;
-                        if (requirements.AchievementsCheckedUtc != null && requirements.Achievements.Count > 0)
-                        {
-                            var earnedInSession = entry.Items.Where(item => session.HasSessionTimestamp(item.UnlockTimeUnix))
-                                .Select(item => item.ApiName).ToHashSet(StringComparer.Ordinal);
-                            if (earnedInSession.Count > 0)
-                            {
-                                var earnedBefore = EarnedTrophyIds(requirements, game, ReadLocalTrophies(LocalTrophyLedger(directory)));
-                                var observed = entry.Items.Select(item => item.ApiName).ToHashSet(StringComparer.Ordinal);
-                                if (ReachedFullTrophySet(requirements, earnedBefore, observed, earnedInSession))
-                                    completedGameName = game.Name;
-                            }
-                        }
-                        foreach (var item in entry.Items)
-                        {
-                            var existing = game.Achievements.FirstOrDefault(a => a.ApiName == item.ApiName);
-                            if (existing?.Unlocked == true) continue;
-                            if (existing == null) game.Achievements.Add(item);
-                            else { existing.Unlocked = true; existing.UnlockTimeUnix = item.UnlockTimeUnix; }
-                            changed = true;
-
-                        }
-                    }
-                    if (changed) StateStorage.WriteBatch(SteamProfileStore.BuildWrites(directory,profile));
-                });
-                if (!applied) return;
-                foreach (var entry in changes) if (entry.File != null) processed[entry.File.Name] = entry.File.LastWriteTimeUtc;
-                if (changed)
-                {
-                    ScheduleProfileSync(owner);
-                    PublishTrophyChange(owner);
-                    if (completedGameName != null)
-                        ShowLocalPlatinum(completedGameName);
+                    if (changedFile != null) processed[changedFile] = changedTime;
+                    return;
                 }
+                string ledgerPath = LocalTrophyLedger(directory);
+                var expected = new Dictionary<string,long>(revisions) { [ledgerPath] = StateStorage.GetRevision(ledgerPath) };
+                var ledger = ReadLocalTrophies(ledgerPath);
+                foreach (var key in fresh) ledger.TryAdd(app + "/" + key, observed[key]);
+                StateStorage.WriteBatchIfRevision(new Dictionary<string,string?> { [ledgerPath] = JsonSerializer.Serialize(ledger) }, expected);
+                if (changedFile != null) processed[changedFile] = changedTime;
+                ScheduleProfileSync(owner);
+                ScheduleSocialSync(owner);
+                PublishTrophyChange(owner);
+                if (ReachedFullTrophySet(catalog, earned, fresh, fresh)) ShowLocalPlatinum(selected.Name);
             }
             catch (Exception ex) { Debug.WriteLine("[Steam cache] " + ex.Message); }
             finally { busy = false; }

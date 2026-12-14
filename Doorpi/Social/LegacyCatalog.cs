@@ -17,9 +17,9 @@ internal static class LegacyCatalog
     {
         if (!current() || SocialSnapshot.SteamId(game) > 0 || game.CatalogReviewDeferred) return null;
         var stamp = GameExecutable.Stamp(game);
-        var candidates = await search(game.Name).ConfigureAwait(false);
+        var candidates = await search(game.CatalogTitle).ConfigureAwait(false);
         if (!current()) throw new OperationCanceledException();
-        var match = IgdbRanking.Match(candidates, game.Name, platform, game.IgdbId);
+        var match = IgdbRanking.Match(candidates, game.CatalogTitle, platform, game.IgdbId);
         if (match == null || game.IgdbId > 0) return match;
         Confirm(directory, [(game, stamp, match.Id)], current);
         game.IgdbId = match.Id;
@@ -49,7 +49,10 @@ internal static class LegacyCatalog
                     if (!entities.Remove(key, out var entity)) throw new InvalidOperationException();
                     var saved = Read(entity.Payload, original);
                     if (id < 0 || saved == null || saved.Id != original.Id || saved.Name != original.Name || saved.IgdbId != 0 || original.IgdbId != 0 ||
-                        SocialSnapshot.SteamId(saved) > 0 || stamp != GameExecutable.Stamp(saved) || saved.EmulatorId != original.EmulatorId ||
+                        saved.CatalogReviewDeferred != original.CatalogReviewDeferred ||
+                        saved.EvidenceKey != original.EvidenceKey || !saved.TargetIsCurrent || saved.TargetFingerprint() != original.TargetFingerprint() ||
+                        saved.CatalogTitle != original.CatalogTitle || SocialSnapshot.SteamId(saved) > 0 ||
+                        stamp != GameExecutable.Stamp(saved) || saved.EmulatorId != original.EmulatorId ||
                         saved.RomPath != original.RomPath || !string.Equals(GameExecutable.Target(saved),GameExecutable.Target(original),StringComparison.OrdinalIgnoreCase))
                         throw new InvalidOperationException();
                     string patch = original.HistoryEntryId.Length == 0
@@ -69,7 +72,8 @@ internal static class LegacyCatalog
                 {
                     var history = JsonSerializer.Deserialize<GameHistoryEntry>(entity.Payload);
                     if (history == null || history.SteamAppId > 0 || !library.TryGetValue(history.LibraryGameKey,out var choice)) continue;
-                    if (history.IgdbId > 0 && history.IgdbId != choice.Id) throw new InvalidOperationException();
+                    if (history.IgdbId > 0 && history.IgdbId != choice.Id ||
+                        history.StatisticsKey.Length > 0 && history.StatisticsKey != choice.Game.EvidenceKey) throw new InvalidOperationException();
                     StateStorage.UpdateCollectionItem(path,entity.Id,JsonSerializer.Serialize(new { IgdbId = choice.Id,
                         CatalogLookupHandled = true, CatalogReviewDeferred = choice.Id == 0 }),revision);
                     revision = StateStorage.GetRevision(path);
@@ -84,7 +88,8 @@ internal static class LegacyCatalog
         if (original.HistoryEntryId.Length == 0) return JsonSerializer.Deserialize<GameModel>(payload);
         var h = JsonSerializer.Deserialize<GameHistoryEntry>(payload);
         return h == null ? null : new GameModel { Id = h.LibraryGameKey.Length > 0 ? h.LibraryGameKey : h.Id,
+            StatisticsKey = h.StatisticsKey, OriginalCatalogTitle = h.OriginalCatalogTitle,
             HistoryEntryId = h.Id, Name = h.Name, Source = h.Source, IgdbId = h.IgdbId, LocalSteamAppId = h.SteamAppId,
-            CatalogLookupHandled = h.CatalogLookupHandled };
+            CatalogLookupHandled = h.CatalogLookupHandled, CatalogReviewDeferred = h.CatalogReviewDeferred };
     }
 }

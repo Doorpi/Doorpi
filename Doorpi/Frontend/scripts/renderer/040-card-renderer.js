@@ -525,6 +525,16 @@ const CardRenderer = (() => {
         const card = gridEl.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
         if (!card) return;
         const hasOwn = key => Object.prototype.hasOwnProperty.call(patch, key);
+        const nextId = hasOwn('id') && patch.id ? patch.id : id;
+        if (nextId !== id) {
+            card.dataset.id = nextId;
+            if (card.dataset.gameId !== undefined) card.dataset.gameId = nextId;
+            if (card.dataset.appId !== undefined) card.dataset.appId = nextId;
+        }
+        if (hasOwn('name')) card.dataset.name = patch.name || '';
+        if (hasOwn('path')) card.dataset.path = patch.path || '';
+        if (hasOwn('launchUrl')) card.dataset.launchUrl = patch.launchUrl || '';
+        if (hasOwn('launchCommand')) card.dataset.launchCommand = patch.launchCommand || '';
         const artworkChanged = [
             'staticVertical', 'staticHorizontal', 'staticHero', 'staticLogo',
             'vertical', 'horizontal', 'hero', 'logo'

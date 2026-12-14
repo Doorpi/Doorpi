@@ -1,0 +1,29 @@
+name = "doorpi-steam"
+main = "worker.mjs"
+compatibility_date = "2025-04-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[vars]
+ORIGIN = "https://doorpi-steam.dev-vicentini.workers.dev"
+
+[[ratelimits]]
+name = "CLIENT_LIMIT"
+namespace_id = "10201"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "LINK_LIMIT"
+namespace_id = "10202"
+simple = { limit = 10, period = 60 }
+
+[[durable_objects.bindings]]
+name = "STEAM"
+class_name = "SteamAccounts"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SteamAccounts"]

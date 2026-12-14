@@ -77,7 +77,8 @@ window.previewProfileHistory=(art,cover)=>{
 };
 
 window.previewOpenSettings = () => {
- _catIdx=CATS.findIndex(cat=>cat.id==='settings');_settingsSubView=null;_contentIdx=0;_topbarFocus=false;
+ // Match a fresh category entry. Reusing a stale Back target skips the Themes row.
+ _catIdx=CATS.findIndex(cat=>cat.id==='settings');_settingsHomeReturn=null;_settingsSubView=null;_contentIdx=0;_topbarFocus=false;
  _buildOverlay();window.isNavMenuOpen=true;_navMenuPhase='open';_overlay.style.display='flex';_overlay.classList.add('visible');
  _overlay.style.background='#0b1222';document.body.classList.add('nav-menu-active');
  _renderContent('settings');_updateContentFocus();
@@ -585,7 +586,7 @@ const measure = `(() => {
         })()`);
         await waitFor(()=>evaluate("window._navMenuPhase==='open'&&!!document.querySelector('.nav-unified-identity')"),'profile medal summary');
         await evaluate(`previewProfileHistory(${JSON.stringify(art('HOLLOW KNIGHT','#356070'))},${JSON.stringify(art('NORTHSTAR','#87664a'))})`);
-        await evaluate(`previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',steamId:'76561198000000000',displayName:'Steam Player',hasKey:true,achievementCount:128,completedGames:3,achievementGames:20,medals:{gold:2,silver:6,bronze:20,iron:100},achievementIndex:Array.from({length:24},(_,i)=>({AppId:i+1,Name:i===0?'Hollow Knight':'Jogo Steam '+(i+1),unlocked:i===0?8:4,total:10,PlaytimeMinutes:i===2?300:125,LastPlayedUnix:i===1?1800000000:0,medals:{gold:1,silver:2,bronze:1,iron:i===0?4:0}}))})`);
+        await evaluate(`previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',steamId:'76561198000000000',displayName:'Steam Player',linked:true,achievementCount:128,completedGames:3,achievementGames:20,medals:{gold:2,silver:6,bronze:20,iron:100},achievementIndex:Array.from({length:24},(_,i)=>({AppId:i+1,Name:i===0?'Hollow Knight':'Jogo Steam '+(i+1),unlocked:i===0?8:4,total:10,PlaytimeMinutes:i===2?300:125,LastPlayedUnix:i===1?1800000000:0,medals:{gold:1,silver:2,bronze:1,iron:i===0?4:0}}))})`);
         assert.equal(await evaluate("document.querySelector('.nav-profile-summary')"),null);
         assert.equal(await evaluate("document.querySelector('.profile-card-activity')"),null);
         assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-profile-card]:not([hidden])'),el=>el.dataset.profileCard)"),['trophies','gaming']);
@@ -742,13 +743,13 @@ const measure = `(() => {
         await evaluate('previewEnterProfile()');
         await profileShot('profile-games');
         await evaluate("document.querySelector('[data-profile-tab=overview]').click();document.getElementById('btnEditProfileHub').click()");
-        assert.equal(await evaluate("document.querySelector('[data-account-panel=connections]').hidden"),false);
+        assert.equal(await evaluate("document.activeElement.dataset.openPage"), 'sync', 'Editor starts with sync');
+        await evaluate("document.querySelector('[data-open-page=identity]').click()");
         assert.equal(await evaluate("document.querySelectorAll('[data-art-part]').length"),4);
-        assert.equal(await evaluate("document.querySelectorAll('[data-account-section]').length"),0);
-        assert.equal(await evaluate("document.activeElement.dataset.artPart"),'avatar','Editor enters on the first appearance action');
-        for (const [key,selector] of [['ArrowRight','[data-art-part=avatar][data-art-mode=game]'],['ArrowDown','[data-art-part=cover][data-art-mode=game]'],['ArrowDown','#navProfName'],['ArrowDown','#navProfPin'],['ArrowUp','#navProfName']]) {
-            await evaluate(`_navMenuHandleKey('${key}')`);
-            assert.ok(await evaluate(`document.activeElement.matches('${selector}')`),selector);
+        assert.equal(await evaluate("document.activeElement.id"), 'navProfName');
+        for (const selector of ['[data-art-part=avatar][data-art-mode=image]', '[data-art-part=avatar][data-art-mode=game]', '[data-art-part=cover][data-art-mode=game]']) {
+            await evaluate("_navMenuHandleKey('" + (selector.startsWith('[data-art-part=avatar][data-art-mode=game]') ? 'ArrowRight' : 'ArrowDown') + "')");
+            assert.ok(await evaluate("document.activeElement.matches('" + selector + "')"), selector);
         }
         for (const cover of [true,false]) {
             await evaluate(`openDoorpiProfilePhotoPicker({cover:${cover},hasApiKey:true}); document.querySelector('[data-source=steamgrid]').click()`);
@@ -772,54 +773,26 @@ const measure = `(() => {
             await evaluate(`document.querySelector('[data-art-part="${part}"][data-art-mode=game]').click()`);
             assert.equal(await evaluate("previewSteamRequests.at(-1).part"),part==='cover'?'cover':'avatarGame');
         }
-        assert.equal(await evaluate("document.getElementById('navSteamControls').hidden"),true,'Connection configuration is initially compact');
+        await evaluate("document.getElementById('setBack').click();document.querySelector('[data-open-page=sync]').click();document.querySelector('[data-open-page=steam]').click()");
+        await evaluate("previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',busy:false,linked:false})");
+        assert.equal(await evaluate("document.activeElement.id"), 'navSteamManage');
+        assert.ok(await evaluate("!!document.querySelector('#navSteamManage svg')"), 'Steam action carries the service icon');
+        assert.equal(await evaluate("document.querySelectorAll('[data-account-page=steam] input').length"), 0);
         await evaluate("document.getElementById('navSteamManage').click()");
-        assert.equal(await evaluate("previewSteamRequests.at(-1).action"),'steamConnect','Primary configuration starts the automatic flow');
-        assert.equal(await evaluate("document.getElementById('navSteamControls').hidden"),true,'Primary flow does not expose manual credential fields');
-        await evaluate("document.getElementById('navProfApi').dispatchEvent(new Event('mouseenter'));_navMenuHandleKey('ArrowRight')");
-        assert.equal(await evaluate("document.activeElement.id"),'navApiPaste','Right reaches the adjacent paste action');
+        assert.equal(await evaluate("previewSteamRequests.at(-1).action"), 'steamConnect');
+        await evaluate("previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',busy:true,linked:false,phase:'authorizing'})");
         await evaluate("_navMenuHandleKey('ArrowDown')");
-        assert.notEqual(await evaluate("document.activeElement.id"),'navApiLink','Down leaves the API row');
-        await evaluate("document.getElementById('navSteamManual').click()");
-        assert.equal(await evaluate("document.getElementById('navSteamControls').hidden"),false);
-        assert.ok(await evaluate("!!document.querySelector('#navSteamManage svg')"),'Steam action carries the service icon');
-        await evaluate("document.getElementById('navSteamManual').dispatchEvent(new Event('mouseenter'));_navMenuHandleKey('ArrowDown')");
-        assert.equal(await evaluate("document.activeElement.id"),'navSteamManualKey','Expanded Steam fields are reachable by controller');
+        assert.equal(await evaluate("document.activeElement.dataset.steamAction"),'steamCancelConnect');
         await client.send('Emulation.setDeviceMetricsOverride',{width:2560,height:1440,deviceScaleFactor:1,mobile:false});
-        await evaluate("document.getElementById('navSteamManual').click();document.getElementById('navContentBody').scrollTop=0");
         await sleep(300);
         const accountShot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(output,'steam-account-settings-1440p.png'),Buffer.from(accountShot.data,'base64'));
         await evaluate("_navMenuHandleKey('Escape')");
-        assert.equal(await evaluate("document.activeElement.id"),'btnEditProfileHub','Back from direct editor returns to the profile');
-        report.push({screen:'steam-profile',checks:['persistent medal counts','full game index','on-demand bounded details','profile isolation','escaped provider content','medal percentages','three viewport sizes','compact provider configuration','Steam icon']});
-        console.log('Checking Steam export button in real DOM...');
-        await evaluate(`(()=>{
-            const original=chrome.webview.postMessage;window.previewExportMessages=[];
-            chrome.webview.postMessage=text=>{if(text.startsWith('doorpi_steam_connect:'))previewExportMessages.push(JSON.parse(text.slice('doorpi_steam_connect:'.length)));else original(text);};
-            const screen=document.createElement('div');screen.id='bodyContents';screen.style.cssText='position:fixed;inset:0;z-index:2147483640;background:#1b2838;color:white;padding:100px;overflow:auto;font:18px Arial';screen.innerHTML='<h2>Steam Web API</h2><div id="delayed-key-container"></div>';document.body.appendChild(screen);
-            window.g_steamID='76561198000000000';
-            const location={origin:'https://steamcommunity.com',pathname:'/dev/apikey'};
-            const nonce='export-fixture',styles=${JSON.stringify(fs.readFileSync(path.join(frontend,'web-scripts/steam-connect.css'),'utf8'))};
-            const copy=Object.fromEntries(['export','exporting','identifying','saving','unavailable','captureError'].map(key=>[key,t('steam.'+key)]));
-            ${fs.readFileSync(path.join(frontend,'web-scripts/steam-connect.js'),'utf8')}
-        })()`);
-        assert.equal(await evaluate("!!document.getElementById('doorpi-steam-export')"),false,'No export button before a real key is detected');
-        await evaluate("document.getElementById('delayed-key-container').innerHTML='<p>Chave: <span>0123456789abcdef0123456789abcdef</span></p>'");
-        await waitFor(()=>evaluate("!!document.getElementById('doorpi-steam-export')"),'button appears for late nested key paragraph');
-        assert.equal(await evaluate("document.getElementById('doorpi-steam-export').textContent"),'Exportar chave');
-        for(const [width,height] of [[1280,720],[2560,1440]]){
-            await client.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await sleep(150);
-            assert.ok(await evaluate("(()=>{const r=document.getElementById('doorpi-steam-export').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;})()"),'Export button fits after resizing');
-            const shot=await client.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(output,`steam-export-${width}x${height}.png`),Buffer.from(shot.data,'base64'));
-        }
-        await evaluate("document.getElementById('doorpi-steam-export').click()");
-        await waitFor(()=>evaluate("previewExportMessages.length===1"),'explicit export transmits connection');
-        assert.equal(await evaluate("previewExportMessages[0].account"),'76561198000000000');
-        assert.equal(await evaluate("document.getElementById('doorpi-steam-export').disabled"),true);
-        await evaluate("previewSteamSend({type:'steamConnectResult',nonce:'export-fixture',message:t('steam.changed')})");
-        assert.equal(await evaluate("document.getElementById('doorpi-steam-export').disabled"),false,'Native failure permits retry');
-        assert.equal(await evaluate("document.getElementById('doorpi-steam-export-status').hidden"),false,'Failure feedback is visible in the Steam page');
-        report.push({screen:'steam-export-button',checks:['real nested DOM','late key detection','PT localized label','two viewport sizes','explicit button capture','native error feedback and retry']});
+        assert.equal(await evaluate("document.activeElement.dataset.openPage"), 'steam');
+        await evaluate("previewSteamSend({type:'steamProfileStatus',profileId:'preview-profile',linked:true,busy:true,phase:'achievements',progressPercent:25})");
+        assert.equal(await evaluate("document.activeElement.dataset.openPage"), 'steam', 'Background sync preserves focus');
+        await evaluate("_navMenuHandleKey('Escape');_navMenuHandleKey('Escape')");
+        assert.equal(await evaluate("document.activeElement.id"),'btnEditProfileHub','Back from editor returns to profile');
+        report.push({screen:'steam-profile',checks:['persistent medal counts','full game index','on-demand bounded details','profile isolation','escaped provider content','medal percentages','three viewport sizes','Steam OpenID','background progress']});
         fs.writeFileSync(path.join(output,'validation.json'),JSON.stringify({renderer:'isolated headless Chromium',defaultComparedWithBaseline:fs.existsSync(baseline),limitations:['Fixture with actual CSS/runtime; not a complete Doorpi/controller/WebView2 session.','Animations disabled only in the fixture for deterministic comparison.','Trailer geometry/identity checked without external streaming playback.'],cases:report},null,2));
         console.log(`PASS: ${report.length} cases, real settings selection, portrait cards, CSS validation and component/focus geometry${fs.existsSync(baseline)?'; exact computed default-style comparison at four resolutions':''}. Output: ${path.relative(root,output)}`);
         await client.send('Browser.close');

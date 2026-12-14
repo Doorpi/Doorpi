@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="1024" height="1024">
+  <title>Doorpi Social</title>
+  <defs>
+    <linearGradient id="background" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="115" y2="256">
+      <stop stop-color="#11203A"/>
+      <stop offset="1" stop-color="#050B19"/>
+    </linearGradient>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="138" y1="41" x2="159" y2="210">
+      <stop stop-color="#AFC6FF"/>
+      <stop offset="1" stop-color="#738BA9"/>
+    </linearGradient>
+    <linearGradient id="silver" gradientUnits="userSpaceOnUse" x1="43" y1="41" x2="64" y2="210">
+      <stop stop-color="#F0F5FB"/>
+      <stop offset="1" stop-color="#C3D1E4"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="0" fill="url(#background)"/>
+  <path fill="url(#blue)" d="M137.5 40.85 Q142.25 40.85 147 43.32 L197 69.32 Q213 77.64 213 95.64 V210.08 L183 194.48 V109 Q183 101 176 97.36 L154 85.92 Q147 82.28 147 90 H137.5 Z"/>
+  <path fill="url(#silver)" d="M43 210.08 V97.16 Q43 80.24 57 72.96 L64 69.32 V199.16 Z M76 192.92 V80.16 Q76 63.08 90 55.8 L97 52.16 V182 Z M109 175.76 V69.2 Q109 53.2 123 45.92 L128 43.32 Q137.5 38.38 147 43.32 V156 Z"/>
+</svg>

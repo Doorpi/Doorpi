@@ -23,7 +23,7 @@ public static class ProfileSyncSnapshotFactory
 
         List<CloudGameHistoryEntryV1> games = history
             .Where(entry => !string.IsNullOrWhiteSpace(entry.Name) && entry.TotalPlaytimeMinutes >= 1)
-            .GroupBy(entry => NormalizeGameKey(entry.Name), StringComparer.Ordinal)
+            .GroupBy(entry => HistoryKey(entry), StringComparer.Ordinal)
             .Where(group => !string.IsNullOrWhiteSpace(group.Key))
             .Select(group => CreateGame(group.Key, group))
             .OrderBy(game => game.GameKey, StringComparer.Ordinal)
@@ -60,6 +60,29 @@ public static class ProfileSyncSnapshotFactory
             ControlProfiles = (controlProfiles ?? Array.Empty<CloudControlProfileV1>()).ToList(),
             ControlAssignments = (controlAssignments ?? Array.Empty<CloudControlAssignmentV1>()).ToList()
         };
+    }
+
+    // Keep mutable display names out of joins. For old saves with no provider
+    // or library identity, keep the legacy key in its own namespace.
+    internal static string HistoryKey(GameHistoryEntry entry)
+    {
+        if (entry.SteamAppId > 0) return "steam:" + entry.SteamAppId;
+        if (entry.IgdbId > 0) return "igdb:" + entry.IgdbId;
+        var local = !string.IsNullOrWhiteSpace(entry.StatisticsKey) ? entry.StatisticsKey : entry.LibraryGameKey;
+        if (string.IsNullOrWhiteSpace(local)) return NormalizeGameKey(entry.Name);
+        if (local.StartsWith("local:", StringComparison.Ordinal) && local.Length == 70 && local[6..].All(Uri.IsHexDigit))
+            return local;
+        return "local:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(local)));
+    }
+
+    internal static string HistoryKey(CloudGameHistoryEntryV1 game)
+    {
+        if (game.SteamAppId > 0) return "steam:" + game.SteamAppId;
+        if (game.IgdbId > 0) return "igdb:" + game.IgdbId;
+        string key = game.GameKey ?? "";
+        if (key.StartsWith("local:", StringComparison.Ordinal) && key.Length == 70 && key[6..].All(Uri.IsHexDigit))
+            return key;
+        return NormalizeGameKey(key);
     }
 
     public static string NormalizeGameKey(string name)
@@ -103,11 +126,15 @@ public static class ProfileSyncSnapshotFactory
             .DefaultIfEmpty(DateTime.MinValue)
             .Max();
 
+        // O contrato da nuvem tem uma entrada por GameKey. Entradas locais
+        // repetidas representam o mesmo jogo e nunca podem ser somadas: isso
+        // transformava uma duplicata de histórico em horas extras a cada sync.
+        long totalMinutes = ordered.Select(entry => Math.Max(0, entry.TotalPlaytimeMinutes)).DefaultIfEmpty(0).Max();
         return new CloudGameHistoryEntryV1
         {
             GameKey = key,
             Name = latest.Name ?? "",
-            TotalPlaytimeSeconds = MinutesToSeconds(SaturatingSum(ordered.Select(entry => entry.TotalPlaytimeMinutes))),
+            TotalPlaytimeSeconds = MinutesToSeconds(totalMinutes),
             LastSessionSeconds = MinutesToSeconds(latest.LastSessionMinutes, int.MaxValue),
             FirstPlayedUtc = ToUtc(firstPlayed),
             LastPlayedUtc = ToUtc(lastPlayed),
@@ -115,7 +142,8 @@ public static class ProfileSyncSnapshotFactory
             HistoryHorizontalImageUrl = FirstNotBlank(ordered.Select(entry => entry.HistoryHorizontalImageUrl)),
             ProfileBannerImageUrl = FirstNotBlank(ordered.Select(entry => entry.ProfileBannerImageUrl)),
             SteamGridGameId = ordered.Select(entry => entry.SteamGridGameId).FirstOrDefault(id => id > 0),
-            SteamAppId = ordered.Select(entry => entry.SteamAppId).FirstOrDefault(id => id > 0)
+            SteamAppId = latest.SteamAppId,
+            IgdbId = latest.SteamAppId > 0 ? 0 : latest.IgdbId
         };
     }
 
@@ -721,7 +749,8 @@ public static class ProfileSyncEngine
             GameKey = key,
             Name = MergeGameText(baseline.Name ?? "", local.Name ?? "", remote.Name ?? "", latestSide),
             SteamAppId = MergeGameReference(baseline.SteamAppId, local.SteamAppId, remote.SteamAppId, latestSide),
-            TotalPlaytimeSeconds = local.SteamAppId > 0 || remote.SteamAppId > 0
+            IgdbId = local.IgdbId,
+            TotalPlaytimeSeconds = local.SteamAppId > 0 || remote.SteamAppId > 0 || local.IgdbId > 0 || key.StartsWith("local:", StringComparison.Ordinal)
                 ? Math.Max(local.TotalPlaytimeSeconds, remote.TotalPlaytimeSeconds)
                 : MergeAccumulatedPlaytime(
                 baseline.TotalPlaytimeSeconds,
@@ -779,6 +808,7 @@ public static class ProfileSyncEngine
                 Math.Max(0, local.TotalPlaytimeSeconds),
                 Math.Max(0, remote.TotalPlaytimeSeconds)),
             SteamAppId = local.SteamAppId > 0 ? local.SteamAppId : remote.SteamAppId,
+            IgdbId = local.IgdbId,
             LastSessionSeconds = latestSide > 0
                 ? Math.Max(0, local.LastSessionSeconds)
                 : latestSide < 0
@@ -1149,8 +1179,9 @@ public static class ProfileSyncEngine
     private static CloudGameHistoryEntryV1 CloneGame(CloudGameHistoryEntryV1 game)
         => new()
         {
-            GameKey = game.GameKey ?? "",
+            GameKey = ProfileSyncSnapshotFactory.HistoryKey(game),
             SteamAppId = game.SteamAppId,
+            IgdbId = game.SteamAppId > 0 ? 0 : game.IgdbId,
             Name = game.Name ?? "",
             TotalPlaytimeSeconds = Math.Max(0, game.TotalPlaytimeSeconds),
             LastSessionSeconds = Math.Max(0, game.LastSessionSeconds),
@@ -1206,7 +1237,7 @@ public static class ProfileSyncEngine
            string.Equals(left.ShowcaseVerticalImageUrl ?? "", right.ShowcaseVerticalImageUrl ?? "", StringComparison.Ordinal) &&
            string.Equals(left.HistoryHorizontalImageUrl ?? "", right.HistoryHorizontalImageUrl ?? "", StringComparison.Ordinal) &&
            string.Equals(left.ProfileBannerImageUrl ?? "", right.ProfileBannerImageUrl ?? "", StringComparison.Ordinal) &&
-           left.SteamGridGameId == right.SteamGridGameId && left.SteamAppId == right.SteamAppId;
+           left.SteamGridGameId == right.SteamGridGameId && left.SteamAppId == right.SteamAppId && left.IgdbId == right.IgdbId;
 
     private static bool MediaContentEquals(
         CloudMediaHistoryEntryV1 left,
@@ -1585,8 +1616,9 @@ public static class ProfileSyncEngine
         IEnumerable<CloudGameHistoryEntryV1>? games)
         => (games ?? Array.Empty<CloudGameHistoryEntryV1>())
             .Where(game => !string.IsNullOrWhiteSpace(game.GameKey) && game.TotalPlaytimeSeconds >= 60)
-            .GroupBy(game => game.GameKey, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .GroupBy(game => ProfileSyncSnapshotFactory.HistoryKey(game), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => CloneGame(group.OrderByDescending(game => game.TotalPlaytimeSeconds)
+                .ThenByDescending(game => game.LastPlayedUtc).First()), StringComparer.Ordinal);
 
     private static Dictionary<string, CloudMediaHistoryEntryV1> ToMediaDictionary(
         IEnumerable<CloudMediaHistoryEntryV1>? entries)

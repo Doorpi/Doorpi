@@ -2019,6 +2019,8 @@ namespace Doorpi
             _socialSignIn?.Cancel();
             currentUserId = profile.Id;
             Interlocked.Increment(ref _themeProfileGeneration);
+            ResetRetroSession();
+            ResetSteamProfileSession();
             _lastCacheBuilt = DateTime.MinValue;
             currentUserDataFolder = Path.Combine(dataFolder, "users", currentUserId);
             Directory.CreateDirectory(currentUserDataFolder);
@@ -2524,6 +2526,8 @@ namespace Doorpi
             RecoverProfileGameSaves();
             RecoverInterruptedGameplaySession();
             ScheduleSocialSync(currentUserId,verifyConnection:true);
+            if (Doorpi.Storage.StateStorage.Exists(RetroLocalPath(currentUserId)))
+                ScheduleRetroRefresh(currentUserId, _themeProfileGeneration, true);
             ArmMainUiGamepadStartupGrace(RequiresConsoleShellStartupGate() ? 8000 : 2000);
             StartHomeWebViewHealthWatch("user-session-loaded", RequiresConsoleShellStartupGate() ? 5000 : 2500);
             ClearHomeUi();
@@ -2852,6 +2856,8 @@ namespace Doorpi
             ResetCatalogReview();
             _socialSignIn?.Cancel();
             Interlocked.Increment(ref _themeProfileGeneration);
+            ResetRetroSession();
+            ResetSteamProfileSession();
             _lastCacheBuilt = DateTime.MinValue;
             currentUserId = "";
             currentUserDataFolder = "";
@@ -9071,35 +9077,6 @@ namespace Doorpi
                 PersistActiveSessionJournal();
         }
 
-        private void PersistDeletedGameSessionCheckpoint(
-            GameWindowSession session,
-            string gameName,
-            int elapsedMinutes)
-        {
-            var history = LoadGameHistory();
-            string key = NormalizeGameName(gameName);
-            var entry = history.FirstOrDefault(item => NormalizeGameName(item.Name) == key);
-            if (entry == null)
-            {
-                entry = new GameHistoryEntry
-                {
-                    Name = gameName,
-                    FirstPlayed = DateTime.Now
-                };
-                history.Add(entry);
-            }
-
-            if (session.InitialPlaytimeMinutes < 0)
-                session.InitialPlaytimeMinutes = Math.Max(0, entry.TotalPlaytimeMinutes);
-
-            long desiredTotal = SaturatingAddPlaytimeMinutes(
-                session.InitialPlaytimeMinutes,
-                elapsedMinutes);
-            entry.TotalPlaytimeMinutes = Math.Max(entry.TotalPlaytimeMinutes, desiredTotal);
-            entry.LastSessionMinutes = elapsedMinutes;
-            entry.LastPlayed = DateTime.Now;
-            SaveGameHistory(history);
-        }
 
 
 
@@ -15008,6 +14985,7 @@ namespace Doorpi
                 .ToList();
 
             if (selected.Count == 0) return Task.FromResult(patch);
+            GameHistoryEntry? sourceGame;
 
             lock (_gameHistoryFileLock)
             {
@@ -15019,6 +14997,7 @@ namespace Doorpi
                 var entry = history.FirstOrDefault(item => !string.IsNullOrWhiteSpace(gameId) && item.Id == gameId)
                     ?? history.FirstOrDefault(item => NormalizeGameName(item.Name) == key);
                 if (entry == null) return Task.FromResult(patch);
+                sourceGame = entry;
 
                 foreach (var item in selected)
                 {
@@ -15047,7 +15026,7 @@ namespace Doorpi
             }
 
             ScheduleProfileSync(profileId, notifyFailure: true, delayMs: 100);
-            _ = CacheSelectedHistoryArtworkAsync(profileId, gameName, selected);
+            _ = CacheSelectedHistoryArtworkAsync(profileId, sourceGame, selected);
             return Task.FromResult(patch);
         }
 
@@ -15065,10 +15044,11 @@ namespace Doorpi
                     return false;
                 }
 
-                int previousCount = history.Count;
-                if (!string.IsNullOrWhiteSpace(gameId)) history.RemoveAll(entry => entry.Id == gameId);
-                else history.RemoveAll(entry => NormalizeGameName(entry.Name) == key);
-                if (history.Count == previousCount) return false;
+                var matches = history.Where(entry => !string.IsNullOrWhiteSpace(gameId)
+                    ? entry.Id == gameId : NormalizeGameName(entry.Name) == key).Take(2).ToList();
+                if (matches.Count != 1) return false;
+                key = ProfileSync.ProfileSyncSnapshotFactory.HistoryKey(matches[0]);
+                history.Remove(matches[0]);
 
                 try { SaveGameHistory(history); }
                 catch (OperationCanceledException) { return false; }
@@ -15107,7 +15087,10 @@ namespace Doorpi
                 bool changed = false;
                 foreach (GameModel game in games)
                 {
-                    string gameKey = NormalizeGameName(game.Name);
+                    string gameKey = ProfileSync.ProfileSyncSnapshotFactory.HistoryKey(new GameHistoryEntry {
+                        Name = game.Name, LibraryGameKey = game.Id, StatisticsKey = game.StatisticsKey,
+                        SteamAppId = HistoryAppId(game), IgdbId = game.IgdbId
+                    });
                     if (!removedHistoryKeys.Contains(gameKey)) continue;
                     if (game.TotalPlaytimeMinutes == 0 &&
                         game.LastSessionMinutes == 0 &&
@@ -15130,7 +15113,7 @@ namespace Doorpi
 
         private async Task CacheSelectedHistoryArtworkAsync(
             string profileId,
-            string gameName,
+            GameHistoryEntry sourceGame,
             IReadOnlyList<(string Category, string Value)> selected)
         {
             try
@@ -15139,7 +15122,7 @@ namespace Doorpi
                 {
                     await DownloadProfileHistoryArtworkAsync(
                             profileId,
-                            gameName,
+                            sourceGame,
                             item.Category,
                             item.Value,
                             "")
@@ -15368,24 +15351,75 @@ namespace Doorpi
                         return;
                     }
 
-                    if (game.IgdbId > 0 && game.IgdbExecutableStamp.Length > 0 && Social.SocialSnapshot.SteamId(game) == 0 &&
-                        Social.GameExecutable.Stamp(game) is { Length: > 0 } stamp && stamp != game.IgdbExecutableStamp)
+                    var launchOwner = currentUserId;
+                    var launchGeneration = _themeProfileGeneration;
+                    var file = Social.GameExecutable.Target(game);
+                    if (!game.IsEmulated && Path.IsPathFullyQualified(file) &&
+                        file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(file))
                     {
-                        var launchOwner = currentUserId;
-                        var launchGeneration = _themeProfileGeneration;
-                        await System.Windows.Threading.Dispatcher.Yield();
+                        var priorKey = game.EvidenceKey;
+                        var priorTarget = game.TargetFingerprint();
+                        string stamp = Social.GameExecutable.Stamp(game);
+                        string digest = await Task.Run(() => Social.GameExecutable.ContentDigest(game));
                         if (!IsCurrentSession(launchOwner, launchGeneration)) return;
-                        long? reviewed = await ReviewReplacementAsync(game);
-                        if (!IsCurrentSession(launchOwner, launchGeneration)) return;
-                        if (reviewed != game.IgdbId || Social.GameExecutable.Stamp(game) != stamp)
+                        bool replacedBinary = game.StatisticsDigest.Length > 0 && game.StatisticsDigest != digest;
+                        bool legacyChange = game.StatisticsDigest.Length == 0 && game.IgdbExecutableStamp.Length > 0 &&
+                                            stamp != game.IgdbExecutableStamp;
+                        bool changedBinary = replacedBinary || legacyChange;
+                        bool separate = false;
+                        int detected = game.LocalSteamAppId;
+                        if (changedBinary)
                         {
-                            SendGameLaunchStatus("gameLaunchDone");
-                            return;
+                            detected = await Task.Run(() => Doorpi.Steam.LocalSteamCatalog.Identify(new GameModel { Path = file }));
+                            if (!IsCurrentSession(launchOwner, launchGeneration)) return;
+                            if (game.LocalSteamAppId > 0)
+                                separate = detected != game.LocalSteamAppId;
+                            else if (game.IgdbId > 0 && detected == 0)
+                            {
+                                // A legitimate update may retain its confirmed game. Closing
+                                // the review cannot silently accept the changed executable.
+                                var reviewed = await ReviewReplacementAsync(game);
+                                if (!IsCurrentSession(launchOwner, launchGeneration)) return;
+                                if (reviewed != game.IgdbId)
+                                {
+                                    SendGameLaunchStatus("gameLaunchDone");
+                                    return;
+                                }
+                            }
+                            else separate = true;
                         }
-                        game.CatalogLookupHandled = true;
-                        game.CatalogReviewDeferred = false;
-                        game.IgdbExecutableStamp = stamp;
-                        SaveGames(games);
+                        if (game.StatisticsDigest != digest || !game.TargetIsCurrent)
+                        {
+                            if (changedBinary && digest != await Task.Run(() => Social.GameExecutable.ContentDigest(game)))
+                            {
+                                SendGameLaunchStatus("gameLaunchDone");
+                                return;
+                            }
+                            if (!IsCurrentSession(launchOwner, launchGeneration)) return;
+                            var latest = LoadGames();
+                            var current = latest.SingleOrDefault(item => item.Id == game.Id);
+                            if (current == null || current.EvidenceKey != priorKey || current.TargetFingerprint() != priorTarget ||
+                                current.StatisticsDigest != game.StatisticsDigest || current.LocalSteamAppId != game.LocalSteamAppId ||
+                                current.IgdbId != game.IgdbId || Social.GameExecutable.Stamp(current) != stamp)
+                            {
+                                SendGameLaunchStatus("gameLaunchDone");
+                                return;
+                            }
+                            games = latest;
+                            game = current;
+                            if (separate)
+                            {
+                                // Route through the same transactional split as a changed launch command.
+                                game.ReplacementDigest = digest;
+                            }
+                            else
+                            {
+                                game.StatisticsDigest = digest;
+                                if (game.IgdbId > 0) game.IgdbExecutableStamp = stamp;
+                            }
+                            SaveGames(games);
+                            if (separate) QueueImportReview([game]);
+                        }
                     }
                     string launchCommandForSession = game.LaunchCommand;
                     if (!string.IsNullOrWhiteSpace(game.EmulatorId) &&
@@ -15978,44 +16012,10 @@ namespace Doorpi
             if (!historyExists)
             {
                 var legacyGames = LoadGames();
-                var migrated = legacyGames
-                    .Where(HasGameBeenPlayed)
-                    .GroupBy(g => NormalizeGameName(g.Name))
-                    .Where(g => !string.IsNullOrWhiteSpace(g.Key))
-                    .Select(group =>
-                    {
-                        var ordered = group.OrderByDescending(g => g.LastPlayed).ToList();
-                        var newest = ordered[0];
-                        var oldestPlayed = group
-                            .Where(g => g.LastPlayed > DateTime.MinValue)
-                            .Select(g => g.LastPlayed)
-                            .DefaultIfEmpty(DateTime.MinValue)
-                            .Min();
-                        return new GameHistoryEntry
-                        {
-                            Name = newest.Name,
-                            TotalPlaytimeMinutes = SaturatingSumPlaytimeMinutes(group.Select(g => g.TotalPlaytimeMinutes)),
-                            LastSessionMinutes = newest.LastSessionMinutes,
-                            FirstPlayed = oldestPlayed,
-                            LastPlayed = group.Max(g => g.LastPlayed),
-                            GridImage = FirstNotBlank(ordered.Select(g => g.GridImage)),
-                            GridStaticImage = FirstNotBlank(ordered.Select(g => g.GridStaticImage)),
-                            GridHorizontalImage = FirstNotBlank(ordered.Select(g => g.GridHorizontalImage)),
-                            GridHorizontalStaticImage = FirstNotBlank(ordered.Select(g => g.GridHorizontalStaticImage)),
-                            ShowcaseVerticalImageUrl = FirstNotBlank(ordered.Select(g => g.GridSourceUrl)),
-                            ShowcaseVerticalLocalImage = FirstNotBlank(ordered.Select(g => g.GridStaticImage).Concat(ordered.Select(g => g.GridImage))),
-                            HistoryHorizontalImageUrl = FirstNotBlank(ordered.Select(g => g.GridHorizontalSourceUrl)),
-                            HistoryHorizontalLocalImage = FirstNotBlank(ordered.Select(g => g.GridHorizontalStaticImage).Concat(ordered.Select(g => g.GridHorizontalImage))),
-                            ProfileBannerImageUrl = FirstNotBlank(ordered.Select(g => g.HeroSourceUrl)
-                                .Concat(ordered.Select(g => IsRemoteArtworkUrl(g.HeroImage) ? g.HeroImage : ""))),
-                            ProfileBannerLocalImage = FirstNotBlank(ordered.Select(g => g.HeroStaticImage).Concat(ordered.Select(g => g.HeroImage))),
-                            IconBase64 = FirstNotBlank(ordered.Select(g => g.DisplayIcon)),
-                            Source = FirstNotBlank(ordered.Select(g => g.Source))
-                        };
-                    })
-                    .ToList();
+                // Use the same identity checks for bootstrap and subsequent saves.
+                MergeGamesWithHistory(legacyGames, currentUserId);
+                if (!File.Exists(gameHistoryFile)) SaveGameHistory(new List<GameHistoryEntry>());
 
-                SaveGameHistory(migrated);
             }
 
             // Reaplica horas antigas quando um titulo foi removido e cadastrado novamente.
@@ -16132,34 +16132,67 @@ namespace Doorpi
                 .ToDictionary(g=>g.Key,g=>g.First().Item2);
         }
 
-        private int HistoryAppId(GameModel game,string? name = null,Dictionary<string,int>? names = null)
+        private int HistoryAppId(GameModel game, string? name = null, Dictionary<string,int>? names = null)
         {
-            if (game.IgdbId > 0 && game.LocalSteamAppId <= 0) return 0;
-            int official=Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(string.IsNullOrWhiteSpace(game.LaunchCommand) ? game.LaunchUrl : game.LaunchCommand);
-            if (official>0) return official;
-            if (game.LocalSteamAppId > 0) return game.LocalSteamAppId;
-            if (names == null || name == null || Doorpi.Steam.LocalSteamCatalog.IsStoreGame(game)) return 0;
-            return names.GetValueOrDefault(NormalizeGameName(name));
+            int official = Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(
+                string.IsNullOrWhiteSpace(game.LaunchCommand) ? game.LaunchUrl : game.LaunchCommand);
+            return official > 0 ? official : Math.Max(game.LocalSteamAppId, 0);
         }
 
         private void MergeGamesWithHistory(List<GameModel> games, string owner)
         {
             var history = LoadGameHistoryForOwner(owner);
             var originalEntries = history.Select(entry => entry with { }).ToArray();
+            foreach (var game in games)
+            {
+                string target = game.TargetFingerprint();
+                int launchApp = Doorpi.Steam.SteamHistoryImport.AppIdFromUrl(
+                    string.IsNullOrWhiteSpace(game.LaunchCommand) ? game.LaunchUrl : game.LaunchCommand);
+                bool replacement = game.ReplacementDigest != null || !game.TargetIsCurrent;
+                bool inconsistent = launchApp > 0 && game.LocalSteamAppId > 0 && game.LocalSteamAppId != launchApp;
+                if (replacement || inconsistent)
+                {
+                    // The editor may already have verified a replacement. If it did not,
+                    // a changed command/ROM must not reuse the previous game's identifiers.
+                    foreach (var old in history.Where(h => h.LibraryGameKey.Length > 0 && h.LibraryGameKey == game.Id))
+                    {
+                        if (old.StatisticsKey.Length == 0) old.StatisticsKey = game.EvidenceKey;
+                        old.LibraryGameKey = "";
+                    }
+                    game.StartNewStatistics();
+                    game.StatisticsDigest = game.ReplacementDigest ?? "";
+                    game.ReplacementDigest = null;
+                    game.LocalSteamAppId = launchApp;
+                    game.IgdbId = 0;
+                    game.CatalogLookupHandled = launchApp > 0;
+                    game.CatalogReviewDeferred = false;
+                    game.IgdbExecutableStamp = "";
+                }
+                game.StatisticsTarget = target;
+            }
             var historyByName = history
                 .Where(entry => !string.IsNullOrWhiteSpace(NormalizeGameName(entry.Name)))
                 .GroupBy(entry => NormalizeGameName(entry.Name))
                 .ToDictionary(group => group.Key, group => group.ToList());
             // Build the identity indexes once per reconciliation, not once per library item.
             var historyBySteam = history.Where(h => h.SteamAppId > 0).ToLookup(h => h.SteamAppId);
-            var historyByIgdb = history.Where(h => h.SteamAppId == 0 && h.IgdbId > 0).ToLookup(h => h.IgdbId);
-            var historyByLocalKey = history.Where(h => h.SteamAppId == 0 && !string.IsNullOrEmpty(h.LibraryGameKey))
+            // Um jogo pode ter Steam e IGDB confirmados ao mesmo tempo. Indexar
+            // apenas registros sem Steam escondia a identidade IGDB do vínculo.
+            var historyByIgdb = history.Where(h => h.IgdbId > 0).ToLookup(h => h.IgdbId);
+            var historyByLocalKey = history.Where(h => !string.IsNullOrEmpty(h.LibraryGameKey))
                 .ToLookup(h => h.LibraryGameKey);
-            var installedIgdbIds = games.Where(g => g.IgdbId > 0).Select(g => g.IgdbId).ToHashSet();
+            // Itens duplicados da biblioteca podem ter perdido LocalSteamAppId.
+            // O vínculo local no histórico ainda identifica o mesmo jogo Steam.
+            var steamByLibraryKey = history
+                .Where(entry => entry.SteamAppId > 0 && !string.IsNullOrEmpty(entry.LibraryGameKey))
+                .GroupBy(entry => entry.LibraryGameKey)
+                .ToDictionary(group => group.Key, group => group.First().SteamAppId);
 
             string Identity(GameModel game)
             {
                 int appId = HistoryAppId(game);
+                if (appId == 0 && game.Id.Length > 0)
+                    appId = steamByLibraryKey.GetValueOrDefault(game.Id);
                 if (appId > 0) return "steam:" + appId;
                 if (game.IgdbId > 0) return "igdb:" + game.IgdbId;
                 return "local:" + (game.Id.Length > 0 ? game.Id :
@@ -16175,8 +16208,59 @@ namespace Doorpi
                 bool played = group.Any(HasGameBeenPlayed);
                 var newest = group.OrderByDescending(game => game.LastPlayed).First();
                 string nameKey = NormalizeGameName(newest.Name);
-                int steamAppId = group.Select(game => HistoryAppId(game))
-                    .FirstOrDefault(id => id > 0);
+                // O vínculo com o item local é a identidade mais confiável.
+                // O mapa por nome só serve para dados legados ainda sem vínculo;
+                // usá-lo depois de uma renomeação permitia adotar as horas de
+                // outro jogo que por acaso tinha o novo nome.
+                var localKeys = group.Select(g => g.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
+                var linked = history
+                    .Where(entry => localKeys.Contains(entry.LibraryGameKey))
+                    .ToList();
+                int steamAppId = group.Select(game => HistoryAppId(game)).FirstOrDefault(id => id > 0);
+                if (steamAppId == 0)
+                    steamAppId = linked
+                        .Where(entry => entry.SteamAppId > 0 &&
+                            (newest.IgdbId == 0 || entry.IgdbId == newest.IgdbId))
+                        .Select(entry => entry.SteamAppId)
+                        .FirstOrDefault();
+                // Identidade confirmada é irreversível para o mesmo item local.
+                // Se o executável/ID mudou, o registro antigo fica no histórico e
+                // um novo registro começa do zero. Horas nunca trocam de jogo.
+                // Um registro IGDB ligado ao mesmo item confirma que o Steam
+                // legado pertence ao mesmo jogo. Sem essa confirmação, limpar
+                // o Steam e definir outro IGDB continua sendo troca de jogo.
+                bool confirmedIgdbLink = newest.IgdbId > 0 &&
+                    linked.Any(entry => entry.IgdbId == newest.IgdbId);
+                var detached = new List<GameHistoryEntry>();
+                bool Conflicts(GameHistoryEntry entry) =>
+                    (entry.StatisticsKey.Length > 0 && !group.Any(g => g.EvidenceKey == entry.StatisticsKey)) ||
+                    (steamAppId > 0 && entry.SteamAppId > 0 && entry.SteamAppId != steamAppId) ||
+                    (newest.IgdbId > 0 && entry.IgdbId > 0 && entry.IgdbId != newest.IgdbId) ||
+                    // Um registro IGDB sem Steam só é outro jogo quando o item
+                    // local não confirma esse mesmo IGDB. Steam e IGDB do mesmo
+                    // jogo podem coexistir e precisam ser unificados.
+                    (steamAppId > 0 && entry.SteamAppId == 0 && entry.IgdbId > 0 &&
+                     (newest.IgdbId == 0 || entry.IgdbId != newest.IgdbId)) ||
+                    // Steam -> IGDB (ou o inverso) é troca de identidade. Um
+                    // registro legado que já aponta para o mesmo IGDB continua
+                    // sendo o mesmo jogo e não pode ser separado pelo nome.
+                    (entry.SteamAppId > 0 && steamAppId == 0 && newest.IgdbId > 0 &&
+                     entry.IgdbId != newest.IgdbId && !confirmedIgdbLink);
+                foreach (GameHistoryEntry old in linked.Where(Conflicts))
+                {
+                    if (old.StatisticsKey.Length == 0) old.StatisticsKey = old.LibraryGameKey;
+                    old.LibraryGameKey = "";
+                    detached.Add(old);
+                }
+                if (detached.Count > 0)
+                {
+                    foreach (GameModel item in group)
+                    {
+                        if (detached.Any(h => h.StatisticsKey == item.EvidenceKey))
+                            item.StartNewStatistics();
+                    }
+                    played = false;
+                }
                 List<GameHistoryEntry> matches;
                 if (steamAppId > 0)
                 {
@@ -16190,24 +16274,60 @@ namespace Doorpi
                 {
                     matches = new List<GameHistoryEntry>();
                 }
-                var localKeys = group.Select(g => g.Id).Where(id => !string.IsNullOrEmpty(id)).ToHashSet();
+                // O mesmo jogo pode estar dividido em um registro Steam e outro
+                // IGDB. Os dois IDs compatíveis formam uma única identidade.
+                if (newest.IgdbId > 0)
+                {
+                    foreach (GameHistoryEntry igdbEntry in historyByIgdb[newest.IgdbId])
+                        if (!matches.Contains(igdbEntry)) matches.Add(igdbEntry);
+                }
+                if (confirmedIgdbLink)
+                {
+                    var linkedSteamIds = linked
+                        .Where(entry => entry.SteamAppId > 0)
+                        .Select(entry => entry.SteamAppId)
+                        .Distinct()
+                        .Take(2)
+                        .ToArray();
+                    if (linkedSteamIds.Length == 1)
+                        foreach (GameHistoryEntry steamEntry in linked.Where(entry =>
+                                     entry.SteamAppId == linkedSteamIds[0]))
+                            if (!matches.Contains(steamEntry)) matches.Add(steamEntry);
+                }
                 if (matches.Count == 0 && steamAppId == 0)
                 {
                     var local = localKeys.SelectMany(key => historyByLocalKey[key]).ToList();
                     matches = local.Where(h => h.IgdbId == 0 || h.IgdbId == newest.IgdbId).ToList();
-                    // A corrected IGDB match keeps the same local item. Never take history
-                    // from another installed game, a Steam entry or an ambiguous group.
-                    if (matches.Count == 0 && newest.IgdbId > 0 && group.Count == 1 && local.Count == 1 &&
-                        local[0].IgdbId > 0 && !installedIgdbIds.Contains(local[0].IgdbId))
-                    {
-                        local[0].IgdbId = newest.IgdbId;
-                        matches = local;
-                    }
                 }
+                // O vínculo local identifica a mesma instalação mesmo quando o
+                // histórico já tem Steam e o IGDB acabou de ser definido.
+                if (matches.Count == 0 && linked.Count > 0)
+                    matches = linked.Where(entry => !detached.Any(old => ReferenceEquals(old, entry)) &&
+                        (entry.SteamAppId == 0 || steamAppId == 0 || entry.SteamAppId == steamAppId) &&
+                        (entry.IgdbId == 0 || newest.IgdbId == 0 || entry.IgdbId == newest.IgdbId)).ToList();
                 if (matches.Count == 0 && historyByName.TryGetValue(nameKey, out var sameName) &&
                     !ambiguousNames.Contains(nameKey))
                     matches = sameName.Where(entry => entry.SteamAppId == 0 && entry.IgdbId == 0 &&
                         (localKeys.Contains(entry.LibraryGameKey) || entry.LibraryGameKey.Length == 0 && group.Any(entry.MatchesLegacySession))).ToList();
+
+                // A legacy match also requires the same session. A title alone is never evidence.
+                if (matches.Count == 0 && linked.Count == 0 && steamAppId == 0 && newest.IgdbId == 0 &&
+                    !ambiguousNames.Contains(nameKey) && historyByName.TryGetValue(nameKey, out var legacyName))
+                {
+                    var legacy = legacyName.Where(entry => entry.LibraryGameKey.Length == 0 &&
+                        entry.SteamAppId > 0 && entry.IgdbId == 0 && entry.LastPlayed > DateTime.MinValue &&
+                        group.Any(entry.MatchesLegacySession)).Take(2).ToArray();
+                    if (legacy.Length == 1) matches = [legacy[0]];
+                }
+                matches.RemoveAll(item =>
+                    (steamAppId > 0 && item.SteamAppId > 0 && item.SteamAppId != steamAppId) ||
+                    (newest.IgdbId > 0 && item.IgdbId > 0 && item.IgdbId != newest.IgdbId));
+
+                // Nenhuma heurística pode trazer de volta um registro que foi
+                // desligado por troca de identidade. O antigo permanece no
+                // histórico, mas não recebe nem fornece horas para o novo item.
+                if (detached.Count > 0)
+                    matches.RemoveAll(item => detached.Any(old => ReferenceEquals(old, item)));
 
                 GameHistoryEntry? entry = matches
                     .OrderByDescending(item => item.TotalPlaytimeMinutes)
@@ -16221,7 +16341,9 @@ namespace Doorpi
                         Id = Guid.NewGuid().ToString("N"),
                         SteamAppId = steamAppId,
                         Name = newest.Name,
-                        TotalPlaytimeMinutes = SaturatingSumPlaytimeMinutes(group.Select(game => game.TotalPlaytimeMinutes)),
+                        // Duplicatas da biblioteca com a mesma identidade são o mesmo jogo.
+                        // Somá-las criava horas extras antes de qualquer sincronização.
+                        TotalPlaytimeMinutes = group.Max(game => Math.Max(0, game.TotalPlaytimeMinutes)),
                         LastSessionMinutes = newest.LastSessionMinutes,
                         FirstPlayed = newest.LastPlayed > DateTime.MinValue ? newest.LastPlayed : DateTime.Now,
                         LastPlayed = newest.LastPlayed,
@@ -16236,11 +16358,23 @@ namespace Doorpi
                     history.Add(entry);
                 }
                 if (!string.IsNullOrEmpty(newest.Id)) entry.LibraryGameKey = newest.Id;
+                if (string.IsNullOrWhiteSpace(entry.OriginalCatalogTitle)) entry.OriginalCatalogTitle = newest.CatalogTitle;
+                if (entry.StatisticsKey.Length == 0 && newest.StatisticsKey.Length > 0) entry.StatisticsKey = newest.StatisticsKey;
                 if (steamAppId > 0) entry.SteamAppId = steamAppId;
-                else if (entry.IgdbId == 0) entry.IgdbId = newest.IgdbId;
+                if (newest.IgdbId > 0) entry.IgdbId = newest.IgdbId;
+                // O histórico é a fonte da identidade já confirmada. Se o item
+                // local perdeu o ID (restauração, edição ou versão antiga),
+                // devolva o vínculo em vez de pedir uma nova confirmação.
+                if (group.All(item => item.LocalSteamAppId <= 0) && entry.SteamAppId > 0)
+                    foreach (GameModel item in group) item.LocalSteamAppId = entry.SteamAppId;
+                if (group.All(item => item.IgdbId == 0) && entry.IgdbId > 0)
+                    foreach (GameModel item in group) item.IgdbId = entry.IgdbId;
                 foreach (GameHistoryEntry duplicate in matches.Where(item => !ReferenceEquals(item, entry)))
                 {
                     entry.TotalPlaytimeMinutes = Math.Max(entry.TotalPlaytimeMinutes, duplicate.TotalPlaytimeMinutes);
+                    if (entry.SteamAppId == 0) entry.SteamAppId = duplicate.SteamAppId;
+                    if (entry.IgdbId == 0) entry.IgdbId = duplicate.IgdbId;
+                    if (entry.LibraryGameKey.Length == 0) entry.LibraryGameKey = duplicate.LibraryGameKey;
                     if (entry.LastPlayed < duplicate.LastPlayed) entry.LastPlayed = duplicate.LastPlayed;
                     if (entry.FirstPlayed == DateTime.MinValue || (duplicate.FirstPlayed > DateTime.MinValue && duplicate.FirstPlayed < entry.FirstPlayed)) entry.FirstPlayed = duplicate.FirstPlayed;
                     entry.ShowcaseVerticalImageUrl = FirstNotBlank(new[] { entry.ShowcaseVerticalImageUrl, duplicate.ShowcaseVerticalImageUrl });
@@ -16291,6 +16425,8 @@ namespace Doorpi
 
                 foreach (var game in group)
                 {
+                    if (entry.StatisticsKey.Length > 0 && game.Id == entry.LibraryGameKey)
+                        game.StatisticsKey = entry.StatisticsKey;
                     game.TotalPlaytimeMinutes = entry.TotalPlaytimeMinutes;
                     game.LastSessionMinutes = entry.LastSessionMinutes;
                     if (entry.LastPlayed > game.LastPlayed) game.LastPlayed = entry.LastPlayed;
@@ -16309,28 +16445,46 @@ namespace Doorpi
             lock (_gameHistoryFileLock)
             {
                 List<GameHistoryEntry> history = LoadGameHistoryForOwner(owner);
-                string oldKey = NormalizeGameName(oldName);
-                string newKey = NormalizeGameName(newName);
                 int steamAppId = HistoryAppId(game);
-                List<GameHistoryEntry> matches = steamAppId > 0
-                    ? history.Where(entry => entry.SteamAppId == steamAppId ||
-                        (entry.SteamAppId == 0 && (NormalizeGameName(entry.Name) == oldKey || NormalizeGameName(entry.Name) == newKey))).ToList()
-                    : history.Where(entry => entry.SteamAppId == 0 &&
-                        (NormalizeGameName(entry.Name) == oldKey || NormalizeGameName(entry.Name) == newKey)).ToList();
-                if (game.IgdbId > 0 && steamAppId == 0)
+                var matches = history.Where(entry => game.Id.Length > 0 && entry.LibraryGameKey == game.Id).ToList();
+                if (matches.Count == 0 && steamAppId > 0)
+                    matches = history.Where(entry => entry.SteamAppId == steamAppId).ToList();
+                else if (matches.Count == 0 && game.IgdbId > 0)
+                    matches = history.Where(entry => entry.IgdbId == game.IgdbId).ToList();
+                // Never consider the new display name as an identity lookup.
+                if (matches.Count == 0 && game.LastPlayed > DateTime.MinValue)
                 {
-                    var known = history.Where(item => item.SteamAppId == 0 && item.IgdbId == game.IgdbId).ToList();
-                    matches = known.Count > 0 ? known : matches.Where(item => item.IgdbId == 0 && NormalizeGameName(item.Name) == oldKey).ToList();
+                    var legacy = history.Where(entry => entry.LibraryGameKey.Length == 0 &&
+                        NormalizeGameName(entry.Name) == NormalizeGameName(oldName) &&
+                        entry.LastPlayed == game.LastPlayed && entry.TotalPlaytimeMinutes == game.TotalPlaytimeMinutes &&
+                        entry.TotalPlaytimeMinutes > 0).Take(2).ToList();
+                    if (legacy.Count == 1) matches = legacy;
                 }
-                else matches.RemoveAll(item => item.IgdbId > 0);
-                matches.RemoveAll(item => item.LibraryGameKey.Length > 0 && item.LibraryGameKey != game.Id &&
-                    item.SteamAppId == 0 && (game.IgdbId == 0 || item.IgdbId != game.IgdbId));
+                // Uma identidade confirmada nunca é absorvida por outra. Sem
+                // este filtro, renomear um item sem ID podia escolher o maior
+                // histórico homônimo e levar 10 mil horas para outro jogo.
+                matches.RemoveAll(item =>
+                    (steamAppId > 0 ? item.SteamAppId > 0 && item.SteamAppId != steamAppId : item.SteamAppId > 0) ||
+                    (game.IgdbId > 0 ? item.IgdbId > 0 && item.IgdbId != game.IgdbId : item.IgdbId > 0));
                 if (matches.Count == 0) return;
 
                 GameHistoryEntry target = matches
                     .OrderByDescending(entry => entry.TotalPlaytimeMinutes)
                     .ThenByDescending(entry => entry.LastPlayed)
                     .First();
+                // Renomear é só apresentação. Se o executável/ID mudou, a
+                // reconciliação precisa separar os registros; nunca transfira
+                // horas para outra identidade por causa do nome.
+                bool compatible =
+                    (target.SteamAppId == 0 || target.SteamAppId == steamAppId) &&
+                    (target.IgdbId == 0 || target.IgdbId == game.IgdbId);
+                if (!compatible) return;
+                // Preserve a identidade Steam no item local. Sem isso, um
+                // histórico legado dependia do nome antigo e uma renomeação
+                // podia parecer troca de jogo na próxima reconciliação.
+                if (string.IsNullOrWhiteSpace(target.OriginalCatalogTitle)) target.OriginalCatalogTitle = oldName;
+                if (game.LocalSteamAppId == 0 && target.SteamAppId > 0)
+                    game.LocalSteamAppId = target.SteamAppId;
                 foreach (GameHistoryEntry other in matches.Where(entry => !ReferenceEquals(entry, target)))
                 {
                     target.TotalPlaytimeMinutes = Math.Max(target.TotalPlaytimeMinutes, other.TotalPlaytimeMinutes);
@@ -16345,33 +16499,12 @@ namespace Doorpi
                     history.RemoveAll(item => ReferenceEquals(item, other));
                 }
                 target.Name = newName;
-                target.SteamAppId = steamAppId;
-                target.IgdbId = steamAppId == 0 ? game.IgdbId : 0;
+                // Renomear não altera SteamAppId nem IgdbId. A identidade é
+                // definida uma única vez e permanece irreversível.
                 SaveGameHistory(history);
             }
         }
 
-        private void RecordDeletedGameSession(string gameName, int sessionMinutes)
-        {
-            if (sessionMinutes < 1) return;
-            var history = LoadGameHistory();
-            string key = NormalizeGameName(gameName);
-            var entry = history.FirstOrDefault(item => NormalizeGameName(item.Name) == key);
-            if (entry == null)
-            {
-                entry = new GameHistoryEntry
-                {
-                    Name = gameName,
-                    FirstPlayed = DateTime.Now
-                };
-                history.Add(entry);
-            }
-
-            entry.TotalPlaytimeMinutes = SaturatingAddPlaytimeMinutes(entry.TotalPlaytimeMinutes, sessionMinutes);
-            entry.LastSessionMinutes = sessionMinutes;
-            entry.LastPlayed = DateTime.Now;
-            SaveGameHistory(history);
-        }
 
         private static long SaturatingAddPlaytimeMinutes(long current, long increment)
         {
@@ -16584,15 +16717,18 @@ namespace Doorpi
                 webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(payload))
             );
         }
-        private void SendGameUpdateToUI(GameModel game)
+        private void SendGameUpdateToUI(GameModel game, string? previousGameId = null)
         {
             string gameId = !string.IsNullOrWhiteSpace(game.LaunchUrl) ? game.LaunchUrl : game.Path;
             if (string.IsNullOrWhiteSpace(gameId)) return;
+            string previousId = (previousGameId ?? "").Trim();
+            if (string.Equals(previousId, gameId, StringComparison.OrdinalIgnoreCase)) previousId = "";
 
             var payload = new
             {
                 type = "gameUpdated",
                 gameId,
+                previousGameId = previousId,
                 game = MapGameToAnonObject(game, isFeatured: false, LoadEmulatorDisplayNames())
             };
             void PostUpdate() =>

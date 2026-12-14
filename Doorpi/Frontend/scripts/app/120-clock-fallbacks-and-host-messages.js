@@ -233,10 +233,16 @@
             }
             else if (data.type === 'gameUpdated') {
                 const gameId = data.gameId || '';
+                const previousId = data.previousGameId || gameId;
                 const patch = data.game || {};
-                if (gameId && window.AppStore) {
+                if (previousId && window.AppStore) {
                     applyFallbacks(patch);
-                    window.AppStore.mutations.patchItem('games', gameId, patch);
+                    const targetId = data.previousGameId &&
+                        window.AppStore.queries.hasItem('games', data.previousGameId)
+                        ? data.previousGameId : gameId;
+                    window.AppStore.mutations.patchItem('games', targetId, patch);
+                    if (data.previousGameId && data.previousGameId !== gameId)
+                        window._navMenuDataChanged?.('games');
                 }
             }
             else if (data.type === 'mediaUpdated') {

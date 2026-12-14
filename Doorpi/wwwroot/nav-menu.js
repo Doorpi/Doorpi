@@ -5382,6 +5382,10 @@ window.isNavMenuOpen = false;
     document.addEventListener('error', event => {
         const img = event.target;
         if (!(img instanceof HTMLImageElement)) return;
+        if (img.closest('[data-retro-game] .nav-profile-game-art')) {
+            img.remove();
+            return;
+        }
         if (img.closest('.nav-trophy-art')) {
             const url = new URL(img.src);
             if (url.hostname === 'cdn.cloudflare.steamstatic.com') {
@@ -5404,10 +5408,6 @@ window.isNavMenuOpen = false;
             postToHost?.({ action: 'steamGameHeader', appId: id });
         }
     }, true);
-    function _steamConnectPayload() {
-        const keys=['export','exporting','identifying','saving','unavailable','captureError','changed','openError','title'];
-        return {action:'steamConnect',texts:Object.fromEntries(keys.map(key=>[key,_t('steam.'+key)]))};
-    }
     function _steamView(requestStatus = true) {
         const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
         if (_steamProfileView.profileId !== profileId) {
@@ -5515,8 +5515,8 @@ window.isNavMenuOpen = false;
     function _steamSummaryMarkup(showPlatinum=true) {
         const state = _steamView();
         const value = count => count == null ? '—' : Math.max(0,Number(count)||0).toLocaleString();
-        return `<div class="nav-achievement-summary" title="${_t('steam.medalsNote')}" aria-label="${_t('steam.steamAchievements')}">
-            ${showPlatinum?`<span class="nav-medal nav-medal-platinum" title="${_t('steam.platinumTitle')}">${_trophySvg('platinum')}<strong>${value(state.completedGames)}</strong><small>${_t('steam.platinum')}</small></span>`:''}
+        return `<div class="nav-achievement-summary" title="${_t('steam.medalsNote')}" aria-label="${_t('steam.achievements')}">
+            ${showPlatinum?`<span class="nav-medal nav-medal-platinum" title="${_t('steam.platinumTitle')}">${_trophySvg('platinum')}<strong>${value((state.completedGames ?? 0)+(state.retroCompleted || 0))}</strong><small>${_t('steam.platinum')}</small></span>`:''}
             ${Object.entries(_steamMedalNames()).map(([key,name])=>`<span class="nav-medal nav-medal-${key}" title="${name}"><i>${_trophySvg(key)}</i><strong>${value(state.medals?.[key])}</strong><small>${name}</small></span>`).join('')}</div>`;
     }
 
@@ -5529,10 +5529,23 @@ window.isNavMenuOpen = false;
         if (key === 'unknown') return _t('steam.medalUnknown');
         return _steamMedalNames()[key]+' · '+Number(percent).toLocaleString(undefined,{maximumFractionDigits:2})+_t('steam.players');
     }
-    function _requestSteamAchievements(appId, offset = 0) {
+    function _acceptRetroTrophyItems(data) {
+        const appId = 'retro:'+data.gameId;
+        if (appId!==_steamAchievementGame || data.profileId!==_steamView(false).profileId ||
+            data.requestId!==String(_steamAchievementRequest)) return;
+        const all = data.items || [];
+        const previous = _steamAchievementDetail?.items || [];
+        const focused = document.activeElement?.dataset.retroTrophy;
+        const index = focused ? all.findIndex(item=>String(item.ApiName)===focused) : -1;
+        const limit = Math.max(40,previous.length,index+1);
+        _acceptSteamPresentation({...data, type:'steamProfileAchievements', appId,
+            error:data.items ? '' : _t('steam.loadError'), total:all.length, restoreIndex:index,
+            items:all.slice(0,limit), remaining:all.slice(limit)});
+    }
+    function _requestSteamAchievements(appId, offset = 0, refresh = false) {
         _steamAchievementGame = appId;
         _steamAchievementOffset = offset;
-        if (!offset) _steamAchievementDetail = null;
+        if (!offset && !refresh) _steamAchievementDetail = null;
         const pendingId = ++_steamAchievementRequest;
         if (offset && _steamAchievementDetail?.remaining) {
             const detail = _steamAchievementDetail;
@@ -5542,8 +5555,11 @@ window.isNavMenuOpen = false;
             return;
         }
         if (_steamAchievementDetail) _steamAchievementDetail.pending = true;
-        postToHost?.({ action:'steamProfileAchievements', appId, offset, requestId:String(pendingId) });
         const request = _steamAchievementRequest, profile = _steamView().profileId;
+        if (typeof appId === 'string') {
+            postToHost?.({action:'retroTrophyItems', profileId:profile,
+                gameId:Number(appId.slice('retro:'.length)), requestId:String(pendingId)});
+        } else postToHost?.({ action:'steamProfileAchievements', appId, offset, requestId:String(pendingId) });
         setTimeout(()=>{
             if(request!==_steamAchievementRequest || profile!==_steamView().profileId || (_steamAchievementDetail && !_steamAchievementDetail.pending)) return;
             _acceptSteamPresentation({type:'steamProfileAchievements',profileId:profile,requestId:String(request),appId,items:[],error:_t('steam.loadError')});
@@ -5557,13 +5573,20 @@ window.isNavMenuOpen = false;
             if (!Array.isArray(data.achievementIndex)) return;
 
             state.games = data.achievementIndex;
+            const retroChanged = Array.isArray(data.retroIndex) &&
+                JSON.stringify(state.retroIndex || []) !== JSON.stringify(data.retroIndex);
+            if (retroChanged) {
+                state.retroIndex = data.retroIndex;
+                state.retroEarned = data.retroIndex.reduce((sum,game)=>sum+game.unlocked,0);
+                state.retroCompleted = data.retroIndex.filter(game=>game.total>0 && game.total===game.unlocked).length;
+            }
             for (const key of ['achievementCount','completedGames','achievementGames','medals','gameCount'])
                 state[key] = data[key];
             const view = document.querySelector('.nav-achievements-profile');
-            view?.refreshTrophies?.(data);
+            view?.refreshTrophies?.(data,retroChanged);
             document.querySelector('.nav-profile-favorites ol')?.refreshFavorites?.();
             document.querySelector('[data-profile-gaming-time]')?.refreshGamingTime?.();
-            for (const [tier,count] of Object.entries({...state.medals,platinum:state.completedGames})) {
+            for (const [tier,count] of Object.entries({...state.medals,platinum:(state.completedGames || 0)+(state.retroCompleted || 0)})) {
                 for (const value of document.querySelectorAll('.nav-achievement-summary .nav-medal-'+tier+' strong')) {
                     const text = Number(count || 0).toLocaleString();
                     if (value.textContent!==text) value.textContent=text;
@@ -5573,8 +5596,7 @@ window.isNavMenuOpen = false;
         }
         if (data.type === 'steamProfileStatus') {
             const summaryChanged = ['achievementCount','completedGames','achievementGames','gameCount'].some(key => data[key] != null && data[key] !== state[key]);
-            if (!data.busy) state.userRequestedSync = false;
-            for (const key of ['hasKey','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
+            for (const key of ['linked','steamId','displayName','gameCount','achievementCount','completedGames','achievementGames','medals','busy','message','phase','progressCurrent','progressTotal','progressPercent','firstSync','pending'])
                 if (data[key] != null) state[key] = data[key];
             window._refreshSteamProfileSyncUi?.();
             if (Array.isArray(data.achievementIndex)) {
@@ -5612,7 +5634,7 @@ window.isNavMenuOpen = false;
             }
             const active = document.activeElement;
             const enterTrophies = active?.dataset.enterTrophies === data.requestId && data.type === 'steamProfileAchievements' && data.items?.length;
-            const focusKey = enterTrophies ? 'trophy-0' : active?.dataset.steamFocus;
+            const focusKey = enterTrophies ? 'trophy-0' : data.restoreIndex>=0 ? 'trophy-'+data.restoreIndex : active?.dataset.steamFocus;
             const gameScroll = document.querySelector('.nav-achievement-game-list')?.scrollTop || 0;
             const detailScroll = document.querySelector('.nav-achievement-detail-list')?.scrollTop || 0;
             _renderContent('profile');
@@ -5624,6 +5646,7 @@ window.isNavMenuOpen = false;
                 if (index >= 0) _contentIdx = index;
                 _contentIdx = Math.max(0,Math.min(_contentIdx,_contentItems.length-1));
                 _updateContentFocus();
+                if (data.restoreIndex>=0 && details) _revealInsideScrollContainer(_contentItems[_contentIdx],details,12,true);
             }
         }
     }
@@ -5638,24 +5661,36 @@ window.isNavMenuOpen = false;
             ? 'https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/'+Number(appId)+'/'+item.IconFile : '';
     }
     function _steamTrophyCard(item,index) {
+        const retro = typeof _steamAchievementGame === 'string';
         const tier = _steamTier(item.GlobalUnlockPercent);
-        const src = trophyImage(item, _steamAchievementGame);
+        const src = !retro && trophyImage(item, _steamAchievementGame);
         const art = src ? '<img loading="'+(index < 6 ? 'eager' : 'lazy')+'" decoding="async" alt="" src="'+_esc(src)+'">' : '';
         const date = item.Unlocked && item.UnlockTimeUnix > 0 ? ' · '+new Date(item.UnlockTimeUnix*1000).toLocaleDateString() : '';
-        return `<article class="nav-achievement-item nav-medal-${tier}${item.Unlocked?' is-unlocked':''}" tabindex="-1" data-steam-focus="trophy-${index}">
+        const population = retro && Number.isInteger(item.NumDistinctPlayers) && item.NumDistinctPlayers > 0 &&
+            Number.isInteger(item.NumAwarded) && item.NumAwarded >= 0 && item.NumAwarded <= item.NumDistinctPlayers
+            ? item.NumAwarded.toLocaleString() + '/' + item.NumDistinctPlayers.toLocaleString() : '';
+        const points = retro && Number.isInteger(item.RetroPoints) && item.RetroPoints > 0
+            ? item.RetroPoints.toLocaleString() + ' RetroPoints' : '';
+        const context = [population,points].filter(Boolean).join(' · ');
+        const caption = _steamMedal(item.GlobalUnlockPercent) + (context ? '<br>' + context : '');
+        return `<article class="nav-achievement-item nav-medal-${tier}${item.Unlocked?' is-unlocked':''}" tabindex="-1" data-steam-focus="trophy-${index}" ${retro ? 'data-retro-trophy="'+Number(item.ApiName)+'"' : ''}>
             <span class="nav-trophy-art">${_trophySvg(tier)}${art}</span>
-            <small>${_steamMedal(item.GlobalUnlockPercent)}</small><h4>${_esc(item.Name)}</h4>
+            <small>${caption}</small><h4>${_esc(item.Name)}</h4>
             ${item.Description ? '<p>'+_esc(item.Description)+'</p>' : ''}
-            <small>${_t(item.Unlocked?'steam.unlocked':'steam.locked')}${date}</small></article>`;
+            <small>${_t(item.Unlocked?'steam.unlocked':'steam.locked')}${item.Hardcore ? ' · Hardcore' : ''}${date}</small></article>`;
     }
     function _loadMoreTrophies() {
         const detail = _steamAchievementDetail;
         if (detail && !detail.pending && !detail.error && detail.items.length < detail.total)
             _requestSteamAchievements(_steamAchievementGame,detail.items.length);
     }
-    function _bindSteamFocus(item,index) {
-        item.addEventListener('mouseenter',() => {
-            _contentIdx=_contentItems.indexOf(item);
+    function _bindSteamFocus(item) {
+        // A stationary pointer may enter a different card when the controller scrolls the list.
+        item.addEventListener('pointermove',event => {
+            if ((!event.movementX && !event.movementY) || document.activeElement===item) return;
+            const index = _contentItems.indexOf(item);
+            if (index < 0) return;
+            _contentIdx=index;
             _setTopbarFocus(false);
         });
     }
@@ -5663,53 +5698,45 @@ window.isNavMenuOpen = false;
         const rows = new Map();
         for (const game of state.games) {
             const key = 'steam:'+game.AppId;
-            rows.set(key,{key, name:game.Name, minutes:game.PlaytimeMinutes || 0, lastPlayed:(game.LastPlayedUnix || 0)*1000, steam:game});
+            const previous = rows.get(key);
+            rows.set(key,{key, name:game.Name, minutes:Math.max(previous?.minutes || 0,game.PlaytimeMinutes || 0),
+                lastPlayed:Math.max(previous?.lastPlayed || 0,(game.LastPlayedUnix || 0)*1000), steam:game});
         }
-        const byPath = new Map(state.games.filter(g=>g.libraryPath).map(g=>[g.libraryPath.toLowerCase(),'steam:'+g.AppId]));
-        // History can win the playtime ranking and carry only its own entity ID.
-        // Recover the path from the registered installation for an unambiguous name.
-        const byHistoryKey = new Map();
-        const normalizedName = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-        for (const game of state.games) {
-            const historyKey='name:'+normalizedName(game.Name);
-            const key='steam:'+game.AppId;
-            byHistoryKey.set(historyKey,byHistoryKey.has(historyKey) && byHistoryKey.get(historyKey)!==key ? null : key);
-        }
-        for (const installed of _menuData.games || []) {
-            const historyKey = 'name:'+normalizedName(installed.Name);
-            const catalogKey = byPath.get(String(installed.Path || '').toLowerCase()) || null;
-            if (!byHistoryKey.has(historyKey)) byHistoryKey.set(historyKey,catalogKey);
-            else if (byHistoryKey.get(historyKey)!==catalogKey) byHistoryKey.set(historyKey,null);
-        }
-        for (const [libraryKey,item] of library) {
-            if (/^Steam \d+$/.test(item.Name || '') && !rows.has(libraryKey)) continue;
-            const key = byPath.get(String(item.Path || item.Id || '').toLowerCase()) || byHistoryKey.get(libraryKey) || libraryKey;
-            if (state.openGame === libraryKey) state.openGame = key;
+        for (const [key,item] of library) {
+            if (/^Steam \d+$/.test(item.Name || '') && !rows.has(key)) continue;
             const row = rows.get(key) || {key,name:item.Name};
             row.minutes = Math.max(row.minutes || 0,Number(item.TotalPlaytimeMinutes) || 0);
             row.lastPlayed = Math.max(row.lastPlayed || 0,Date.parse(item.LastPlayed) || 0);
             row.banner = item.ProfileBannerLocalImage || item.ProfileBannerImageUrl;
             row.art = item.GridHorizontalStaticImage || item.HistoryHorizontalLocalImage || item.GridHorizontalImage || item.HistoryHorizontalImageUrl || item.GridStaticImage || item.GridImage;
-            const historyMatch = (_menuData.history || []).find(history =>
-                history?.Name && String(history.Name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() ===
-                    String(item.Name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase());
+            const historyMatch = item.profileHistory;
             if (historyMatch) {
                 row.historyId = historyMatch.Id || '';
                 row.historyName = historyMatch.Name;
             }
             rows.set(key,row);
         }
+        // A RetroAchievements game can have the same numeric ID or title as an unrelated Steam edition.
+        for (const retro of state.retroIndex || []) {
+            const key = 'retro:'+retro.id;
+            const art = /^https:\/\//i.test(retro.art || '') ? retro.art : '';
+            rows.set(key,{key,retro,art,name:retro.name,minutes:0,lastPlayed:0});
+        }
         const score = row => {
             if (state.gameOrder === 'recent') return row.lastPlayed;
             if (state.gameOrder === 'hours') return row.minutes;
-            return row.steam?.unlocked || 0;
+            return row.retro?.unlocked || row.steam?.unlocked || 0;
         };
         return [...rows.values()].sort((a,b) => score(b)-score(a) || b.minutes-a.minutes || a.name.localeCompare(b.name));
     }
     function _gameProgress(row) {
-        const game = row.steam;
+        const game = row.retro || row.steam;
         if (!game?.total) return _t('steam.noTrophies');
         return _t('steam.progress','',game.unlocked,game.total)+' · '+_t('steam.remaining','',game.total-game.unlocked);
+    }
+    function _retroSource(game) {
+        const mastery = game.total>0 && game.hardcore===game.total;
+        return 'RetroAchievements · '+_esc(game.system || '')+(mastery ? ' · '+_t('steam.retroMastery') : '');
     }
     function _gameTiers(game) {
         if (!game?.total) return '';
@@ -5724,11 +5751,13 @@ window.isNavMenuOpen = false;
         return row.art || (row.steam ? 'https://cdn.cloudflare.steamstatic.com/steam/apps/'+Number(row.steam.AppId)+'/header.jpg' : '');
     }
     function _profileGameRow(row,index,fmtSeconds) {
-        const game = row.steam;
+        const game = row.retro || row.steam;
         const art = _profileGameArt(row);
-        return `<button class="nav-achievement-game" data-game-row="${index}" ${game?'data-steam-game="'+Number(game.AppId)+'"':''} ${row.historyName?`data-history-game-name="${_esc(row.historyName)}" data-history-game-id="${_esc(row.historyId || '')}"`:''} data-steam-focus="${_esc(row.key)}" tabindex="-1">
-            <span class="nav-profile-game-art" aria-hidden="true"><i>${_esc(row.name.trim().slice(0,2).toLocaleUpperCase())}</i>${art?'<img loading="lazy" alt="" src="'+_esc(art)+'">':''}</span>
-            <span class="nav-profile-game-title"><strong>${_esc(row.name)}</strong><small>${row.minutes?fmtSeconds(row.minutes*60):_t('steam.zeroHours')}</small></span>
+        const source = row.retro ? _retroSource(row.retro) : row.minutes?fmtSeconds(row.minutes*60):_t('steam.zeroHours');
+        const retroArt = '<svg viewBox="0 0 88 48" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 2H80V6H84V42H80V46H8V42H4V6H8ZM10 8V40H78V8Z M20 14H28V20H34V28H28V34H20V28H14V20H20Z M53 24H61V32H53Z M64 16H72V24H64Z"/></svg>';
+        return `<button class="nav-achievement-game" data-game-row="${index}" ${row.retro ? 'data-retro-game="'+game.id+'"' : game?'data-steam-game="'+Number(game.AppId)+'"':''} ${row.historyName?`data-history-game-name="${_esc(row.historyName)}" data-history-game-id="${_esc(row.historyId || '')}"`:''} data-steam-focus="${_esc(row.key)}" tabindex="-1">
+            <span class="nav-profile-game-art" aria-hidden="true">${row.retro ? retroArt : '<i>'+_esc(row.name.trim().slice(0,2).toLocaleUpperCase())+'</i>'}${art?'<img loading="lazy" alt="" src="'+_esc(art)+'">':''}</span>
+            <span class="nav-profile-game-title"><strong>${_esc(row.name)}</strong><small>${source}</small></span>
             <span class="nav-game-progress" aria-label="${_gameProgress(row)}" title="${_gameProgress(row)}">${game?.total?`<b>${Math.floor(game.unlocked/game.total*100)}%</b><progress aria-hidden="true" max="${game.total}" value="${game.unlocked}"></progress>`:'—'}</span>
             <span class="nav-game-tier-list">${_gameTiers(game)}</span></button>`;
     }
@@ -5739,9 +5768,11 @@ window.isNavMenuOpen = false;
         const rows = _profileGameRows(library,state);
         const selected = rows.find(row=>row.key===state.openGame);
         const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic']];
-        if (selected?.steam?.total && _steamAchievementGame !== selected.steam.AppId)
-            _requestSteamAchievements(selected.steam.AppId);
-        const detail = selected?.steam ? _steamAchievementDetail : null;
+        const selectedGame = selected?.retro || selected?.steam;
+        const selectedId = selected?.retro ? selected.key : selected?.steam?.AppId;
+        if (selectedGame?.total && _steamAchievementGame !== selectedId)
+            _requestSteamAchievements(selectedId);
+        const detail = selectedGame ? _steamAchievementDetail : null;
         const items = detail?.items || [];
         const orders = [['earned','steam.achievements'],['recent','steam.recentOrder'],['hours','steam.hoursOrder']];
         const sortOptions = `<div class="nav-game-sort" role="group" aria-label="${_t('steam.sortBy')}">
@@ -5750,11 +5781,11 @@ window.isNavMenuOpen = false;
             <dialog class="nav-profile-sort-dialog" aria-label="${_esc(_t('steam.sortBy'))}"><h3>${_esc(_t('steam.sortBy'))}</h3>${sortOptions}</dialog>` : sortOptions;
         const back = '<button class="nav-back-btn" data-steam-focus="back" tabindex="-1">‹ '+_t('navGames')+'</button>';
         const content = selected ? `<section class="nav-achievement-details">
-            <header>${back}<div><h3>${_esc(selected.name)}</h3><p>${_gameProgress(selected)}${selected.steam?.total?' · '+_t(selected.steam.unlocked ? 'steam.earnedByRarity' : 'steam.rarestFirst'):''}</p></div><span class="nav-game-tier-list">${_gameTiers(selected.steam)}</span></header>
+            <header>${back}<div><h3>${_esc(selected.name)}</h3><p>${selected.retro ? _retroSource(selected.retro)+' · '+_t('steam.retroBase')+' · ' : ''}${_gameProgress(selected)}${selected.retro ? ' · '+selected.retro.hardcore+' Hardcore' : selected.steam?.total?' · '+_t(selected.steam.unlocked ? 'steam.earnedByRarity' : 'steam.rarestFirst'):''}</p></div><span class="nav-game-tier-list">${_gameTiers(selectedGame)}</span></header>
             <div class="nav-achievement-detail-list nav-profile-grid" aria-label="${_t('steam.list')}">
-            ${items.map(_steamTrophyCard).join('') || '<p class="nav-achievement-empty" role="status">'+_esc(detail?.error || (selected.steam?.total && !detail?_t('steam.loading'):_t('steam.noTrophies')))+'</p>'}</div>
+            ${items.map(_steamTrophyCard).join('') || '<p class="nav-achievement-empty" role="status">'+_esc(detail?.error || (selectedGame?.total && !detail?_t('steam.loading'):_t('steam.noTrophies')))+'</p>'}</div>
             ${items.length && detail.error?'<p role="status">'+_esc(detail.error)+'</p>':''}</section>`
-            : `<section class="nav-achievement-games"><header><div class="nav-steam-games-heading"><div><h3>${_t('steam.yourGames')}</h3><small id="navSteamGamesStatus" role="status" aria-live="polite"></small></div>${state.steamId?'':'<button data-steam-focus="connect" class="nav-icon-btn" tabindex="-1">'+_t('steam.connect')+'</button>'}</div>${compact?'':_steamSummaryMarkup()}${sortBar}</header>
+            : `<section class="nav-achievement-games"><header><div class="nav-steam-games-heading"><div><h3>${_t('steam.yourGames')}</h3><small id="navSteamGamesStatus" role="status" aria-live="polite"></small></div>${state.linked || state.retroIndex?.length?'':'<button data-steam-focus="connect" class="nav-icon-btn" tabindex="-1">'+_t('steam.connect')+'</button>'}</div>${compact?'':_steamSummaryMarkup()}${sortBar}</header>
             <div class="nav-steam-games-progress" id="navSteamGamesProgress" hidden><progress id="navSteamGamesProgressBar" max="100" value="0" aria-label="${_esc(_t('steam.syncProgress'))}"></progress><small id="navSteamGamesProgressHint"></small><span id="navSteamGamesFirstSyncHint" hidden>${_esc(_t('steam.firstSyncHint'))}</span></div>
             <div class="nav-achievement-game-list nav-profile-grid">${rows.map((row,i)=>_profileGameRow(row,i,fmtSeconds)).join('') || '<p class="nav-achievement-empty">'+_t('navGameHistoryEmpty')+'</p>'}</div></section>`;
         body.innerHTML = `<div class="nav-unified-profile nav-achievements-profile${entry==='standard'?' profile-standard':''}">
@@ -5769,15 +5800,16 @@ window.isNavMenuOpen = false;
         window._refreshSteamProfileSyncUi = () => {
             const activeState = _steamView();
             const status = document.querySelector('#navSteamGamesStatus');
-            if (status) status.textContent = activeState.busy ? activeState.message || _t('steam.updating') : activeState.pending ? activeState.message || _t('steam.resumeHint') : '';
+            const isRunning = activeState.busy && activeState.phase !== 'authorizing';
+            if (status) status.textContent = activeState.phase === 'authorizing' ? _t('steam.waiting') :
+                isRunning ? _t('steam.syncing') : activeState.pending ? _t('steam.partialShort') : '';
             const progress = document.querySelector('#navSteamGamesProgress');
             const bar = document.querySelector('#navSteamGamesProgressBar');
             const hint = document.querySelector('#navSteamGamesProgressHint');
             const firstHint = document.querySelector('#navSteamGamesFirstSyncHint');
-            const isRunning = !!activeState.busy && !!activeState.userRequestedSync;
             if (progress) progress.hidden = !isRunning;
             if (bar) {
-                bar.value = Math.max(0, Math.min(100, Number(activeState.progressPercent) || 0));
+                bar.value = Math.max(0, Math.min(99, Number(activeState.progressPercent) || 0));
                 bar.classList.toggle('is-pending', !isRunning && !!activeState.pending);
             }
             if (hint) hint.textContent = activeState.progressTotal > 0
@@ -5837,15 +5869,45 @@ window.isNavMenuOpen = false;
             const row = rows[Number(button.dataset.gameRow)];
             state.gameScroll = games.scrollTop;
             state.openGame = row.key;
-            if (row.steam?.total) _requestSteamAchievements(row.steam.AppId);
+            if (row.retro?.total) _requestSteamAchievements(row.key);
+            else if (row.steam?.total) _requestSteamAchievements(row.steam.AppId);
             _renderContent('profile');
             focus('back');
             _contentItems[_contentIdx].dataset.enterTrophies = String(_steamAchievementRequest);
         }; };
         body.querySelectorAll('[data-game-row]').forEach(bindGame);
         const profileView = body.querySelector('.nav-achievements-profile');
-        profileView.refreshTrophies = data => {
+        profileView.refreshTrophies = (data,retroChanged) => {
             const updated = _profileGameRows(library,state);
+            // A late cover is presentation data. Keep the existing row, focus and scroll.
+            if (retroChanged && updated.length === rows.length && updated.every((next,i) => {
+                const previous = rows[i];
+                if (previous.key !== next.key) return false;
+                if (!next.retro) return true;
+                const {art:a, igdbId:b, ...before} = previous.retro;
+                const {art:c, igdbId:d, ...after} = next.retro;
+                return JSON.stringify(before) === JSON.stringify(after);
+            })) retroChanged = false;
+            if (retroChanged && (games || selected?.retro)) {
+                if (dialog?.open) { dialog.dataset.refreshOnClose='true'; return; }
+                if (selected?.retro && updated.some(row=>row.key===selected.key)) {
+                    _requestSteamAchievements(selected.key,0,true);
+                    return;
+                }
+                const previous = _contentItems[_contentIdx];
+                const key = previous?.dataset.steamFocus;
+                const fallback = Math.max(0,rows.findIndex(row=>row.key===(selected?.key || key)));
+                state.gameScroll = games?.scrollTop ?? state.gameScroll;
+                closeDetail();
+                _renderContent('profile');
+                if (!_topbarFocus) {
+                    focus(!selected && _contentItems.some(item=>item.dataset.steamFocus===key)
+                        ? key : updated[Math.min(fallback,updated.length-1)]?.key || 'tab-gaming');
+                    const item = _contentItems[_contentIdx];
+                    if (item?.matches('[data-game-row]')) _revealInsideScrollContainer(item,item.parentElement,12,true);
+                }
+                return;
+            }
             for (const next of updated) {
                 const current = rows.find(row=>row.key===next.key || (row.historyId && row.historyId===next.historyId));
                 const button = current && games?.querySelector('[data-game-row="'+rows.indexOf(current)+'"]');
@@ -5861,6 +5923,17 @@ window.isNavMenuOpen = false;
                     continue;
                 }
                 const old = current.steam, game = next.steam;
+                if (button && next.retro && current.art !== next.art) {
+                    const art = button.querySelector('.nav-profile-game-art');
+                    art.querySelector('img')?.remove();
+                    if (next.art) {
+                        const img = new Image();
+                        img.alt = '';
+                        img.loading = 'lazy';
+                        img.src = next.art;
+                        art.append(img);
+                    }
+                }
                 if (button && current.minutes!==next.minutes) button.querySelector('.nav-profile-game-title small').textContent=next.minutes?fmtSeconds(next.minutes*60):_t('steam.zeroHours');
                 Object.assign(current,next);
                 if (!game || (old?.AppId===game.AppId && old?.unlocked===game.unlocked && old?.total===game.total &&
@@ -5978,7 +6051,7 @@ window.isNavMenuOpen = false;
             target = direction==='DOWN'?(content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content[0]):findSpatialCandidate(tabs,active,direction);
         } else if (active.hasAttribute('data-game-row')) {
             const games = active.parentElement.children;
-            const index = Number(active.dataset.gameRow);
+            const index = Array.prototype.indexOf.call(games,active);
             const columns = getComputedStyle(active.parentElement).gridTemplateColumns.split(' ').length;
             if (direction==='LEFT' && index%columns>0) target=games[index-1];
             if (direction==='RIGHT' && index%columns<columns-1) target=games[index+1];
@@ -6005,7 +6078,11 @@ window.isNavMenuOpen = false;
             _updateContentFocus();
             const list=target.closest('.nav-profile-grid');
             if(list) {
-                const rapid = (direction==='UP' || direction==='DOWN') && (repeat || _libraryRapidNavigation);
+                // XInput can arrive as discrete key presses even while held. Do not queue smooth
+                // scrolling past the focused row when reversing direction or traversing many rows.
+                const now = performance.now();
+                const rapid = repeat || _libraryRapidNavigation || now - list.lastTrophyMove < 240;
+                list.lastTrophyMove = now;
                 _revealInsideScrollContainer(target,list,12,rapid);
             }
         }
@@ -6100,18 +6177,19 @@ window.isNavMenuOpen = false;
             cards[1].lastElementChild.textContent = _t(libraryPreview.length?'navProfileLibrarySize':'navMostPlayedGames');
             cards[1].firstElementChild.innerHTML = games.map(game=>`<span class="profile-card-game">${image(_profileGameArt(game))}<span>${adaptive?'<strong>'+_esc(game.name)+'</strong>':_esc(game.name)}${game.minutes ? '<small>'+fmtSeconds(game.minutes*60)+'</small>' : ''}</span></span>`).join('')
                 || '<small>'+_esc(_t('navGameHistoryEmpty'))+'</small>';
-            const known = Number.isSafeInteger(state.achievementCount);
+            const known = Number.isSafeInteger(state.achievementCount) || Number.isSafeInteger(state.retroEarned);
+            const totalEarned = (state.achievementCount || 0) + (state.retroEarned || 0);
             if (!adaptive) {
                 cards[0].firstElementChild.innerHTML = '<span class="profile-card-cup">'+_trophySvg('gold')+'</span>'
-                + (known?'<b>'+state.achievementCount.toLocaleString()+'</b>'+_steamSummaryMarkup()
+                + (known?'<b>'+totalEarned.toLocaleString()+'</b>'+_steamSummaryMarkup()
                     : '<small>'+_esc(_t('steam.noTrophies'))+'</small>');
                 return;
             }
-            if (known && state.achievementCount>0) {
-                cards[0].firstElementChild.innerHTML = _steamSummaryMarkup(state.completedGames>0);
-                cards[0].lastElementChild.textContent = _t('navProfileAchievementTotal','',state.achievementCount);
+            if (known && totalEarned>0) {
+                cards[0].firstElementChild.innerHTML = _steamSummaryMarkup(state.completedGames>0 || state.retroCompleted>0);
+                cards[0].lastElementChild.textContent = _t('navProfileAchievementTotal','',totalEarned);
             }
-            cards[0].hidden = !(known && state.achievementCount>0);
+            cards[0].hidden = !(known && totalEarned>0);
             cards[1].hidden = !games.length;
             const visible = cards.filter(button=>!button.hidden);
             body.querySelector('.profile-card-empty').hidden = visible.length>0;
@@ -6330,23 +6408,64 @@ window.isNavMenuOpen = false;
     }
 
     function _profileLibraryRanking(games) {
-        // Reconcile each game first, then sum the unique games for the profile.
-        const gameTotals = new Map();
-        const identities = new Map();
-        const nameKey = item => String(item.Name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-        const steamId = item => Number(item.SteamAppId) || Number(String(item.LaunchUrl || '').match(/^steam:\/\/(?:run|rungameid)\/(\d+)/i)?.[1]) || 0;
-        for (const item of [...(_menuData.history || []), ...games]) if (steamId(item)) {
-            const key = nameKey(item), id = steamId(item);
-            identities.set(key, identities.has(key) && identities.get(key) !== id ? null : id);
+        // Mirror the host's catalog identities. Display names may change freely.
+        const history = (_menuData.history || []).filter(item => item?.Name);
+        const items = [...history, ...games.filter(item => item?.Name)];
+        const gameTotals = new Map(), links = new Map(), byHistory = new Map(), legacyMinutes = new Map();
+        const steamForIgdb = new Map();
+        const historySet = new Set(history);
+        // A shortcut can outlive its executable. Prefer the statistics generation to the slot.
+        const localId = item => item.StatisticsKey || item.LibraryGameKey || item.Id;
+        function steamId(item) {
+            if (item.SteamAppId > 0) return Number(item.SteamAppId);
+            if (item.EmulatorId || item.RomPath || item.Source?.toLowerCase() === 'emulator') return 0;
+            const command = String(item.LaunchCommand || '').trim() || item.LaunchUrl || '';
+            const app = Number(command.match(/^steam:\/\/(?:run|rungameid)\/(\d+)(?:\/|$)/i)?.[1]) || 0;
+            const local = Number(item.LocalSteamAppId) || 0;
+            return app && local && app !== local ? 0 : app || local;
         }
-        for (const item of [...(_menuData.history || []), ...games]) {
-            if (!item?.Name || !(Number(item.TotalPlaytimeMinutes) >= 1)) continue;
-            const id = steamId(item) || identities.get(nameKey(item));
-            const key = id ? `steam:${id}` : `name:${nameKey(item)}`;
+        function catalogKey(item) {
+            const steam = steamId(item);
+            if (steam > 0) return 'steam:' + steam;
+            return item.IgdbId > 0 ? steamForIgdb.get(item.IgdbId) || 'igdb:' + item.IgdbId : '';
+        }
+        const legacyName = item => String(item.Name).trim().toLowerCase();
+        const target = item => item.RomPath || item.LaunchCommand || item.LaunchUrl || item.Path;
+        function record(map, id, key) {
+            if (id && key) map.set(id, map.has(id) && map.get(id) !== key ? null : key);
+        }
+        // Only a host record carrying both IDs can connect catalogs. Ambiguous editions stay apart.
+        for (const item of items) {
+            const steam = steamId(item);
+            if (item.IgdbId > 0 && steam > 0) record(steamForIgdb, item.IgdbId, 'steam:' + steam);
+        }
+        for (const item of items) {
+            const key = catalogKey(item);
+            record(links, localId(item), key);
+            if (key && !localId(item) && !target(item)) {
+                const name = legacyName(item);
+                legacyMinutes.set(name,Math.max(legacyMinutes.get(name) || 0,Number(item.TotalPlaytimeMinutes) || 0));
+            }
+        }
+        function identity(item) {
+            const key = catalogKey(item), id = localId(item);
+            if (key || links.get(id)) return key || links.get(id);
+            if (id) return 'local:' + id;
+            if (target(item)) return 'path:' + String(target(item)).toLowerCase();
+            // An old unkeyed shadow may be suppressed, but its minutes never become Steam minutes.
+            const name = legacyName(item);
+            return legacyMinutes.get(name) >= item.TotalPlaytimeMinutes ? '' : 'name:' + name;
+        }
+        for (const item of items) {
+            const key = identity(item);
+            if (!key) continue;
+            if (historySet.has(item) && (!byHistory.has(key) || item.LibraryGameKey && !byHistory.get(key).LibraryGameKey))
+                byHistory.set(key,item);
+            if (!(Number(item.TotalPlaytimeMinutes) >= 1)) continue;
             const previous = gameTotals.get(key);
-            if (!previous || Number(item.TotalPlaytimeMinutes) > Number(previous.TotalPlaytimeMinutes)) gameTotals.set(key, item);
+            if (!previous || Number(item.TotalPlaytimeMinutes) > Number(previous.TotalPlaytimeMinutes)) gameTotals.set(key,item);
         }
-        return {gameTotals, identities, steamId, nameKey};
+        return {gameTotals,identity,byHistory};
     }
 
     function _renderProfile(body) {
@@ -6364,7 +6483,7 @@ window.isNavMenuOpen = false;
         }
         const prof = _menuData.user || {};
         const games = _menuData.games || [];
-        const {gameTotals, identities, steamId, nameKey} = _profileLibraryRanking(games);
+        const {gameTotals, identity, byHistory} = _profileLibraryRanking(games);
         const gameHistory = [...gameTotals.values()];
         const mediaHistory = (_menuData.mediaHistory || []).filter(item => item?.ContentTitle && !item.PermanentlyExcluded && Number(item.TotalPlaybackSeconds) >= 1);
         const mediaApps = _menuData.media || [];
@@ -6391,12 +6510,15 @@ window.isNavMenuOpen = false;
             const library = new Map(gameTotals);
             for (const item of [...games,...(_menuData.history || [])]) {
                 if (!item?.Name) continue;
-                const id = steamId(item) || identities.get(nameKey(item));
-                const key = id ? 'steam:'+id : 'name:'+nameKey(item);
+                const key = identity(item);
+                if (!key) continue;
                 const entry = library.get(key);
                 if (!entry) library.set(key,item);
                 else if ((Date.parse(item.LastPlayed)||0) > (Date.parse(entry.LastPlayed)||0))
                     library.set(key,{...entry,LastPlayed:item.LastPlayed});
+            }
+            for (const [key,item] of library) {
+                if (byHistory.has(key)) library.set(key,{...item,profileHistory:byHistory.get(key)});
             }
             _renderProfileGames(body,library,fmtSeconds,entry);
             return;
@@ -9549,8 +9671,252 @@ window.isNavMenuOpen = false;
         _updateGpuUpdateUI();
     };
 
+    // Original pixel trophy. Account verification uses only the public control panel URL.
+    const retroIcon = '<svg aria-hidden="true" viewBox="0 0 32 32" shape-rendering="crispEdges"><path fill="#a8662c" d="M7 4h18v2h6v9h-3v3h-6v2h-3v4h5v5H8v-5h5v-4h-3v-2H4v-3H1V6h6z"/><path fill="#ffcc5c" d="M7 3h18v2h6v9h-3v3h-7v2h-3v4h5v3H9v-3h5v-4h-3v-2H4v-3H1V5h6z"/><path fill="#26395a" d="M4 8h3v5H4zm21 0h3v5h-3zM9 27h14v3H9z"/><path fill="#fff2bf" d="M8 3h15v2H8zm2 4h2v6h-2zm5 1h2v2h2v2h-2v2h-2v-2h-2v-2h2z"/></svg>';
+
+    function openRetroAccount({ open, close, show, focus, send, next, socialEnabled }) {
+        const surface = open('RetroAchievements',
+            '<div class="retro-link"><aside aria-hidden="true"></aside><div class="retro-fields">' +
+            '<h3></h3><div class="retro-body"></div><p role="status" aria-live="polite"></p>' +
+            '<div class="retro-commands"></div></div></div>', false, retroIcon);
+        surface.retro = true;
+        const { node } = surface;
+        node.classList.add('is-signin','is-retro');
+        const aside = node.querySelector('aside');
+        const heading = node.querySelector('h3');
+        const body = node.querySelector('.retro-body');
+        const commands = node.querySelector('.retro-commands');
+        const feedback = node.querySelector('[role=status]');
+        const cover = document.querySelector('.nav-editor-cover:not([hidden])');
+        if (cover?.src) {
+            const art = new Image();
+            art.alt = '';
+            art.className = 'social-game-backdrop';
+            art.src = cover.src;
+            node.prepend(art);
+        }
+
+        let screen, username = '', expires = 0, code = '', account, timer, justLinked = false, local = !socialEnabled;
+        const errors = {
+            retro_invalid_username: 'Confira o nome de usuário e tente novamente.',
+            retro_player_not_found: 'Perfil não encontrado. Confira o nome de usuário.',
+            retro_user_not_found: 'Perfil não encontrado. Volte e confira o nome de usuário.',
+            retro_clipboard: 'Copie a Web API Key no site oficial e selecione Colar chave.',
+            retro_invalid_key: 'Chave inválida. Copie a Web API Key atual e tente novamente.',
+            retro_motto_mismatch: 'Código não encontrado no lema. Salve a alteração no site e confirme novamente.',
+            retro_not_configured: 'Integração indisponível no servidor. Tente novamente mais tarde.',
+            retro_rate_limited: 'Muitas tentativas. Aguarde um momento e tente novamente.',
+            invalid_state: 'O código perdeu a validade. Gere outro para continuar.',
+            account_already_linked: 'Este perfil já está vinculado a outra conta do Doorpi Social.',
+            provider_already_connected: 'Já existe uma conta vinculada. Atualize para consultá-la.',
+            busy: 'Há outra sincronização em andamento. Aguarde e tente novamente.',
+            interrupted: 'A conexão foi interrompida. Tente novamente.',
+            unconfigured: 'Endereço do Doorpi Social indisponível. Verifique a configuração.'
+        };
+        const message = text => { feedback.textContent = text || ''; };
+        const post = (op, args = {}) => send('retroAccount', { op, request: surface.request, ...args });
+        function request(op, notice, args) {
+            if (surface.busy) return;
+            surface.request = next();
+            surface.busy = true;
+            commands.setAttribute('aria-busy', 'true');
+            message(notice);
+            post(op,args);
+        }
+        function button(action, label, activate, primary = false) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.dataset.retro = action;
+            b.textContent = label;
+            if (primary) b.className = 'doorpi-social-primary';
+            b.onclick = () => { if (!surface.busy || action === 'back') activate(); };
+            commands.append(b);
+            return b;
+        }
+        function setup(state, title, text) {
+            screen = state;
+            clearInterval(timer);
+            heading.textContent = title;
+            body.textContent = text;
+            commands.replaceChildren();
+            message('');
+            aside.innerHTML = '<div class="retro-brand">' + retroIcon + '<span>Retro<span>Achievements</span></span></div>';
+        }
+        const backButton = () => button('back','Voltar',surface.goBack);
+        function showPanelQr() {
+            // This static code opens the official account panel without personal data.
+            aside.innerHTML = '<img class="retro-qr" alt="" src="native-assets/retro-control-panel.svg"><span>retroachievements.org</span>';
+        }
+        function login() {
+            local = true;
+            if (!socialEnabled) { identify(); return; }
+            setup('login','Vincular conta','Use o Doorpi Social ou vincule apenas neste console com a sua chave do RetroAchievements.');
+            focus(button('login','Entrar no Doorpi Social', show,true));
+            button('local','Vincular neste console',() => identify());
+            backButton();
+        }
+        function key() {
+            setup('key','Chave de acesso','O QR abre o painel no celular. Neste computador, abra o site e copie a Web API Key em Keys. Selecione Colar chave. Ela fica protegida neste perfil do Windows.');
+            showPanelQr();
+            focus(button('paste','Colar chave',() => request('paste','Consultando o perfil…',{ username }),true));
+            button('browser','Abrir site no navegador',() => post('browser'));
+            backButton();
+        }
+        function identify(notice, restore) {
+            setup('name',local ? 'Vincular neste console' : 'Vincular conta',local
+                ? 'Informe seu usuário do RetroAchievements. Use o QR para consultar seu perfil. Na próxima etapa, copie a chave de acesso no computador.'
+                : 'Informe seu usuário do RetroAchievements. O QR abre o painel oficial para confirmar a conta pelo lema.');
+            showPanelQr();
+            const form = document.createElement('form');
+            form.innerHTML = '<label>Nome de usuário<input autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" required></label>';
+            const input = form.querySelector('input');
+            input.value = username;
+            body.append(form);
+            const start = () => {
+                username = input.value.trim();
+                if (!username) { message('Informe seu nome de usuário.'); focus(input); return; }
+                if (local) key();
+                else request('start','Consultando o perfil…',{ username });
+            };
+            form.onsubmit = e => { e.preventDefault(); start(); };
+            const submit = button('start','Continuar',start,true);
+            if (!local) button('local','Usar chave neste console',() => {
+                username = input.value.trim();
+                local = true;
+                identify();
+            });
+            backButton();
+            message(notice);
+            focus(restore ? submit : input);
+        }
+        function verify() {
+            setup('code','Confirmar a conta de ' + username,'Leia o QR code ou abra o site. Substitua temporariamente o lema (Motto) pelo código abaixo, salve e confirme aqui.');
+            showPanelQr();
+            const value = document.createElement('strong');
+            value.className = 'retro-code';
+            value.textContent = code;
+            const time = document.createElement('small');
+            body.append(value,time);
+            const submit = button('verify','Confirmar vínculo',() => {
+                if (Date.now() >= expires) request('start','Gerando outro código…',{ username, code });
+                else request('complete','Verificando o lema…',{ code });
+            },true);
+            button('copy','Copiar código',() => post('copy',{code}));
+            button('browser','Abrir site no navegador',() => post('browser'));
+            backButton();
+            const tick = () => {
+                const s = Math.max(0,Math.ceil((expires-Date.now())/1000));
+                time.textContent = s ? 'Expira em ' + Math.floor(s/60) + ' min ' + String(s%60).padStart(2,'0') + ' s' : 'Código expirado';
+                if (!s) {
+                    submit.textContent = 'Gerar novo código';
+                    clearInterval(timer);
+                }
+            };
+            timer = setInterval(tick,1000);
+            tick();
+            focus(submit);
+        }
+        function confirmRemoval() {
+            setup('remove','Desvincular conta?', (account.local ? 'A chave e as conquistas de ' + account.username + ' serão removidas deste perfil.' :
+                'As conquistas de ' + account.username + ' sairão deste perfil e do Doorpi Social.') + ' O histórico no RetroAchievements será preservado.');
+            focus(button('back','Cancelar',surface.goBack,true));
+            button('remove','Desvincular',() => request('unlink','Desvinculando…'));
+        }
+        function connected(data, restore) {
+            account = data;
+            setup('connected',data.username,'');
+            const summary = document.createElement('strong');
+            summary.textContent = [data.games === 1 ? '1 jogo' : data.games + ' jogos',
+                data.unlocked === 1 ? '1 conquista' : data.unlocked + ' conquistas',
+                data.platinum === 1 ? '1 platina' : data.platinum + ' platinas'].join(' · ');
+            body.append(summary);
+            const note = document.createElement('p');
+            note.textContent = justLinked ? 'Conta vinculada. Você já pode restaurar seu lema no site.' :
+                'A platina considera apenas as conquistas oficiais do conjunto principal.';
+            body.append(note);
+            const sync = button('sync',data.syncing ? 'Verificar atualização' : 'Sincronizar agora',() =>
+                request(data.syncing ? 'status' : 'sync','Atualizando conquistas…'),true);
+            button('unlink','Desvincular conta',confirmRemoval);
+            backButton();
+            message(data.error === 'retro_invalid_key' ? 'Chave inválida. Desvincule a conta e vincule novamente com a chave atual.' :
+                data.error ? errors[data.error] || 'Sem conexão. Exibindo a última sincronização.' :
+                data.syncing ? 'Sincronizando conquistas. Você pode voltar ao perfil.' :
+                data.issue === 'retro_partial' ? 'Importação parcial. Sincronize novamente para continuar.' :
+                data.issue ? 'A atualização falhou. Tente sincronizar novamente.' :
+                data.lastSync ? 'Última sincronização em ' + new Date(data.lastSync).toLocaleString('pt-BR') : '');
+            focus([...commands.children].find(b => b.dataset.retro === restore) || sync);
+        }
+        surface.dispose = () => clearInterval(timer);
+        surface.cancel = () => { if (surface.busy || code) post('cancel'); };
+        surface.goBack = () => {
+            if (!surface.busy && screen === 'code') {
+                post('cancel');
+                code = '';
+                if (local) key(); else identify('', true);
+                return;
+            }
+            if (!surface.busy && screen === 'key') { identify('', true); return; }
+            if (!surface.busy && screen === 'remove') { connected(account,'unlink'); return; }
+            close();
+        };
+        surface.reload = () => request('status','Consultando vínculo…');
+        surface.receive = data => {
+            if (data.profileId !== surface.profileId || data.profileId !== window._doorpiCurrentUserId) return;
+            if (!data.request) {
+                if (!surface.busy && screen === 'connected') {
+                    if (data.linked) connected(data,document.activeElement?.dataset.retro);
+                    else identify();
+                }
+                return;
+            }
+            if (data.request !== surface.request) return;
+            if (data.type === 'retroAction') {
+                message(data.ok ? (data.op === 'copy' ? 'Código copiado.' :
+                    screen === 'key' ? 'Volte ao Doorpi após copiar a chave.' : 'Volte ao Doorpi depois de salvar o lema.') :
+                    screen === 'key' ? 'Acesse retroachievements.org e abra o painel da conta.' : 'A ação falhou. Use o QR code e digite o código no site.');
+                return;
+            }
+            surface.busy = false;
+            commands.removeAttribute('aria-busy');
+            if (data.error === 'login' || data.error === 'unconfigured') { login(); return; }
+            if (data.error === 'retro_not_configured' && !data.linked) {
+                local = true;
+                identify('O servidor está indisponível. Use a chave neste console.');
+                return;
+            }
+            if (data.error) {
+                if (data.linked && screen !== 'remove') { connected(data); return; }
+                if (data.error === 'invalid_state') { expires = 0; verify(); }
+                if (screen === 'loading' || screen === 'login' || data.error === 'provider_already_connected') {
+                    setup('error','Não foi possível consultar o vínculo','');
+                    focus(button('retry','Tentar novamente',surface.reload,true));
+                    backButton();
+                }
+                message(errors[data.error] || 'Confira a conexão e tente novamente.');
+                return;
+            }
+            local = !!data.local || !socialEnabled;
+            if (data.op === 'start' || data.op === 'paste') {
+                username = data.username;
+                code = data.code;
+                expires = data.expires;
+                verify();
+            } else if (data.linked) {
+                if (data.op === 'complete') { justLinked = true; code = ''; }
+                connected(data);
+            } else {
+                justLinked = false;
+                if (data.op === 'unlink') username = '';
+                identify(data.op === 'unlink' ? 'Conta desvinculada.' : '');
+            }
+        };
+        setup('loading','RetroAchievements','');
+        focus(backButton());
+        surface.reload();
+    }
     const socialEnabled = window.__doorpiSocialEnabled === true;
-    const socialIcon = '<img src="native-assets/doorpi-mark.png" alt="" decoding="async">';
+    const socialIcon = '<img src="native-assets/doorpi-social.svg" alt="" decoding="async">';
+    const catalogIcon = '<img src="native-assets/doorpi-mark.png" alt="" decoding="async">';
     const socialUi = (() => {
         const stack = [];
         let sequence = 0;
@@ -9571,10 +9937,12 @@ window.isNavMenuOpen = false;
         function close(notify = true) {
             const surface = stack.pop();
             if (!surface) return;
+            surface.dispose?.();
             const password = surface.node.querySelector('[type=password]');
             if (password) password.value = '';
             if (notify) {
-                if (surface.review) send('catalogClose', { review: surface.review });
+                if (surface.retro) surface.cancel();
+                else if (surface.review) send('catalogClose', { review: surface.review });
                 else if (surface.busy) send('socialCancel', { request: surface.request });
             }
             surface.node.remove();
@@ -9583,13 +9951,13 @@ window.isNavMenuOpen = false;
             focus(surface.returnTo?.isConnected ? surface.returnTo :
                 parent ? focusables(parent)[0] : document.querySelector('#navDoorpiSocial'));
         }
-        function open(title, markup, wide = false) {
+        function open(title, markup, wide = false, icon = socialIcon) {
             if (active()) active().node.hidden = true;
             const node = document.createElement('div');
             node.className = 'doorpi-social-overlay';
             node.innerHTML = '<section class="doorpi-social-panel' + (wide ? ' is-wide' : '') +
                 '" role="dialog" aria-modal="true" aria-labelledby="doorpi-social-title-' + sequence + '">' +
-                '<header><span class="doorpi-social-symbol">' + socialIcon + '</span><h2 id="doorpi-social-title-' + sequence + '">' +
+                '<header><span class="doorpi-social-symbol">' + icon + '</span><h2 id="doorpi-social-title-' + sequence + '">' +
                 title + '</h2></header>' + markup + '</section>';
             const surface = { node, returnTo: document.activeElement, request: next(), profileId: window._doorpiCurrentUserId };
             stack.push(surface);
@@ -9601,12 +9969,13 @@ window.isNavMenuOpen = false;
             surface.node.querySelector('[role=status]').textContent = message || '';
         }
         function requestStatus(surface) {
+            if (surface.retro) return;
             surface.request = next();
             send('doorpiSocial', { request: surface.request });
         }
         function show() {
-            if (!socialEnabled || active()) return;
-            const surface = open('Doorpi Social', '<div class="doorpi-social-signin"><aside><div class="social-wordmark"><img src="native-assets/doorpi-mark.png" alt="">Doorpi<span>Social</span></div><div class="social-profile-line"><div data-profile-photo></div><strong data-profile-name></strong></div><p data-account></p></aside><div class="doorpi-social-fields"><h3 data-signin-heading>Doorpi Social</h3><form hidden><label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label>' +
+            if (!socialEnabled || (active() && !active().retro)) return;
+            const surface = open('Doorpi Social', '<div class="doorpi-social-signin"><aside><div class="social-wordmark">' + socialIcon + 'Doorpi<span>Social</span></div><div class="social-profile-line"><div data-profile-photo></div><strong data-profile-name></strong></div><p data-account></p></aside><div class="doorpi-social-fields"><h3 data-signin-heading>Doorpi Social</h3><form hidden><label>E-mail<input type="email" autocomplete="off" maxlength="254" required></label>' +
                 '<label>Senha<input type="password" autocomplete="off" maxlength="1024" required></label>' +
                 '<button class="doorpi-social-primary" type="submit">Entrar e sincronizar</button></form>' +
                 '<p role="status" aria-live="polite">Carregando…</p><div class="doorpi-social-actions">' +
@@ -9690,22 +10059,69 @@ window.isNavMenuOpen = false;
                     '<p>Confira o jogo, o ano e a plataforma. O vínculo com o IGDB é definitivo.</p>') +
                 '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos</h3><label>Filtrar jogos<input data-filter></label><div data-games></div></div>' +
                 '<div><h3 data-game></h3><form><label>Buscar no IGDB<input data-query maxlength="160"></label><button type="submit">Buscar</button></form>' +
-                '<p role="status" aria-live="polite"></p><div data-matches></div></div></div><div class="doorpi-social-actions"><button data-back>Voltar</button></div>', true);
+                '<p role="status" aria-live="polite"></p><div data-matches></div></div></div>' +
+                '<div class="doorpi-social-actions"><button data-back>Voltar</button>' +
+                (data.replacing ? '' : '<button data-unavailable>Jogo indisponível</button>') +
+                '</div>', true, catalogIcon);
             Object.assign(surface, { review: data.review, replacing: data.replacing, games: data.games, index: -1, resolved: new Set() });
             const node = surface.node;
             const list = node.querySelector('[data-games]');
             const filter = node.querySelector('[data-filter]');
+            const queryField = node.querySelector('[data-query]');
+            const submit = node.querySelector('form button');
+            const unavailable = node.querySelector('[data-unavailable]');
+            const exit = node.querySelector('[data-back]');
+            const selected = () => list.querySelector('[aria-pressed=true]');
+            const matches = () => [...node.querySelectorAll('.doorpi-social-match')];
+            const results = () => matches()[0] || queryField;
+            const resetUnavailable = () => {
+                if (!surface.askUnavailable) return;
+                surface.askUnavailable = false;
+                unavailable.textContent = 'Jogo indisponível';
+                status(surface, surface.lastStatus);
+            };
+            surface.cancelConfirmation = () => {
+                if (surface.askUnavailable) { resetUnavailable(); return true; }
+                const confirmation = node.querySelector('[data-confirm-match]');
+                if (!confirmation) return false;
+                confirmation.remove();
+                return true;
+            };
+            if (unavailable) {
+                unavailable.onblur = resetUnavailable;
+                unavailable.onclick = () => {
+                    if (surface.busy || surface.index < 0) return;
+                    if (!surface.askUnavailable) {
+                        focus(unavailable);
+                        surface.askUnavailable = true;
+                        surface.lastStatus = node.querySelector('[role=status]').textContent;
+                        unavailable.textContent = 'Confirmar indisponibilidade';
+                        status(surface, 'Este jogo sairá das pendências e dos avisos. O histórico local será mantido.');
+                        return;
+                    }
+                    surface.askUnavailable = false;
+                    unavailable.textContent = 'Jogo indisponível';
+                    surface.busy = true;
+                    status(surface, 'Salvando…');
+                    send('catalogUnavailable', { review: surface.review, index: surface.index });
+                };
+            }
             function search(index, query = '') {
+                if (surface.busy) return;
+                resetUnavailable();
+                if (unavailable) unavailable.hidden = false;
+                submit.disabled = queryField.disabled = false;
                 surface.index = index;
                 surface.request = next();
                 node.querySelector('[data-game]').textContent = surface.games[index].name;
-                node.querySelector('[data-query]').value = query || surface.games[index].name;
+                queryField.value = query || surface.games[index].title || surface.games[index].name;
                 node.querySelector('[data-matches]').replaceChildren();
                 list.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button.dataset.index === String(index)));
                 status(surface, 'Buscando no IGDB…');
                 send('catalogSearch', { review: surface.review, request: surface.request, index, query });
             }
             function renderGames() {
+                if (surface.busy) return;
                 list.replaceChildren();
                 surface.games.forEach((game, index) => {
                     if (surface.resolved.has(index) || !game.name.toLowerCase().includes(filter.value.toLowerCase().trim())) return;
@@ -9715,8 +10131,9 @@ window.isNavMenuOpen = false;
                     button.textContent = game.name;
                     button.setAttribute('aria-pressed', String(index === surface.index));
                     button.onclick = () => {
+                        if (surface.busy) return;
                         if (surface.index !== index) search(index);
-                        focus(node.querySelector('.doorpi-social-match') || node.querySelector('[data-query]'));
+                        focus(results());
                     };
                     list.append(button);
                 });
@@ -9725,6 +10142,9 @@ window.isNavMenuOpen = false;
                     const first = list.firstElementChild;
                     if (first) search(Number(first.dataset.index));
                     else {
+                        if (unavailable) unavailable.hidden = true;
+                        queryField.value = '';
+                        submit.disabled = queryField.disabled = true;
                         node.querySelector('[data-game]').textContent = '';
                         node.querySelector('[data-matches]').replaceChildren();
                         status(surface, 'Nenhum jogo neste filtro.');
@@ -9737,8 +10157,47 @@ window.isNavMenuOpen = false;
                 event.preventDefault();
                 if (surface.index >= 0) search(surface.index, node.querySelector('[data-query]').value.trim());
             };
-            node.querySelector('[data-back]').onclick = () => { if (!surface.busy) close(); };
-            surface.refresh = renderGames;
+            exit.onclick = () => { if (!surface.busy) back(); };
+            surface.refresh = () => {
+                if (!surface.games.some((game,i) => !surface.resolved.has(i) && game.name.toLowerCase().includes(filter.value.trim().toLowerCase())))
+                    filter.value = '';
+                renderGames();
+            };
+            // The native controller sends one arrow pulse at a time. Keep each
+            // column independent and select the focused game before crossing.
+            surface.moveReview = key => {
+                if (surface.busy) return;
+                const el = document.activeElement;
+                const games = [...list.children];
+                const left = selected() || games[0] || filter;
+                const right = unavailable && !unavailable.hidden ? unavailable : exit;
+                const vertical = (items, down) => {
+                    const i = items.indexOf(el);
+                    if (i < 0) return focus(left);
+                    focus(items[Math.min(items.length - 1, Math.max(0, i + (down ? 1 : -1)))]);
+                };
+                if (key === 'ArrowRight') {
+                    if (list.contains(el)) return el.click();
+                    if (el === filter && selected()) return focus(queryField);
+                    if (el === queryField) return focus(submit);
+                    if (el === exit) return focus(right);
+                    return;
+                }
+                if (key === 'ArrowLeft') {
+                    if (el === submit) return focus(queryField);
+                    if (el === unavailable) return focus(exit);
+                    if (el !== exit && el !== filter && !list.contains(el)) return focus(left);
+                    return;
+                }
+                const down = key === 'ArrowDown';
+                if (el === exit || el === unavailable) {
+                    if (!down) focus(el === exit || !selected() ? left : matches().at(-1) || queryField);
+                    return;
+                }
+                if (el === filter || list.contains(el))
+                    return vertical([...(filter.parentElement.hidden ? [] : [filter]), ...games, exit], down);
+                vertical([el === submit ? submit : queryField, ...matches(), right], down);
+            };
             renderGames();
             focus(list.firstElementChild || node.querySelector('[data-back]'));
         }
@@ -9754,7 +10213,7 @@ window.isNavMenuOpen = false;
             if (data?.type === 'catalogOpen') { reviewOpen(data); return; }
             if (data?.type === 'catalogNotice') {
                 const surface = open(_esc(data.title), '<p></p><div class="doorpi-social-actions">' +
-                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>');
+                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>', false, catalogIcon);
                 surface.review = data.review;
                 surface.node.querySelector('p').textContent = data.detail;
                 surface.node.querySelector('[data-back]').onclick = () => close();
@@ -9767,6 +10226,10 @@ window.isNavMenuOpen = false;
             }
             const surface = active();
             if (!surface) return;
+            if (surface.retro) {
+                if (data.type === 'retroResult' || data.type === 'retroAction') surface.receive(data);
+                return;
+            }
             if (data?.type === 'catalogClosed' && data.review === surface.review) {
                 close(false);
                 if (active()) requestStatus(active());
@@ -9795,6 +10258,7 @@ window.isNavMenuOpen = false;
                     if (window._doorpiProfile) window._doorpiProfile.SocialConnectionName = data.name;
                     document.querySelector('#navDoorpiSocial [data-social-account]')?.replaceChildren(data.name ? 'Conectado como ' + data.name : 'Sincronizar histórico de jogos');
                     close(false);
+                    if (active()?.retro) active().reload();
                 } else {
                     surface.node.querySelector('form button').disabled = false;
                     status(surface, data.error);
@@ -9802,8 +10266,11 @@ window.isNavMenuOpen = false;
                     focus(focusables(surface)[0]);
                 }
             } else if (data?.type === 'catalogMatches' && data.review === surface.review && data.request === surface.request && data.index === surface.index) {
-                status(surface, data.status);
+                if (surface.busy) return;
+                if (surface.askUnavailable) surface.lastStatus = data.status;
+                else status(surface, data.status);
                 const list = surface.node.querySelector('[data-matches]');
+                list.replaceChildren();
                 for (const match of data.matches) {
                     const button = document.createElement('button');
                     button.type = 'button';
@@ -9818,10 +10285,11 @@ window.isNavMenuOpen = false;
                     const title = document.createElement('strong');
                     title.textContent = match.name;
                     const detail = document.createElement('small');
-                    detail.textContent = [match.year || '', ...(match.platforms || []).slice(0, 3), 'IGDB ' + match.id].filter(Boolean).join(' · ');
+                    detail.textContent = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                     text.append(title, detail);
                     button.append(text);
                     const confirmation = document.createElement('small');
+                    confirmation.dataset.confirmMatch = '';
                     confirmation.textContent = 'Confirmar vínculo definitivo';
                     button.onblur = () => confirmation.remove();
                     button.onclick = () => {
@@ -9829,6 +10297,7 @@ window.isNavMenuOpen = false;
                         if (!surface.replacing && !confirmation.isConnected) {
                             button.focus();
                             text.append(confirmation);
+                            focus(button);
                             return;
                         }
                         confirmation.remove();
@@ -9838,7 +10307,7 @@ window.isNavMenuOpen = false;
                     };
                     list.append(button);
                 }
-            } else if (data?.type === 'catalogSaved' && data.review === surface.review) {
+            } else if (data?.type === 'catalogSaved' && data.review === surface.review && data.index === surface.index) {
                 surface.busy = false;
                 if (data.error) { status(surface, data.error); return; }
                 surface.resolved.add(data.index);
@@ -9863,6 +10332,8 @@ window.isNavMenuOpen = false;
             else target.click();
         }
         function back() {
+            if (active()?.retro) { active().goBack(); return; }
+            if (active()?.cancelConfirmation?.()) return;
             if (!active()?.review || !active().busy) {
                 close();
                 if (active() && !active().review) requestStatus(active());
@@ -9871,21 +10342,16 @@ window.isNavMenuOpen = false;
         window.addEventListener('keydown', event => {
             const surface = active();
             if (!surface || window._vkbIsOpen) return;
-            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); back(); return; }
+            if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) back(); return; }
             const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
             if (!direction && event.key !== 'Tab' && event.key !== 'Enter') return;
-            const review = surface.node.querySelector('.doorpi-social-review');
-            if (review && direction && !input(event.target)) {
-                const inLibrary = event.target.closest('.doorpi-review-library');
-                const across = event.key === 'ArrowRight' && inLibrary
-                    ? review.querySelector('.doorpi-social-match') || review.querySelector('[data-query]')
-                    : event.key === 'ArrowLeft' && !inLibrary ? review.querySelector('[data-games] [aria-pressed=true]') : null;
-                if (across) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                    focus(across);
-                    return;
-                }
+            if (surface.moveReview && direction) {
+                event.stopImmediatePropagation();
+                if (input(event.target) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+                    (event.shiftKey || event.ctrlKey || event.altKey)) return;
+                event.preventDefault();
+                surface.moveReview(event.key);
+                return;
             }
             if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && input(event.target)) {
                 event.stopImmediatePropagation();
@@ -9893,11 +10359,19 @@ window.isNavMenuOpen = false;
             }
             event.preventDefault();
             event.stopImmediatePropagation();
-            if (event.key === 'Enter') { activate(false); return; }
+            if (event.key === 'Enter') { if (!event.repeat) activate(false); return; }
             const nodes = focusables(surface);
+            if (surface.retro && direction) {
+                if (event.key === 'ArrowUp' || event.key === 'ArrowDown')
+                    focus(nodes[Math.max(0, Math.min(nodes.length-1, nodes.indexOf(document.activeElement)+direction))]);
+                return;
+            }
             focus(nodes[(Math.max(-1,nodes.indexOf(document.activeElement)) + (direction || (event.shiftKey ? -1 : 1)) + nodes.length) % nodes.length]);
         }, true);
-        return { show, isOpen: () => !!active(), activate, back };
+        function retro() {
+            if (!active()) openRetroAccount({ open, close, show, focus, send, next, socialEnabled });
+        }
+        return { show, retro, isOpen: () => !!active(), activate, back };
     })();
     window.DoorpiSocialUi = socialUi;
 
@@ -9945,6 +10419,174 @@ window.isNavMenuOpen = false;
                 _updateContentFocus();
             });
         });
+    }
+
+    function bindSteamAccount(body, profileId, refreshSyncUi) {
+        const panel = body.querySelector('[data-account-page=steam]');
+        const buttons = Object.fromEntries([...panel.querySelectorAll('[data-steam-action]')].map(el => [el.dataset.steamAction, el]));
+        const heading = panel.querySelector('#navSteamHeading');
+        const qr = panel.querySelector('#navSteamQr');
+        const identity = panel.querySelector('#navSteamIdentity');
+        const status = panel.querySelector('#navSteamConnectionState');
+        const progress = panel.querySelector('#navSteamProgress');
+        const progressLabel = panel.querySelector('#navSteamPercent');
+        const hint = panel.querySelector('#navSteamHint');
+        const row = body.querySelector('[data-open-page=steam] small');
+        let state = {}, removing = false, requested = '', unlinked = false, step = '', modeError = '';
+        const modeCommands = ['steamUseClipboard','steamUseSaved','steamModeStandard'];
+        const active = () => panel.isConnected && window._doorpiCurrentUserId === profileId &&
+            body.querySelector('[data-account-page=steam]') === panel;
+        const send = action => postToHost?.({ action, profileId });
+        function paint(restore) {
+            const focused = document.activeElement;
+            const waiting = state.phase === 'authorizing';
+            const mobile = waiting && typeof state.mobileQr === 'string';
+            qr.hidden = !mobile || !state.mobileQr;
+            if (qr.hidden) qr.removeAttribute('src');
+            else qr.src = 'data:image/png;base64,' + state.mobileQr;
+            const linked = state.linked === true && state.error !== 'login';
+            const importing = !waiting && (state.busy || requested === 'steamImport');
+            const blocked = importing || !!requested;
+            const privateGames = state.error === 'private';
+            const partial = linked && !waiting && !importing && !privateGames &&
+                !!(state.pending || state.phase === 'pending-retry' || state.phase === 'interrupted');
+            if (waiting || importing || !linked) removing = false;
+            if (waiting || importing) step = '';
+            const paused = linked && !importing && !!state.quotaPaused;
+            const mode = _t(state.personal ? 'steam.personal' : 'steam.standard');
+            const editing = step === 'key';
+            const checking = modeCommands.includes(requested);
+            const progressVisible = !removing && (importing || partial && state.progressPercent > 0);
+            const percent = Math.min(99,Math.max(0,Math.floor(Number(state.progressPercent) || 0)));
+            const busyText = state.progressTotal > 0
+                ? _t('steam.importProgress','',state.progressCurrent || 0,state.progressTotal)
+                : _t('steam.updating');
+            const error = ({ private:'privateGames', expired:'expired', login:'loginAgain', unavailable:'unavailable', revocation:'revocation' })[state.error];
+            heading.textContent = removing ? _t('steam.unlinkTitle') : waiting ? _t('steam.waiting') :
+                linked ? (state.displayName || _t('steam.connected')) : _t('steam.linkTitle');
+            identity.textContent = removing ? state.displayName || 'Steam' : linked && !waiting
+                ? _t('steam.counts','',state.gameCount || 0,state.achievementCount || 0) : _t('steam.features');
+            status.textContent = removing ? _t('steam.unlinkHint') :
+                mobile ? _t(qr.hidden ? 'steam.preparingQr' : 'steam.scanQr') :
+                waiting ? _t('steam.confirmInBrowser') :
+                requested === 'steamDisconnect' ? _t('steam.unlinking') :
+                requested === 'steamConnect' ? _t('steam.preparingQr') :
+                requested === 'steamConnectPc' ? _t('steam.opening') :
+                importing ? busyText : partial ? _t(state.phase === 'interrupted' ? 'steam.interrupted' : 'steam.partial') :
+                error ? _t('steam.' + error) : state.error ? state.message || _t('steam.unavailable') :
+                unlinked ? _t('steam.unlinked') : linked && state.phase === 'complete' ? _t('steam.complete') :
+                linked ? _t('steam.automatic') : _t('steam.signInHint');
+            status.classList.toggle('steam-warning', !removing && !waiting && !blocked && !!(state.error || partial));
+            hint.hidden = removing;
+            hint.textContent = waiting ? _t('steam.canLeaveLogin') : importing ? _t('steam.canLeave') :
+                partial ? _t('steam.resumeLater') :
+                linked ? _t('steam.family') : _t('steam.publicRequired');
+            if (linked && !waiting) identity.textContent += ' · ' + mode;
+            if (removing && state.savedPersonal) status.textContent += ' ' + _t('steam.leaveKey');
+            if (!waiting && !removing && !importing) {
+                if (paused) {
+                    const retry = new Date(state.retryAt);
+                    status.textContent = _t('steam.paused') + (Number.isFinite(retry.getTime()) ?
+                        ' ' + _t('steam.retryTime') + ' ' + retry.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) + '.' : '');
+                    hint.textContent = _t(state.personal ? 'steam.personalHint' : 'steam.pausedChoice');
+                } else if (state.error === 'personalKey') status.textContent = _t('steam.invalidKey');
+                else if (!privateGames && !partial && !state.error)
+                    hint.textContent = _t(state.personal ? 'steam.personalHint' : 'steam.modeHint');
+            }
+            if (step) {
+                heading.textContent = _t(editing ? 'steam.addKey' : 'steam.mode');
+                identity.textContent = _t('steam.activeMode') + ' · ' + mode;
+                status.textContent = checking ? _t(requested === 'steamModeStandard' ? 'steam.switching' : 'steam.validating')
+                    : modeError || _t(editing ? 'steam.instructions' : 'steam.benefits');
+                status.classList.toggle('steam-warning', !!modeError && !checking);
+                hint.textContent = _t(editing ? 'steam.keyPrivacy' : state.personal ? 'steam.keepKey' : 'steam.sameCredit');
+            }
+            progress.parentElement.hidden = !progressVisible || !!step;
+            progress.value = percent;
+            progressLabel.textContent = percent + '%';
+            row.textContent = waiting ? _t('steam.waiting') : importing ? _t('steam.syncing') + ' · ' + percent + '%' :
+                partial ? _t('steam.partialShort') :
+                linked ? state.displayName || _t('steam.connected') : _t('steam.features');
+            buttons.steamConnect.lastElementChild.textContent = _t('steam.mobile');
+            buttons.steamConnectPc.textContent = _t(waiting ? 'steam.reopen' : 'steam.pc');
+            buttons.steamImport.textContent = _t(partial || state.error ? 'steam.retry' : 'steam.syncNow');
+            buttons.mode.textContent = _t(state.personal ? 'steam.editPersonal' : 'steam.choosePersonal');
+            buttons.setupKey.textContent = _t(state.savedPersonal ? 'steam.replaceKey' : 'steam.addKey');
+            const visible = removing ? ['cancelRemoval','confirmRemoval'] :
+                waiting ? [mobile ? 'background' : 'steamConnectPc','steamCancelConnect'] :
+                importing ? ['background'] :
+                editing ? ['steamKeyPage','steamUseClipboard','modeBack'] :
+                step ? [!state.personal && state.savedPersonal && 'steamUseSaved','setupKey',state.personal && 'steamModeStandard','modeBack'] :
+                linked ? [privateGames && 'steamPrivacy',!paused && 'steamImport','mode','steamDisconnect'] : ['steamConnect','steamConnectPc','mode'];
+            for (const [name, button] of Object.entries(buttons)) {
+                button.hidden = !visible.includes(name);
+                button.setAttribute('aria-disabled',String(name !== 'background' && !!blocked));
+                if (button.hidden) button.classList.remove('nav-focused-el');
+            }
+            // Progress may arrive after Back, while another page or an overlay owns focus.
+            if (panel.hidden) return;
+            refreshSyncUi();
+            if (restore || (panel.contains(focused) && focused.hidden)) {
+                const target = restore && buttons[restore] && !buttons[restore].hidden ? buttons[restore] : buttons[visible.find(Boolean)];
+                const index = _contentItems.indexOf(target);
+                if (index < 0) return;
+                _contentIdx = index;
+                _updateContentFocus();
+            }
+        }
+        function closeRemoval() {
+            if (step) {
+                const prior = step;
+                step = prior === 'key' ? 'mode' : '';
+                modeError = '';
+                paint(prior === 'key' ? 'setupKey' : 'mode');
+                return true;
+            }
+            if (!removing) return false;
+            removing = false;
+            paint('steamDisconnect');
+            return true;
+        }
+        for (const [name, button] of Object.entries(buttons)) button.addEventListener('click', () => {
+            if (!active() || panel.hidden || button.hidden || button.getAttribute('aria-disabled') === 'true') return;
+            if (name === 'background') { body.querySelector('#setBack').click(); return; }
+            if (name === 'mode') {
+                step = 'mode'; modeError = '';
+                paint(!state.personal && state.savedPersonal ? 'steamUseSaved' : 'setupKey');
+                return;
+            }
+            if (name === 'setupKey') { step = 'key'; modeError = ''; paint('steamKeyPage'); return; }
+            if (name === 'modeBack') { closeRemoval(); return; }
+            if (name === 'steamKeyPage') { send(name); paint('steamUseClipboard'); return; }
+            if (name === 'steamDisconnect') { removing = true; paint('cancelRemoval'); return; }
+            if (name === 'cancelRemoval') { closeRemoval(); return; }
+            const action = name === 'confirmRemoval' ? 'steamDisconnect' : name;
+            if (action !== 'steamPrivacy') {
+                requested = action;
+                removing = false;
+                paint();
+            }
+            send(action);
+        });
+        window._refreshSteamAccountUi = data => {
+            if (!active() || data?.profileId !== profileId || data.silent) return;
+            const switching = modeCommands.includes(requested) && step && !panel.hidden;
+            if (switching) {
+                if (data.error) modeError = _t(data.error === 'personalKey' ? 'steam.invalidKey' : 'steam.unavailable');
+                else { step = ''; modeError = ''; }
+            }
+            unlinked = requested === 'steamDisconnect' && data.linked === false && !data.error;
+            requested = '';
+            // Progress messages omit the last confirmed account summary.
+            const sameAccount = data.linked && state.linked && data.steamId && data.steamId === state.steamId;
+            state = sameAccount && data.busy ? {
+                displayName:state.displayName, gameCount:state.gameCount, achievementCount:state.achievementCount, ...data
+            } : data;
+            if (Array.isArray(data.achievementIndex)) body.querySelector('.nav-editor-preview')?.refreshArtwork?.();
+            paint(switching && !data.error ? 'mode' : undefined);
+        };
+        paint();
+        return { closeRemoval, requestStatus() { if (active()) send('steamProfileStatus'); } };
     }
 
     let _initialAccountSection = 'identity';
@@ -10076,7 +10718,7 @@ window.isNavMenuOpen = false;
                 <div class="nav-profile-fields">
                     <span id="navSaveStatus" role="status">${_t('toastChangesSaved')}</span>
                     <section class="account-directory" data-account-page="home">
-                        ${pageRow('sync', socialEnabled ? 'Doorpi Social, Google Drive e Steam' : 'Doorpi Social (em breve), Google Drive e Steam')}
+                        ${pageRow('sync', socialEnabled ? 'Doorpi Social, Google Drive, Steam e RetroAchievements' : 'Google Drive, Steam e RetroAchievements')}
                         ${pageRow('identity','Nome, avatar e capa')}
                         ${pageRow('artwork','Fontes de capas e banners')}
                         ${pageRow('privacy','PIN, histórico e acesso aos aplicativos')}
@@ -10107,6 +10749,7 @@ window.isNavMenuOpen = false;
                         : `<button type="button" class="account-page-row account-social-service is-coming-soon" id="navDoorpiSocial" tabindex="-1" disabled aria-disabled="true"><span class="doorpi-social-symbol">${socialIcon}</span><span><strong>Doorpi Social</strong><small>Sincronização do histórico de jogos</small></span><span class="account-soon">${_t('navSettingsSoon', 'Em breve')}</span></button>`}
                     ${pageRow('google',_t('steam.backup'),window.DoorpiProfileSync?.googleIcon || 'G')}
                     ${pageRow('steam',_t('steam.features'),PLATFORM_ICONS.Steam)}
+                    <button type="button" class="account-page-row" id="navRetroAccount" tabindex="-1"><span class="account-service-icon">${retroIcon}</span><span><strong>RetroAchievements</strong><small>Conquistas de jogos clássicos</small></span><i aria-hidden="true">›</i></button>
                     </section>
                     <div data-account-page="google" hidden class="nav-profile-sync nav-connected-account" data-provider="google-drive">
                         <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${window.DoorpiProfileSync?.googleIcon || 'G'}</span><span><strong>Google</strong><small>${_t('steam.backup')}</small></span></div>
@@ -10119,35 +10762,41 @@ window.isNavMenuOpen = false;
                         </div>
                     </div>
 
-                    <div data-account-page="steam" hidden class="nav-profile-sync nav-connected-account" data-provider="steam">
-                        <div class="nav-provider-heading"><span class="nav-provider-icon" aria-hidden="true">${PLATFORM_ICONS.Steam}</span><span><strong>Steam</strong><small>${_t('steam.features')}</small></span></div>
-                        <p class="nav-connected-description"><span id="navSteamIdentity">${_t('steam.publicProfile')}</span></p>
-                        <button class="nav-icon-btn nav-provider-manage" id="navSteamManage" tabindex="-1" > ${PLATFORM_ICONS.Steam}<span>${_t('steam.connect')}</span></button>
-                        <span class="nav-profile-sync-status" id="navSteamConnectionState" role="status">${_t('steam.disconnected')}</span>
-                        <span class="nav-profile-sync-status nav-steam-sync-message" id="navSteamSyncMessage" role="status" aria-live="polite"></span>
-                        <progress id="navSteamProgress" max="100" value="0" hidden aria-label="${_t('steam.syncProgress')}"></progress>
-                        <small class="nav-steam-first-sync-hint" id="navSteamFirstSyncHint" hidden>${_t('steam.firstSyncHint')}</small>
-                        <button class="nav-icon-btn nav-steam-manual" id="navSteamManual" tabindex="-1" aria-expanded="false" aria-controls="navSteamControls">${_t('steam.manual')}</button>
-                        <div id="navSteamControls" class="nav-steam-controls" hidden>
-                        <label class="nav-profile-field-label" for="navSteamManualKey">${_t('steam.keyLabel')}</label>
-                        <input class="nav-profile-field-input" id="navSteamManualKey" type="password" autocomplete="off" spellcheck="false" maxlength="64" tabindex="-1" placeholder="${_t('steam.keyPlaceholder')}" />
-                        <button class="nav-icon-btn" id="navSteamSaveManualKey" tabindex="-1">${_t('steam.saveKey')}</button>
-                        <p class="nav-connected-notice">${_t('steam.publicRequired')}</p>
-                        <label class="nav-profile-field-label" for="navSteamAccount">${_t('steam.accountLabel')}</label>
-                        <input class="nav-profile-field-input" id="navSteamAccount" readonly tabindex="-1" placeholder="https://steamcommunity.com/id/seu-perfil" maxlength="2048" />
-                        <span class="nav-profile-sync-status" id="navSteamStatus" role="status" aria-live="polite"></span>
-                        <span class="nav-connected-description" id="navSteamTotals"></span>
-                        <button class="nav-icon-btn" id="navSteamView" tabindex="-1" aria-expanded="false">${_t('steam.importedSummary')}</button>
-                        <div id="navSteamData" class="nav-steam-preview" hidden></div>
-                        <div class="nav-profile-sync-actions">
-                            <button class="nav-icon-btn" data-steam-action="getKey" tabindex="-1">${_t('steam.getKey')}</button>
-                            <button class="nav-icon-btn" data-steam-action="pasteKey" tabindex="-1">${_t('steam.pasteKey')}</button>
-                            <button class="nav-icon-btn" data-steam-action="pasteAccount" tabindex="-1">${_t('steam.pasteAccount')}</button>
-                            <button class="nav-icon-btn" data-steam-action="disconnect" tabindex="-1">${_t('steam.removeKey')}</button>
+                    <section data-account-page="steam" hidden class="steam-link" aria-labelledby="navSteamHeading">
+                        <header>
+                            <span class="nav-provider-icon" aria-hidden="true">${PLATFORM_ICONS.Steam}</span>
+                            <div><h3 id="navSteamHeading"></h3><p id="navSteamIdentity"></p></div>
+                        </header>
+                        <div class="steam-link-instructions">
+                            <img id="navSteamQr" hidden alt="${_t('steam.qrAlt')}">
+                            <p id="navSteamConnectionState" role="status" aria-live="polite"></p>
                         </div>
-                        <small class="nav-connected-description">${_t('steam.keyNotice')}</small>
+                        <div class="steam-progress" hidden>
+                            <progress id="navSteamProgress" max="100" value="0" aria-label="${_t('steam.syncProgress')}"></progress>
+                            <strong id="navSteamPercent" aria-hidden="true"></strong>
                         </div>
-                    </div>
+                        <div class="steam-commands">
+                            <button type="button" class="account-page-row" data-steam-action="steamConnect" id="navSteamManage" tabindex="-1">
+                                <span aria-hidden="true">${PLATFORM_ICONS.Steam}</span><span></span>
+                            </button>
+                            <button type="button" class="account-page-row" data-steam-action="steamConnectPc" tabindex="-1" hidden></button>
+                            <button type="button" class="account-page-row" data-steam-action="steamPrivacy" tabindex="-1" hidden>${_t('steam.privacy')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamImport" tabindex="-1" hidden></button>
+                            <button type="button" class="account-page-row" data-steam-action="mode" tabindex="-1" hidden>${_t('steam.choosePersonal')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamUseSaved" tabindex="-1" hidden>${_t('steam.savedKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="setupKey" tabindex="-1" hidden>${_t('steam.addKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamModeStandard" tabindex="-1" hidden>${_t('steam.standardAction')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamKeyPage" tabindex="-1" hidden>${_t('steam.getKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamUseClipboard" tabindex="-1" hidden>${_t('steam.applyKey')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="modeBack" tabindex="-1" hidden>${_t('steam.returnMode')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="background" tabindex="-1" hidden>${_t('steam.background')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamCancelConnect" tabindex="-1" hidden>${_t('steam.cancelLink')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="steamDisconnect" tabindex="-1" hidden>${_t('steam.unlink')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="cancelRemoval" tabindex="-1" hidden>${_t('steam.keepAccount')}</button>
+                            <button type="button" class="account-page-row" data-steam-action="confirmRemoval" tabindex="-1" hidden>${_t('steam.unlink')}</button>
+                        </div>
+                        <p id="navSteamHint"></p>
+                    </section>
 
                     <section class="nav-account-section" data-account-page="artwork" hidden>
                     <fieldset class="account-form-group"><legend>${_t('artProvider')}</legend>
@@ -10183,6 +10832,7 @@ window.isNavMenuOpen = false;
             </div>`;
 
         body.querySelector('#setBack')?.addEventListener('click', event => {
+            if (page === 'steam' && steam.closeRemoval()) return;
             if (page !== 'home') {
                 const previous = page;
                 showPage(['steam','google'].includes(page) ? 'sync' : 'home', '[data-open-page="' + previous + '"]');
@@ -10209,6 +10859,7 @@ window.isNavMenuOpen = false;
         const nameInput = body.querySelector('#navProfName');
         const pinInput = body.querySelector('#navProfPin');
         body.querySelector('#navDoorpiSocial')?.addEventListener('click', socialUi.show);
+        body.querySelector('#navRetroAccount')?.addEventListener('click', socialUi.retro);
         const providerButtons = [...body.querySelectorAll('[data-image-provider]')];
         for (const button of providerButtons) button.onclick = () => {
             const provider = button.dataset.imageProvider;
@@ -10261,134 +10912,14 @@ window.isNavMenuOpen = false;
             const restored = restoreSelector && body.querySelector(restoreSelector);
             _contentIdx = restored && _contentItems.includes(restored) ? _contentItems.indexOf(restored) : Math.min(1, _contentItems.length - 1);
             _updateContentFocus();
+            if (page === 'steam') steam.requestStatus();
         }
         for (const row of body.querySelectorAll('[data-open-page]')) row.onclick = () => showPage(row.dataset.openPage);
+        const steam = bindSteamAccount(body, String(user.Id || user.id || ''), refreshSyncUi);
         showPage(_initialAccountSection === 'connections' ? 'steam' : 'home');
         _initialAccountSection = 'identity';
         postToHost?.({ action: 'profileSyncStatus' });
-        body.querySelector('#navSteamManual')?.addEventListener('click', event => {
-            const controls = body.querySelector('#navSteamControls');
-            controls.hidden = !controls.hidden;
-            event.currentTarget.setAttribute('aria-expanded', String(!controls.hidden));
-            refreshSyncUi();
-        });
-        body.querySelector('#navSteamManage')?.addEventListener('click', () => {
-            postToHost?.(_steamConnectPayload());
-        });
-        const steamAccount = body.querySelector('#navSteamAccount');
-        let steamState = { hasKey: false, busy: false };
-        const refreshSteam = data => {
-            if (body.querySelector('#navSteamAccount') !== steamAccount) return;
-            if (data && data.profileId !== String(_menuData.user.Id || _menuData.user.id || '')) return;
-            if (data) {
-                steamState = { ...steamState, ...data };
-                if (Array.isArray(data.achievementIndex)) body.querySelector('.nav-editor-preview')?.refreshArtwork?.();
-            }
-            if (data?.manualKeyRequired) {
-                const controls = body.querySelector('#navSteamControls');
-                if (controls) controls.hidden = false;
-                body.querySelector('#navSteamManual')?.setAttribute('aria-expanded', 'true');
-            }
-            if (data?.hasKey && !data.busy) { const field = body.querySelector('#navSteamManualKey'); if (field) field.value = ''; }
-            if (steamAccount) steamAccount.disabled = !!steamState.busy;
-            const status = body.querySelector('#navSteamStatus');
-            if (status) status.textContent = steamState.message || _t('steam.configureHint');
-            const progress = body.querySelector('#navSteamProgress');
-            if (progress) {
-                progress.hidden = !steamState.busy && !steamState.pending;
-                progress.max = 100;
-                progress.value = Math.max(0, Math.min(100, Number(steamState.progressPercent) || 0));
-                progress.classList.toggle('is-pending', !steamState.busy && !!steamState.pending);
-            }
-            const syncMessage = body.querySelector('#navSteamSyncMessage');
-            if (syncMessage) syncMessage.textContent = steamState.busy
-                ? `${steamState.message || _t('steam.updating')}${steamState.progressTotal > 0 ? ` · ${steamState.progressCurrent || 0}/${steamState.progressTotal}` : ''}`
-                : steamState.pending ? steamState.message || _t('steam.resumeHint') : '';
-            const firstSyncHint = body.querySelector('#navSteamFirstSyncHint');
-            if (firstSyncHint) {
-                firstSyncHint.hidden = !steamState.firstSync || (!steamState.busy && !steamState.pending);
-                firstSyncHint.textContent = steamState.pending && !steamState.busy ? _t('steam.resumeHint') : _t('steam.firstSyncHint');
-            }
-            if (steamAccount && (steamState.account || (!steamAccount.value && steamState.steamId))) steamAccount.value = steamState.account || steamState.steamId;
-            const totals = body.querySelector('#navSteamTotals');
-            if (totals) totals.textContent = steamState.steamId ? _t('steam.summary','',steamState.displayName || _t('steam.profile'),steamState.gameCount || 0,steamState.achievementCount || 0) : '';
-            const preview = body.querySelector('#navSteamData');
-            if (preview && Array.isArray(steamState.games)) {
-                preview.replaceChildren();
-                const heading = document.createElement('p');
-                heading.textContent = _t('steam.previewLimit');
-                preview.append(heading);
-                steamState.games.forEach(game => {
-                    const row = document.createElement('div');
-                    const name = document.createElement('strong');
-                    name.textContent = game.Name || _t('steam.gameFallback');
-                    const description = document.createElement('p');
-                    const hours = (Math.max(0, Number(game.PlaytimeMinutes) || 0) / 60).toLocaleString(undefined, { maximumFractionDigits: 1 });
-                    description.textContent = `${_t('steam.hours','',hours)} · ${game.total ? _t('steam.progress','',game.unlocked,game.total) : _t('steam.achievementsUnavailable')}`;
-                    const recent = document.createElement('p');
-                    recent.textContent = (game.achievements || []).join(' · ');
-                    row.append(name, description, recent);
-                    preview.append(row);
-                });
-            }
-            const view = body.querySelector('#navSteamView');
-            if (view) view.disabled = !!steamState.busy || !steamState.steamId;
-            body.querySelectorAll('[data-steam-action]').forEach(button => {
-                const operation = button.dataset.steamAction;
-                button.disabled = !!steamState.busy || (operation === 'import' && (!steamState.hasKey || !steamAccount?.value.trim())) || (operation === 'disconnect' && !steamState.hasKey);
-            });
-            const identity = body.querySelector('#navSteamIdentity');
-            if (identity) identity.textContent = steamState.displayName || (steamState.steamId ? _t('steam.importedProfile') : _t('steam.publicProfile'));
-            const manage = body.querySelector('#navSteamManage span');
-            const steamRow = body.querySelector('[data-open-page=steam] small');
-            if (steamRow) steamRow.textContent = steamState.displayName || _t('steam.features');
-            if (manage) manage.textContent = steamState.hasKey && steamState.account ? _t('steam.anotherAccount') : _t('steam.connect');
-            const primary = body.querySelector('#navSteamManage');
-            if (primary) primary.disabled = !!steamState.busy;
-            const connectionState = body.querySelector('#navSteamConnectionState');
-            if (connectionState) connectionState.textContent = steamState.busy ? _t('steam.updating') : steamState.hasKey && (steamState.account || steamState.steamId) ? _t('steam.connected') : _t('steam.disconnected');
-            if (connectionState && !steamState.busy && /não foi|não pôde|mudou|cancelad|inválid|restrit|privad|indispon|configure primeiro/i.test(steamState.message || '')) connectionState.textContent = steamState.message;
-            refreshSyncUi();
-        };
-        window._refreshSteamAccountUi = refreshSteam;
-        body.querySelector('#navSteamSaveManualKey')?.addEventListener('click', () => {
-            const field = body.querySelector('#navSteamManualKey');
-            const key = field?.value.trim() || '';
-            if (!/^[a-f0-9]{32}$/i.test(key)) {
-                const status = body.querySelector('#navSteamStatus');
-                if (status) status.textContent = _t('steam.invalidKey');
-                return;
-            }
-            postToHost?.({ action: 'steamSaveManualKey', key });
-            field.value = '';
-        });
-        body.querySelector('#navSteamManualKey')?.addEventListener('click', event => {
-            const field = event.currentTarget;
-            if (window._doorpiShouldOpenVkbFromEvent?.(event)) window._vkbOpen?.(field, { onOk: () => window._vkbForceClose?.(), onCancel: () => window._vkbForceClose?.() });
-        });
-        body.querySelector('#navSteamView')?.addEventListener('click', event => {
-            const preview = body.querySelector('#navSteamData');
-            preview.hidden = !preview.hidden;
-            event.currentTarget.setAttribute('aria-expanded', String(!preview.hidden));
-        });
-        body.querySelectorAll('[data-steam-action]').forEach(button => button.addEventListener('click', () => {
-            const operation = button.dataset.steamAction;
-            if (operation === 'getKey') {
-                postToHost?.(_steamConnectPayload());
-                return;
-            }
-            steamState.busy = true;
-            refreshSteam();
-            postToHost?.({ action: ({ pasteKey: 'steamPasteKey', pasteAccount: 'steamPasteAccount', import: 'steamImport', disconnect: 'steamDisconnect' })[operation], account: steamAccount?.value.trim() || '' });
-        }));
-        steamAccount?.addEventListener('input', () => refreshSteam());
-        steamAccount?.addEventListener('click', event => {
-            steamAccount.removeAttribute('readonly');
-            if (!window._doorpiShouldOpenVkbFromEvent?.(event)) return;
-            window._vkbOpen?.(steamAccount, { onOk: () => { steamAccount.setAttribute('readonly', ''); window._vkbForceClose?.(); refreshSteam(); }, onCancel: () => { steamAccount.setAttribute('readonly', ''); window._vkbForceClose?.(); } });
-        });
-        refreshSteam();
-        postToHost?.({ action: 'steamProfileStatus' });
+        if (page !== 'steam') steam.requestStatus();
 
         body.querySelector('#navProfileSyncConnect')?.addEventListener('click', () => {
             _profileSyncUi.busy = true;
@@ -13828,9 +14359,9 @@ window.isNavMenuOpen = false;
                     if (!data.silent) window._refreshSteamAccountUi?.(data);
                 }
                 if (data.type === 'doorpiTrophiesChanged' && data.profileId === _steamProfileView.profileId) {
-                    postToHost?.({action:'steamProfileStatus',silent:true,openApp:_steamAchievementGame});
-
+                    postToHost?.({action:'steamProfileStatus',silent:true,openApp:Number.isInteger(_steamAchievementGame) ? _steamAchievementGame : 0});
                 }
+                if (data.type === 'retroTrophyItems') _acceptRetroTrophyItems(data);
                 if (data.type === 'steamGameHeader') acceptSteamHeader(data);
                 if (data.type === 'steamProfileAchievements') _acceptSteamPresentation(data);
 

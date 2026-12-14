@@ -41,6 +41,8 @@
     <PackageReference Include="Google.Apis.Drive.v3" Version="1.75.0.4192" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3967.48" />
     <PackageReference Include="ManagedNativeWifi" Version="3.0.2" />
+    <PackageReference Include="QRCoder" Version="1.9.0" GeneratePathProperty="true" />
+    <None Include="$(PkgQRCoder)\LICENSE.txt" Link="licenses\QRCoder.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(PkgQRCoder)\LICENSE.txt')" />
     <PackageReference Include="System.Drawing.Common" Version="10.0.8" />
   </ItemGroup>
 
@@ -177,8 +179,6 @@
 
   <ItemGroup>
     <Folder Include="Data\images\" />
-    <EmbeddedResource Include="Frontend\web-scripts\steam-connect.js" LogicalName="Doorpi.SteamConnect.js" />
-    <EmbeddedResource Include="Frontend\web-scripts\steam-connect.css" LogicalName="Doorpi.SteamConnect.css" />
     <EmbeddedResource Include="Frontend\web-scripts\steamgrid-connect.js" LogicalName="Doorpi.SteamGridConnect.js" />
   </ItemGroup>
 

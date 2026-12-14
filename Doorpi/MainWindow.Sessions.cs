@@ -31,6 +31,10 @@ namespace Doorpi
             public int LastCheckpointElapsedMinutes;
             public long LastCheckpointElapsedSeconds;
             public string PlaytimeSessionId = "";
+            public PlaytimeIdentity? PlaytimeIdentity;
+            public long PlaytimeStartTicks;
+            public string PlaytimeOwner = "";
+            public long PlaytimeGeneration;
             public CancellationTokenSource? LaunchMonitorCts;
             public bool FocusFallbackPromptVisible;
             public DateTime LastFocusFallbackPromptUtc = DateTime.MinValue;

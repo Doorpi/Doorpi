@@ -9,6 +9,35 @@ namespace Doorpi
     public class GameModel
     {
         internal string HistoryEntryId { get; set; } = "";
+        // Independent of the editable display name and of the library slot.
+        // A replacement target starts a fresh record even when its shortcut is unchanged.
+        public string StatisticsKey { get; set; } = "";
+        public string StatisticsTarget { get; set; } = "";
+        public string StatisticsDigest { get; set; } = "";
+        internal string? ReplacementDigest { get; set; }
+        internal string EvidenceKey => !string.IsNullOrWhiteSpace(StatisticsKey) ? StatisticsKey : Id;
+        public string OriginalCatalogTitle { get; set; } = "";
+        internal string CatalogTitle => string.IsNullOrWhiteSpace(OriginalCatalogTitle) ? Name : OriginalCatalogTitle;
+        internal bool TargetIsCurrent => string.IsNullOrEmpty(StatisticsTarget) || StatisticsTarget == TargetFingerprint();
+        internal string LaunchTarget => !string.IsNullOrWhiteSpace(LaunchCommand) ? LaunchCommand.Trim() :
+            !string.IsNullOrWhiteSpace(LaunchUrl) ? LaunchUrl.Trim() : Path;
+        internal string TargetFingerprint()
+        {
+            string target = !string.IsNullOrWhiteSpace(LaunchCommand) ? LaunchCommand :
+                !string.IsNullOrWhiteSpace(LaunchUrl) ? LaunchUrl : Path;
+            if (IsEmulated) target = string.Join('\u001f', EmulatorId, RomPath, target);
+            return string.IsNullOrWhiteSpace(target) ? "" :
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(target.Trim().ToUpperInvariant())));
+        }
+        internal void StartNewStatistics()
+        {
+            StatisticsKey = Guid.NewGuid().ToString("N");
+            StatisticsTarget = TargetFingerprint();
+            StatisticsDigest = "";
+            OriginalCatalogTitle = System.IO.Path.GetFileNameWithoutExtension(IsEmulated ? RomPath : LaunchTarget.Trim('"'));
+            TotalPlaytimeMinutes = LastSessionMinutes = 0;
+            LastPlayed = DateTime.MinValue;
+        }
         public string Id { get; set; } = "";
         public long IgdbId { get; set; }
         public bool CatalogLookupHandled { get; set; }
@@ -67,6 +96,8 @@ namespace Doorpi
         public bool CatalogReviewDeferred { get; set; }
         public bool CatalogLookupHandled { get; set; }
         public string LibraryGameKey { get; set; } = "";
+        public string OriginalCatalogTitle { get; set; } = "";
+        public string StatisticsKey { get; set; } = "";
         public string Id { get; set; } = "";
         public int SteamAppId { get; set; }
         public long IgdbId { get; set; }

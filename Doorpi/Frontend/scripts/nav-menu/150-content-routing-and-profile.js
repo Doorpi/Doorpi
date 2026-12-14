@@ -120,23 +120,64 @@
     }
 
     function _profileLibraryRanking(games) {
-        // Reconcile each game first, then sum the unique games for the profile.
-        const gameTotals = new Map();
-        const identities = new Map();
-        const nameKey = item => String(item.Name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
-        const steamId = item => Number(item.SteamAppId) || Number(String(item.LaunchUrl || '').match(/^steam:\/\/(?:run|rungameid)\/(\d+)/i)?.[1]) || 0;
-        for (const item of [...(_menuData.history || []), ...games]) if (steamId(item)) {
-            const key = nameKey(item), id = steamId(item);
-            identities.set(key, identities.has(key) && identities.get(key) !== id ? null : id);
+        // Mirror the host's catalog identities. Display names may change freely.
+        const history = (_menuData.history || []).filter(item => item?.Name);
+        const items = [...history, ...games.filter(item => item?.Name)];
+        const gameTotals = new Map(), links = new Map(), byHistory = new Map(), legacyMinutes = new Map();
+        const steamForIgdb = new Map();
+        const historySet = new Set(history);
+        // A shortcut can outlive its executable. Prefer the statistics generation to the slot.
+        const localId = item => item.StatisticsKey || item.LibraryGameKey || item.Id;
+        function steamId(item) {
+            if (item.SteamAppId > 0) return Number(item.SteamAppId);
+            if (item.EmulatorId || item.RomPath || item.Source?.toLowerCase() === 'emulator') return 0;
+            const command = String(item.LaunchCommand || '').trim() || item.LaunchUrl || '';
+            const app = Number(command.match(/^steam:\/\/(?:run|rungameid)\/(\d+)(?:\/|$)/i)?.[1]) || 0;
+            const local = Number(item.LocalSteamAppId) || 0;
+            return app && local && app !== local ? 0 : app || local;
         }
-        for (const item of [...(_menuData.history || []), ...games]) {
-            if (!item?.Name || !(Number(item.TotalPlaytimeMinutes) >= 1)) continue;
-            const id = steamId(item) || identities.get(nameKey(item));
-            const key = id ? `steam:${id}` : `name:${nameKey(item)}`;
+        function catalogKey(item) {
+            const steam = steamId(item);
+            if (steam > 0) return 'steam:' + steam;
+            return item.IgdbId > 0 ? steamForIgdb.get(item.IgdbId) || 'igdb:' + item.IgdbId : '';
+        }
+        const legacyName = item => String(item.Name).trim().toLowerCase();
+        const target = item => item.RomPath || item.LaunchCommand || item.LaunchUrl || item.Path;
+        function record(map, id, key) {
+            if (id && key) map.set(id, map.has(id) && map.get(id) !== key ? null : key);
+        }
+        // Only a host record carrying both IDs can connect catalogs. Ambiguous editions stay apart.
+        for (const item of items) {
+            const steam = steamId(item);
+            if (item.IgdbId > 0 && steam > 0) record(steamForIgdb, item.IgdbId, 'steam:' + steam);
+        }
+        for (const item of items) {
+            const key = catalogKey(item);
+            record(links, localId(item), key);
+            if (key && !localId(item) && !target(item)) {
+                const name = legacyName(item);
+                legacyMinutes.set(name,Math.max(legacyMinutes.get(name) || 0,Number(item.TotalPlaytimeMinutes) || 0));
+            }
+        }
+        function identity(item) {
+            const key = catalogKey(item), id = localId(item);
+            if (key || links.get(id)) return key || links.get(id);
+            if (id) return 'local:' + id;
+            if (target(item)) return 'path:' + String(target(item)).toLowerCase();
+            // An old unkeyed shadow may be suppressed, but its minutes never become Steam minutes.
+            const name = legacyName(item);
+            return legacyMinutes.get(name) >= item.TotalPlaytimeMinutes ? '' : 'name:' + name;
+        }
+        for (const item of items) {
+            const key = identity(item);
+            if (!key) continue;
+            if (historySet.has(item) && (!byHistory.has(key) || item.LibraryGameKey && !byHistory.get(key).LibraryGameKey))
+                byHistory.set(key,item);
+            if (!(Number(item.TotalPlaytimeMinutes) >= 1)) continue;
             const previous = gameTotals.get(key);
-            if (!previous || Number(item.TotalPlaytimeMinutes) > Number(previous.TotalPlaytimeMinutes)) gameTotals.set(key, item);
+            if (!previous || Number(item.TotalPlaytimeMinutes) > Number(previous.TotalPlaytimeMinutes)) gameTotals.set(key,item);
         }
-        return {gameTotals, identities, steamId, nameKey};
+        return {gameTotals,identity,byHistory};
     }
 
     function _renderProfile(body) {
@@ -154,7 +195,7 @@
         }
         const prof = _menuData.user || {};
         const games = _menuData.games || [];
-        const {gameTotals, identities, steamId, nameKey} = _profileLibraryRanking(games);
+        const {gameTotals, identity, byHistory} = _profileLibraryRanking(games);
         const gameHistory = [...gameTotals.values()];
         const mediaHistory = (_menuData.mediaHistory || []).filter(item => item?.ContentTitle && !item.PermanentlyExcluded && Number(item.TotalPlaybackSeconds) >= 1);
         const mediaApps = _menuData.media || [];
@@ -181,12 +222,15 @@
             const library = new Map(gameTotals);
             for (const item of [...games,...(_menuData.history || [])]) {
                 if (!item?.Name) continue;
-                const id = steamId(item) || identities.get(nameKey(item));
-                const key = id ? 'steam:'+id : 'name:'+nameKey(item);
+                const key = identity(item);
+                if (!key) continue;
                 const entry = library.get(key);
                 if (!entry) library.set(key,item);
                 else if ((Date.parse(item.LastPlayed)||0) > (Date.parse(entry.LastPlayed)||0))
                     library.set(key,{...entry,LastPlayed:item.LastPlayed});
+            }
+            for (const [key,item] of library) {
+                if (byHistory.has(key)) library.set(key,{...item,profileHistory:byHistory.get(key)});
             }
             _renderProfileGames(body,library,fmtSeconds,entry);
             return;

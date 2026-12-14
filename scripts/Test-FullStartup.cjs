@@ -160,6 +160,24 @@ async function connect(url){
   await evaluate("DoorpiSocialUi.back()");
   assert.deepEqual(await evaluate("[testMessages.at(-1).action,DoorpiSocialUi.isOpen()]"),['catalogClose',false]);
   console.log('PASS unplayed game review outside account settings displays IDs and cancels without saving');
+  await evaluate(`testHost({type:'catalogOpen',review:'numbered',games:[{name:'Guitar Hero III',minutes:30},{name:'YARC Launcher'}]});
+    window.reviewArrow = key => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Arrow'+key,bubbles:true,cancelable:true}));
+    reviewArrow('Right');reviewArrow('Right');`);
+  assert.ok(await evaluate("document.activeElement.matches('.doorpi-social-review form button')"));
+  await evaluate(`reviewArrow('Left');reviewArrow('Left');reviewArrow('Down');reviewArrow('Right')`);
+  assert.deepEqual(await evaluate("[testMessages.at(-1).index,document.activeElement.value]"),[1,'YARC Launcher']);
+  await evaluate("reviewArrow('Down');DoorpiSocialUi.activate();DoorpiSocialUi.back()");
+  assert.deepEqual(await evaluate("[document.activeElement.textContent,testMessages.at(-1).action]"),['Jogo indisponível','catalogSearch']);
+  await evaluate("DoorpiSocialUi.activate();DoorpiSocialUi.activate()");
+  assert.deepEqual(await evaluate("[testMessages.at(-1).action,testMessages.at(-1).index]"),['catalogUnavailable',1]);
+  await evaluate(`testHost({type:'catalogSaved',review:'numbered',index:1,error:''});
+    testHost({type:'catalogMatches',review:'numbered',request:testMessages.at(-1).request,index:0,matches:[
+        {id:2671,name:'Guitar Hero III: Legends of Rock',year:2007,platforms:['PC (Microsoft Windows)']}]});
+    reviewArrow('Right');DoorpiSocialUi.activate();DoorpiSocialUi.back();`);
+  assert.ok(await evaluate("document.activeElement.matches('.doorpi-social-match') && !document.querySelector('[data-confirm-match]')"));
+  await evaluate("reviewArrow('Left');DoorpiSocialUi.back();delete window.reviewArrow");
+  assert.equal(await evaluate("DoorpiSocialUi.isOpen()"),false);
+  console.log('PASS IGDB two-column controls, dismissal confirmation, cancellation and focus recovery');
   const quickPanelFrameMs = await evaluate(`(async () => {
    window.isDoorpiStableHomeState = () => true;
    window.quickStart = testMessages.length;
@@ -563,7 +581,7 @@ async function connect(url){
   for(let i=0;i<3;i++) await nav('ArrowUp');
   await nav('Enter');
   assert.equal(await focused(),'google');
-  assert.equal(await evaluate("document.querySelector('[data-open-page=sync] small').textContent"),'Doorpi Social (em breve), Google Drive e Steam');
+  assert.equal(await evaluate("document.querySelector('[data-open-page=sync] small').textContent"),'Google Drive, Steam e RetroAchievements');
   assert.deepEqual(await evaluate(`(()=>{
     const row=document.getElementById('navDoorpiSocial');
     return [!!row,row.disabled,row.tabIndex,row.querySelector('.account-soon')?.textContent];

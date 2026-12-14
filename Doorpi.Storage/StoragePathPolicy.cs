@@ -15,7 +15,8 @@ public sealed class StoragePathPolicy
     };
     private static readonly HashSet<string> UserDocuments = new(DataDocuments, StringComparer.OrdinalIgnoreCase)
     {
-        "social-session.json", "game-history-reconciliation.json", "local-trophy-observations.json", "profile-sync-state.json", "profile-sync-base.json", "profile-sync-pending-remote.json", "profile-sync-verification.json",
+        "social-session.json", "retro-achievements.json", "retro-local.json", "retro-art.json", "steam-session.json", "steam-import-stage.json",
+        "game-history-reconciliation.json", "local-trophy-observations.json", "profile-sync-state.json", "profile-sync-base.json", "profile-sync-pending-remote.json", "profile-sync-verification.json",
         "profile-sync-operation.json", "steam-account.json", "steam-games.json", "steam-achievements.json", "steam-credentials.json", "steam-connection.json", "steam-sync-operation.json", "steam-refresh-queue.json", "doorpi-local-trophies.json", "local-steam-catalogs.json", "trophy-game-order.json", "local-steam-scan-v1.json", "steam-cache-recovery.json"
     };
     private static readonly HashSet<string> UpdateDocuments = new(StringComparer.OrdinalIgnoreCase)

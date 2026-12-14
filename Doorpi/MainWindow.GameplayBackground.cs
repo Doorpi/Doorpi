@@ -18,6 +18,7 @@ public partial class MainWindow
         public string UserId { get; set; } = "";
         public string GameId { get; set; } = "";
         public string GameName { get; set; } = "";
+        public PlaytimeIdentity? Identity { get; set; }
         public DateTime ConfirmedStartedUtc { get; set; }
         public DateTime LastSnapshotUtc { get; set; }
         public long AccumulatedSeconds { get; set; }
@@ -216,10 +217,21 @@ public partial class MainWindow
         return true;
     }
 
+    private sealed record PlaytimeIdentity(string Key, string LibraryId, string Target, int AppId, long IgdbId)
+    {
+        public bool Matches(GameModel game) => Key == game.EvidenceKey && LibraryId == game.Id &&
+            Target == game.TargetFingerprint() && (AppId == 0 || Social.SocialSnapshot.SteamId(game) == AppId) &&
+            (IgdbId == 0 || IgdbId == game.IgdbId);
+    }
+
+    private static long SessionElapsed(GameWindowSession session) => Math.Max(session.LastCheckpointElapsedSeconds,
+        (long)Stopwatch.GetElapsedTime(session.PlaytimeStartTicks).TotalSeconds);
+
     private void ConfirmActiveSessionClock()
     {
         string gameId;
-        string gameName;
+        string owner = currentUserId;
+        long generation = _themeProfileGeneration;
         lock (_sessionPlaytimeLock)
         {
             GameWindowSession session = EnsureGameSession();
@@ -230,10 +242,20 @@ public partial class MainWindow
             }
 
             gameId = session.ActiveGameId;
-            gameName = session.ActiveGameName;
         }
 
-        long initialPlaytime = ResolveInitialPlaytimeMinutes(gameId, gameName);
+        GameModel? game;
+        try
+        {
+            game = LoadGames().SingleOrDefault(g => string.Equals(g.LaunchUrl, gameId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(g.Path, gameId, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or JsonException)
+        {
+            Debug.WriteLine("[Playtime] Não foi possível identificar uma entrada única para a sessão.");
+            return;
+        }
+        if (!IsCurrentSession(owner, generation)) return;
         lock (_sessionPlaytimeLock)
         {
             GameWindowSession session = EnsureGameSession();
@@ -244,7 +266,12 @@ public partial class MainWindow
             }
 
             session.StartedUtc = DateTime.UtcNow;
-            session.InitialPlaytimeMinutes = initialPlaytime;
+            session.PlaytimeStartTicks = Stopwatch.GetTimestamp();
+            session.PlaytimeOwner = owner;
+            session.PlaytimeGeneration = generation;
+            session.InitialPlaytimeMinutes = Math.Max(0, game?.TotalPlaytimeMinutes ?? 0);
+            session.PlaytimeIdentity = game == null ? null : new(game.EvidenceKey, game.Id,
+                game.TargetFingerprint(), Social.SocialSnapshot.SteamId(game), game.IgdbId);
             session.LastCheckpointElapsedMinutes = 0;
             session.LastCheckpointElapsedSeconds = 0;
             session.PlaytimeSessionId = Guid.NewGuid().ToString("N");
@@ -266,23 +293,6 @@ public partial class MainWindow
         PersistActiveSessionJournal();
     }
 
-    private long ResolveInitialPlaytimeMinutes(string gameId, string gameName)
-    {
-        try
-        {
-            GameModel? game = LoadGames().FirstOrDefault(candidate =>
-                string.Equals(candidate.LaunchUrl, gameId, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(candidate.Path, gameId, StringComparison.OrdinalIgnoreCase));
-            if (game != null) return Math.Max(0, game.TotalPlaytimeMinutes);
-
-            string key = NormalizeGameName(gameName);
-            GameHistoryEntry? history = LoadGameHistory().FirstOrDefault(entry =>
-                NormalizeGameName(entry.Name) == key);
-            return Math.Max(0, history?.TotalPlaytimeMinutes ?? 0);
-        }
-        catch { return 0; }
-    }
-
     private void PersistActiveSessionJournal()
     {
         ActiveGameplayJournal? journal;
@@ -297,9 +307,8 @@ public partial class MainWindow
                 return;
             }
 
-            long elapsedSeconds = Math.Max(
-                session.LastCheckpointElapsedSeconds,
-                (long)Math.Floor((DateTime.UtcNow - session.StartedUtc).TotalSeconds));
+            if (session.PlaytimeOwner != currentUserId || session.PlaytimeGeneration != _themeProfileGeneration) return;
+            long elapsedSeconds = SessionElapsed(session);
             session.LastCheckpointElapsedSeconds = elapsedSeconds;
             session.LastCheckpointElapsedMinutes = (int)Math.Min(int.MaxValue, elapsedSeconds / 60);
 
@@ -307,7 +316,8 @@ public partial class MainWindow
             {
                 Generation = Interlocked.Increment(ref _activeGameplayJournalGeneration),
                 SessionId = session.PlaytimeSessionId,
-                UserId = currentUserId,
+                UserId = session.PlaytimeOwner,
+                Identity = session.PlaytimeIdentity,
                 GameId = session.ActiveGameId,
                 GameName = session.ActiveGameName,
                 ConfirmedStartedUtc = session.StartedUtc,
@@ -337,6 +347,8 @@ public partial class MainWindow
         string gameId;
         string gameName;
         long initialPlaytime;
+        PlaytimeIdentity? identity;
+        string sessionId;
         int elapsedMinutes;
         long updatedTotalPlaytimeMinutes = 0;
         int updatedLastSessionMinutes = 0;
@@ -352,9 +364,10 @@ public partial class MainWindow
                 return;
             }
 
-            long elapsedSeconds = Math.Max(
-                session.LastCheckpointElapsedSeconds,
-                (long)Math.Floor((DateTime.UtcNow - session.StartedUtc).TotalSeconds));
+            if (session.PlaytimeOwner != currentUserId || session.PlaytimeGeneration != _themeProfileGeneration) return;
+            long elapsedSeconds = SessionElapsed(session);
+            identity = session.PlaytimeIdentity;
+            sessionId = session.PlaytimeSessionId;
             gameId = session.ActiveGameId;
             gameName = session.ActiveGameName;
             initialPlaytime = Math.Max(0, session.InitialPlaytimeMinutes);
@@ -375,7 +388,7 @@ public partial class MainWindow
                     string.Equals(candidate.LaunchUrl, gameId, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(candidate.Path, gameId, StringComparison.OrdinalIgnoreCase));
 
-                if (game != null)
+                if (game != null && identity?.Matches(game) == true)
                 {
                     long desiredTotal = SaturatingAddPlaytimeMinutes(initialPlaytime, elapsedMinutes);
                     game.TotalPlaytimeMinutes = Math.Max(game.TotalPlaytimeMinutes, desiredTotal);
@@ -388,6 +401,7 @@ public partial class MainWindow
                 else if (!string.IsNullOrWhiteSpace(gameName))
                 {
                     CommitRecoveredOrDeletedSession(
+                        identity, sessionId,
                         gameName,
                         initialPlaytime,
                         elapsedMinutes,
@@ -411,7 +425,10 @@ public partial class MainWindow
         // (trocar de perfil, abrir configurações etc.). O snapshot é debounced
         // e o digest evita reenvios quando nada mudou.
         if (updatedTotalPlaytimeMinutes > 0)
+        {
             ScheduleSocialSync(currentUserId);
+            ScheduleRetroRefresh(currentUserId, _themeProfileGeneration, true);
+        }
 
         DeleteActiveGameplayJournal();
         lock (_sessionPlaytimeLock)
@@ -495,7 +512,8 @@ public partial class MainWindow
                 var game = games.FirstOrDefault(candidate =>
                     string.Equals(candidate.LaunchUrl, journal.GameId, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(candidate.Path, journal.GameId, StringComparison.OrdinalIgnoreCase));
-                if (game != null)
+                if (game != null && (journal.Identity?.Matches(game) ??
+                    (game.Name == journal.GameName && game.TotalPlaytimeMinutes == journal.BaseTotalPlaytimeMinutes)))
                 {
                     long desiredTotal = SaturatingAddPlaytimeMinutes(
                         Math.Max(0, journal.BaseTotalPlaytimeMinutes),
@@ -508,6 +526,7 @@ public partial class MainWindow
                 else if (!string.IsNullOrWhiteSpace(journal.GameName))
                 {
                     CommitRecoveredOrDeletedSession(
+                        journal.Identity, journal.SessionId,
                         journal.GameName,
                         Math.Max(0, journal.BaseTotalPlaytimeMinutes),
                         elapsedMinutes,
@@ -529,18 +548,24 @@ public partial class MainWindow
     }
 
     private void CommitRecoveredOrDeletedSession(
+        PlaytimeIdentity? identity, string sessionId,
         string gameName,
         long initialPlaytime,
         int elapsedMinutes,
         DateTime lastPlayed)
     {
         var history = LoadGameHistory();
-        string key = NormalizeGameName(gameName);
-        var entry = history.FirstOrDefault(item => NormalizeGameName(item.Name) == key);
+        string key = identity?.Key ?? "session-" + sessionId;
+        var entry = history.FirstOrDefault(item =>
+            (item.StatisticsKey.Length > 0 ? item.StatisticsKey : item.LibraryGameKey) == key &&
+            (identity == null || item.SteamAppId == identity.AppId && item.IgdbId == identity.IgdbId));
         if (entry == null)
         {
             entry = new GameHistoryEntry
             {
+                Id = Guid.NewGuid().ToString("N"),
+                StatisticsKey = key,
+                SteamAppId = identity?.AppId ?? 0, IgdbId = identity?.IgdbId ?? 0,
                 Name = gameName,
                 FirstPlayed = lastPlayed
             };

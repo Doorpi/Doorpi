@@ -44,7 +44,12 @@ public partial class MainWindow
                     var catalog = configs.Find(c => c.Id == game.EmulatorId)?.CatalogId ?? "";
                     var match = selected ?? await IdentifyImportedGameAsync(game, catalog, owner, generation).ConfigureAwait(false);
                     if (!Current()) return;
-                    if (pendingScan && LegacyCatalog.NeedsImportCheck(game)) unresolved.Add(game);
+                    // A revisão de identidade também vale para a biblioteca existente.
+                    // Antes ela só era enfileirada ao adicionar um jogo; jogos antigos
+                    // sem IGDB/Steam ficavam criando duplicatas de histórico no sync.
+                    if (LegacyCatalog.NeedsImportCheck(game) &&
+                        (pendingScan || game.TotalPlaytimeMinutes > 0 || game.LastPlayed > DateTime.MinValue))
+                        unresolved.Add(game);
                     if (backfill && match == null && !game.IsPendingArtwork) continue;
                     int app = SocialSnapshot.SteamId(game);
                     await CompleteImportArtworkAsync(owner, generation, game, match, useSteamGrid && game.IsPendingArtwork,
@@ -70,9 +75,11 @@ public partial class MainWindow
             }
             if (pendingScan) await Dispatcher.InvokeAsync(() =>
             {
-                if (!Current()) return;
-                ClearPreparingGameSkeletons();
-                QueueImportReview(unresolved);
+                if (Current()) ClearPreparingGameSkeletons();
+            });
+            if (unresolved.Count > 0) await Dispatcher.InvokeAsync(() =>
+            {
+                if (Current()) QueueImportReview(unresolved);
             });
         }
         catch (Exception ex) { Debug.WriteLine("[Import] " + ex.Message); }

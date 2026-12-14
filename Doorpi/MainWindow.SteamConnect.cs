@@ -1,122 +1,140 @@
+using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Doorpi.Steam;
 using Doorpi.Storage;
-using Microsoft.Web.WebView2.Core;
 
 namespace Doorpi;
 
 public partial class MainWindow
 {
-    private sealed class SteamConnectAttempt(string owner, long generation, long revision)
-    {
-        public string Owner { get; } = owner;
-        public long Generation { get; } = generation;
-        public long Revision { get; } = revision;
-        public string Nonce { get; } = Guid.NewGuid().ToString("N");
-        public CoreWebView2? Core { get; set; }
-        public bool Accepted { get; set; }
-        public Dictionary<string,string> Texts { get; } = new();
-        public string Text(string key) => Texts.GetValueOrDefault(key, key);
-    }
-    private SteamConnectAttempt? _steamConnectAttempt;
-    private readonly HashSet<string> _steamManualKeyFallback = new(StringComparer.OrdinalIgnoreCase);
-    private void EndSteamConnectAttempt(CoreWebView2? core)
-    {
-        var attempt = _steamConnectAttempt;
-        if (attempt == null || (attempt.Core != null && !ReferenceEquals(attempt.Core, core))) return;
-        if (!attempt.Accepted && IsSteamConnectCurrent(attempt))
-        {
-            _steamManualKeyFallback.Add(attempt.Owner);
-            PostProfileSyncMessage(new { type = "steamProfileStatus", profileId = attempt.Owner, busy = false, manualKeyRequired = true,
-                message = "Nenhuma chave foi extraída. Cole sua chave Steam manualmente no campo abaixo ou tente configurar novamente." });
-        }
-        _steamConnectAttempt = null;
-    }
-    private static readonly Lazy<string> SteamConnectScript = new(() => {
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Doorpi.SteamConnect.js") ?? throw new InvalidOperationException("Script Steam indisponível.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    });
-    private static readonly Lazy<string> SteamConnectStyles = new(() => {
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("Doorpi.SteamConnect.css") ?? throw new InvalidOperationException("Estilos Steam indisponíveis.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
-    });
-    private bool IsSteamConnectCurrent(SteamConnectAttempt attempt) => ReferenceEquals(_steamConnectAttempt, attempt)
-        && currentUserId == attempt.Owner && _themeProfileGeneration == attempt.Generation;
+    private static SteamLinkClient SteamLogin => new(SteamHttpClient);
+    private CancellationTokenSource? _steamAuthorization;
+    private CancellationTokenSource? _steamImportCancellation;
+    private SteamLinkClient.Attempt? _steamBrowserLink;
+    // Only the short-lived browser URL is encoded. The verifier stays in the native process.
+    private string? _steamMobileQr;
 
-    private async Task BeginSteamConnectAsync(JsonElement request)
+    private void ClearSteamAuthorization()
     {
-        if (string.IsNullOrWhiteSpace(currentUserId)) return;
-        string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(currentUserId));
-        var attempt = new SteamConnectAttempt(currentUserId, _themeProfileGeneration, StateStorage.GetRevision(Path.Combine(directory, "user.json")));
-        if(request.TryGetProperty("texts",out var texts) && texts.ValueKind == JsonValueKind.Object)
-            foreach(string key in new[]{"export","exporting","identifying","saving","unavailable","captureError","changed","openError","title"})
-                if(texts.TryGetProperty(key,out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is {Length:>0 and <=400} text) attempt.Texts[key]=text;
-        _steamConnectAttempt = attempt;
-        try { await OpenWebViewInlineAsync("https://steamcommunity.com/dev/apikey", appName:attempt.Text("title"), steamConnection:attempt); }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or System.Runtime.InteropServices.COMException)
-        {
-            if (IsSteamConnectCurrent(attempt)) {
-                _steamConnectAttempt = null;
-                PostProfileSyncMessage(new {type="steamProfileStatus",profileId=attempt.Owner,busy=false,manualKeyRequired=true,message=attempt.Text("openError")});
-            }
-        }
+        _steamAuthorization = null;
+        _steamBrowserLink = null;
+        _steamMobileQr = null;
     }
-    private async Task AttachSteamConnectAsync(CoreWebView2 core, SteamConnectAttempt attempt)
+
+    private void ResetSteamProfileSession()
     {
-        if (!IsSteamConnectCurrent(attempt)) return;
-        attempt.Core = core;
-        core.WebMessageReceived += async (_, args) => {
-            string message;
-            try { message = args.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
-            if (message == "doorpi_steam_manual:" + attempt.Nonce && !attempt.Accepted && IsSteamConnectCurrent(attempt)
-                && ReferenceEquals(core, _ytWebView?.CoreWebView2) && SteamConnectionCapture.IsKeyPage(core.Source) && SteamConnectionCapture.IsKeyPage(args.Source))
+        _steamAuthorization?.Cancel();
+        ClearSteamAuthorization();
+        _steamImportCancellation?.Cancel();
+        _steamRefreshTimer.Stop();
+    }
+
+    private static void OpenSteamBrowser(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        { throw new SteamLinkException("unavailable", "Não foi possível abrir o navegador. Confira o navegador padrão e tente novamente."); }
+    }
+
+    private static SteamPersonalAccess PersonalFromClipboard()
+    {
+        try { return new SteamPersonalAccess(System.Windows.Clipboard.GetText().Trim()); }
+        catch (System.Runtime.InteropServices.ExternalException) { throw SteamPersonalAccess.Invalid(); }
+    }
+
+    private async Task BeginSteamConnectAsync(string directory, string owner, long generation, Action<string, bool, string> status,
+        bool standard = false, SteamPersonalAccess? personal = null, bool mobile = false)
+    {
+        if (_steamAuthorization != null)
+        {
+            if (!mobile && _steamMobileQr == null && _steamBrowserLink != null)
+                OpenSteamBrowser(_steamBrowserLink.Url.AbsoluteUri);
+            status("Aguardando confirmação da Steam.", true, "");
+            return;
+        }
+        if (_steamImportGate.CurrentCount == 0)
+        {
+            status("Aguarde a sincronização atual.", true, "");
+            return;
+        }
+        var previous = TryReadSteamSession(directory);
+        var path = SteamProfileStore.SessionPath(directory);
+        long revision = StateStorage.GetRevision(path);
+        string accountPath = Path.Combine(directory, SteamProfileStore.DataNames[0]);
+        long accountRevision = StateStorage.GetRevision(accountPath);
+        using var authorization = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+        var token = authorization.Token;
+        _steamAuthorization = authorization;
+        _steamMobileQr = mobile ? "" : null;
+        bool Current() => IsCurrentSession(owner, generation) && _steamAuthorization == authorization &&
+            StateStorage.GetRevision(path) == revision && StateStorage.GetRevision(accountPath) == accountRevision;
+        SteamSession? unclaimed = null;
+        try
+        {
+            status(mobile ? "Gerando QR Code…" : "Confirme a conta Steam no navegador.", true, "");
+            var attempt = await SteamLogin.StartAsync(token);
+            if (!Current()) throw new OperationCanceledException();
+            _steamBrowserLink = attempt;
+            if (mobile)
             {
-                _steamManualKeyFallback.Add(attempt.Owner);
-                PostProfileSyncMessage(new { type = "steamProfileStatus", profileId = attempt.Owner, busy = false, manualKeyRequired = true, message = "Não foi possível detectar a chave automaticamente. Você pode fechar esta tela e colar a chave manualmente." });
-                return;
+                var png = QRCoder.PngByteQRCodeHelper.GetQRCode(attempt.Url.AbsoluteUri, QRCoder.QRCodeGenerator.ECCLevel.M, 8);
+                _steamMobileQr = Convert.ToBase64String(png);
+                status("Confirme a conta Steam pelo celular.", true, "");
             }
-            if (!message.StartsWith(SteamConnectionCapture.Prefix, StringComparison.Ordinal) || attempt.Accepted || !IsSteamConnectCurrent(attempt)
-                || !ReferenceEquals(core, _ytWebView?.CoreWebView2) || !SteamConnectionCapture.IsKeyPage(core.Source)) return;
-            var capture = SteamConnectionCapture.Parse(args.Source, message, attempt.Nonce);
-            if (capture == null) {
-                core.PostWebMessageAsJson(JsonSerializer.Serialize(new {type="steamConnectResult",nonce=attempt.Nonce,message=attempt.Text("captureError")}));
-                PostProfileSyncMessage(new {type="steamProfileStatus",profileId=attempt.Owner,busy=false,message=attempt.Text("captureError")});
-                return;
+            else OpenSteamBrowser(attempt.Url.AbsoluteUri);
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(3), token);
+                if (!Current()) throw new OperationCanceledException();
+                try { unclaimed = await SteamLogin.PollAsync(attempt, token); }
+                catch (Exception e) when (!token.IsCancellationRequested && (e is HttpRequestException or TaskCanceledException ||
+                    e is SteamLinkException { Code: "unavailable" })) { continue; }
+                if (!Current()) throw new OperationCanceledException();
+                if (unclaimed != null) break;
             }
-            attempt.Accepted = true;
-            _steamManualKeyFallback.Remove(attempt.Owner);
-            string directory = Path.Combine(dataFolder, "users", ProfileSync.GoogleOAuthClient.SafeProfileId(attempt.Owner));
-            try {
-                StateStorage.ExecuteTransaction(() => {
-                    if (!IsSteamConnectCurrent(attempt)) throw new InvalidOperationException("Sessão alterada.");
-                    string path = Path.Combine(directory,"user.json");
-                    long actual = StateStorage.GetRevision(path);
-                    if (actual != attempt.Revision) throw new StorageConflictException(path, attempt.Revision, actual);
-                    SteamProfileStore.SaveConnection(directory, capture.Value.Key, capture.Value.Account);
-                });
-            } catch (Exception ex) when (ex is IOException or InvalidOperationException or System.Security.Cryptography.CryptographicException) {
-                attempt.Accepted = false;
-                core.PostWebMessageAsJson(JsonSerializer.Serialize(new {type="steamConnectResult",nonce=attempt.Nonce,message=attempt.Text("changed")}));
-                PostProfileSyncMessage(new {type="steamProfileStatus",profileId=attempt.Owner,busy=false,message=attempt.Text("changed")});
-                return;
+            if (previous != null && previous.SteamId != unclaimed.SteamId)
+                throw new SteamLinkException("account","Confirme a conta Steam já vinculada a este perfil.");
+            if (standard) unclaimed.Personal = false;
+            if (personal != null)
+            {
+                await personal.VerifyAsync(SteamHttpClient, unclaimed.SteamId, token);
+                if (!Current()) throw new OperationCanceledException();
+                unclaimed.Personal = true;
             }
-            // Persist before returning. Imported public data can finish afterwards.
-            CloseYouTubeInline();
-            if (currentUserId != attempt.Owner || _themeProfileGeneration != attempt.Generation) return;
-            using var request = JsonDocument.Parse(JsonSerializer.Serialize(new {account=capture.Value.Account}));
-            await TryHandleSteamProfileMessageAsync("steamImport",request.RootElement);
-        };
-        string script = "(()=>{const copy="+JsonSerializer.Serialize(attempt.Texts)+";const nonce="+JsonSerializer.Serialize(attempt.Nonce)+";const styles="+JsonSerializer.Serialize(SteamConnectStyles.Value)+";\n"+SteamConnectScript.Value+"\n})();";
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
-        // Also install after real DOM readiness: authentication redirects and a
-        // restored document can bypass the document-created presentation path.
-        core.DOMContentLoaded += async (_, _) => {
-            if (!IsSteamConnectCurrent(attempt) || !SteamConnectionCapture.IsKeyPage(core.Source)) return;
-            try { await core.ExecuteScriptAsync(script); }
-            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
-        };
+            SteamProfileStore.SaveSession(directory, unclaimed, revision, accountRevision, personal);
+            unclaimed = null;
+        }
+        catch (OperationCanceledException) when (_steamAuthorization != authorization || !IsCurrentSession(owner, generation))
+        { return; }
+        catch (OperationCanceledException)
+        { throw new SteamLinkException("expired", "O prazo para confirmar a conta terminou. Entre novamente."); }
+        finally
+        {
+            if (unclaimed != null) _ = RevokeSteamAsync(unclaimed);
+            if (_steamAuthorization == authorization) ClearSteamAuthorization();
+        }
+        if (!IsCurrentSession(owner, generation)) return;
+        // The external page and the menu can both close without cancelling this task.
+        await TryHandleSteamProfileMessageAsync("steamImport", JsonSerializer.SerializeToElement(new { profileId = owner }));
+    }
+
+    private static async Task<bool> RevokeSteamAsync(SteamSession session)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try { await SteamLogin.DisconnectAsync(session, timeout.Token); return true; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return false; }
+    }
+
+    private static SteamSession? TryReadSteamSession(string directory)
+    {
+        try { return SteamProfileStore.ReadSession(directory); }
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or FormatException or JsonException)
+        {
+            Debug.WriteLine("[Steam] Vínculo local ilegível. Entre novamente.");
+            return null;
+        }
     }
 }
