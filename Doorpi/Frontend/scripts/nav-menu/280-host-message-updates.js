@@ -7,7 +7,8 @@
                     _acceptSteamPresentation(data);
                     if (!data.silent) window._refreshSteamAccountUi?.(data);
                 }
-                if (data.type === 'doorpiTrophiesChanged' && data.profileId === _steamProfileView.profileId) {
+                if (data.type === 'doorpiTrophiesChanged' &&
+                    data.profileId === (_steamProfileView.profileId || window._doorpiCurrentUserId)) {
                     postToHost?.({action:'steamProfileStatus',silent:true,openApp:Number.isInteger(_steamAchievementGame) ? _steamAchievementGame : 0});
                 }
                 if (data.type === 'retroTrophyItems') _acceptRetroTrophyItems(data);

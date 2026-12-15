@@ -138,6 +138,7 @@ public partial class MainWindow
         if (link == null) _retroSchedule++;
         _pendingRetro = null;
         PublishTrophyChange(owner);
+        if (op is "complete" or "unlink") ScheduleCredentialSync(owner, delayMs: 250);
         return (link?.Collection, null);
     }
 }

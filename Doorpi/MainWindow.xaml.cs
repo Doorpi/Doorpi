@@ -2016,6 +2016,7 @@ namespace Doorpi
             }
             if (string.IsNullOrWhiteSpace(profile.Id)) profile.Id = MakeUserId(profile.Name);
             ResetCatalogReview();
+            CancelScheduledCredentialSync();
             _socialSignIn?.Cancel();
             currentUserId = profile.Id;
             Interlocked.Increment(ref _themeProfileGeneration);
@@ -2059,6 +2060,7 @@ namespace Doorpi
             if (startSessionTasks)
             {
                 ScheduleProfileSync(profile.Id, notifyFailure: true, delayMs: 150);
+                ScheduleCredentialSync(profile.Id, delayMs: 250, forcePull: true);
             }
             DurableFileStore.WriteAllText(currentUserFile, currentUserId, keepBackup: true);
         }
@@ -2854,6 +2856,7 @@ namespace Doorpi
         private void ResetCurrentUserContext()
         {
             ResetCatalogReview();
+            CancelScheduledCredentialSync();
             _socialSignIn?.Cancel();
             Interlocked.Increment(ref _themeProfileGeneration);
             ResetRetroSession();
@@ -2948,19 +2951,27 @@ namespace Doorpi
 
                 if (userToRemove != null)
                 {
-                    await DeleteWebViewProfilesForOwnerAsync(userToRemove.Id).ConfigureAwait(false);
-                    users.RemoveAll(u => string.Equals(u.Id, userToRemove.Id, StringComparison.OrdinalIgnoreCase));
-                    SaveUserProfiles(users);
-
+                    CancelScheduledCredentialSync();
+                    await _credentialSyncGate.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        ForceDeleteDirectory(Path.Combine(dataFolder, "users", userToRemove.Id));
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine($"Erro ao deletar pasta do usuÃ¡rio: {ex.Message}");
-                    }
+                        await DeleteWebViewProfilesForOwnerAsync(userToRemove.Id).ConfigureAwait(false);
+                        users.RemoveAll(u => string.Equals(u.Id, userToRemove.Id, StringComparison.OrdinalIgnoreCase));
+                        SaveUserProfiles(users);
 
+                        try
+                        {
+                            ForceDeleteDirectory(Path.Combine(dataFolder, "users", userToRemove.Id));
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.WriteLine($"Erro ao deletar pasta do usuÃ¡rio: {ex.Message}");
+                        }
+                    }
+                    finally
+                    {
+                        _credentialSyncGate.Release();
+                    }
                 }
 
                 ResetCurrentUserContext();

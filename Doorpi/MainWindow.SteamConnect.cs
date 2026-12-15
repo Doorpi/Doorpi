@@ -106,6 +106,7 @@ public partial class MainWindow
             }
             SteamProfileStore.SaveSession(directory, unclaimed, revision, accountRevision, personal);
             unclaimed = null;
+            ScheduleCredentialSync(owner, delayMs: 250);
         }
         catch (OperationCanceledException) when (_steamAuthorization != authorization || !IsCurrentSession(owner, generation))
         { return; }

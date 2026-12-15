@@ -228,6 +228,8 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
 .doorpi-social-confirm-box button.doorpi-social-primary {
     background:#a5d7f1; color:#122536; font-weight:650; border-color:transparent;
 }
+.doorpi-social-match.is-weak { border-color:#f0a94b66; }
+.doorpi-social-match .doorpi-social-weak { color:#ffd9a8; font-weight:600; }
 .doorpi-social-panel .doorpi-social-match { min-height:76px; padding:8px 14px; }
 .doorpi-social-match img { width:48px; }
 @media(max-width:700px) {

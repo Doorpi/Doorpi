@@ -98,6 +98,8 @@ public static partial class SteamProfileStore
     }
 
     internal static string SessionPath(string directory) => Path.Combine(directory, "steam-session.json");
+    internal static bool HasExpiredSessionMarker(string directory) =>
+        StateStorage.Exists(SessionPath(directory)) && StateStorage.ReadAllText(SessionPath(directory)) == "null";
     internal static bool HasSession(string directory) => StateStorage.Exists(SessionPath(directory))
         ? StateStorage.ReadAllText(SessionPath(directory)) != "null" : LegacySession(directory) != null;
 
@@ -198,5 +200,66 @@ public static partial class SteamProfileStore
             changes.Remove(Path.Combine(directory, "steam-import-stage.json"));
         }
         StateStorage.WriteBatchIfRevision(changes, new Dictionary<string, long> { [SessionPath(directory)] = revision });
+    }
+
+    internal static string PersonalAccount(string directory)
+    {
+        string legacy = LegacyAccount(directory);
+        if (SteamLinkClient.ValidSteamId(legacy)) return legacy;
+        return Read(directory)?.SteamId ?? "";
+    }
+
+    // Applies a credential that came from the user's cloud vault. It never
+    // touches game data or an import in progress, and it refuses to replace a
+    // different account that already owns local history.
+    internal static void ApplySynced(string directory, string steamId, string? sessionToken, string? personalKey,
+        bool removeSession, bool removePersonal, IReadOnlyDictionary<string, long> expectedRevisions,
+        bool? personalMode = null)
+    {
+        if (!SteamLinkClient.ValidSteamId(steamId))
+            throw new InvalidDataException("Conta Steam sincronizada inválida.");
+        var current = Read(directory);
+        if (current != null && current.SteamId != steamId && current.Games.Count != 0)
+            throw new SteamLinkException("account",
+                "Este perfil já tem dados de outra conta Steam. Entre com a conta original ou crie outro perfil no Doorpi.");
+
+        var writes = new Dictionary<string, string?>();
+        string sessionPath = SessionPath(directory);
+        if (removeSession)
+        {
+            writes[sessionPath] = null;
+            writes[sessionPath + ".bak"] = null;
+        }
+        else if (sessionToken != null || personalKey != null)
+        {
+            if (sessionToken != null && !SteamLinkClient.ValidToken(sessionToken))
+                throw new InvalidDataException("Token Steam sincronizado inválido.");
+            bool effectivePersonal = personalKey != null && (sessionToken == null || (personalMode ?? true));
+            var session = new SteamSession(steamId, sessionToken ?? "") { Personal = effectivePersonal };
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(session);
+            try
+            {
+                writes[sessionPath] = JsonSerializer.Serialize(Convert.ToBase64String(
+                    ProtectedData.Protect(bytes, Entropy(directory), DataProtectionScope.CurrentUser)));
+                writes[sessionPath + ".bak"] = null;
+            }
+            finally { CryptographicOperations.ZeroMemory(bytes); }
+        }
+
+        if (personalKey != null)
+        {
+            writes[PersonalPath(directory)] = new SteamPersonalAccess(personalKey).Protect(directory);
+            writes[PersonalPath(directory) + ".bak"] = null;
+            writes[ConnectedPath(directory)] = JsonSerializer.Serialize(steamId);
+        }
+        else if (removePersonal)
+        {
+            writes[PersonalPath(directory)] = null;
+            writes[PersonalPath(directory) + ".bak"] = null;
+            writes[ConnectedPath(directory)] = null;
+        }
+
+        if (writes.Count == 0) return;
+        StateStorage.ExecuteTransaction(() => StateStorage.WriteBatchIfRevision(writes, expectedRevisions));
     }
 }

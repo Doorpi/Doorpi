@@ -327,6 +327,19 @@ Check(Review(guitarHero,"Guitar Hero II","Guitar Hero III").Count == 0 &&
     Review(guitarHero,"Guitar Hero III (2019)","Guitar Hero III").Count == 0 &&
     Review(guitarHero,"Guitar Hero III","Guitar Hero III","Nintendo Switch",true).Count == 0 &&
     Review(guitarHero,"Marvel Rivals","Guitar Hero III").Count == 0, "Typed text cannot substitute a different game");
+var yarg = new[] {
+    new IgdbGame(191429,"YARG",null,[],2021,["PC (Microsoft Windows)"]),
+    new IgdbGame(191430,"YARG 2",null,[],2024,["PC (Microsoft Windows)"])};
+Check(Review(yarg,"YARC Launcher","YARG").Count == 0,
+    "The strict history guard still rejects a typed title that does not match the record");
+Check(IgdbRanking.ReviewFallback(yarg,["YARG"],"PC (Microsoft Windows)",0).First().Id == 191429,
+    "An explicit search trusts the typed title over the stored record name");
+var platformHint = new[] {
+    new IgdbGame(1,"YARG",null,[],2021,["PlayStation 2"]),
+    new IgdbGame(2,"YARG",null,[],2021,["PC (Microsoft Windows)"])};
+var hinted = IgdbRanking.ReviewFallback(platformHint,["YARG"],"PC (Microsoft Windows)",0);
+Check(hinted.First().Id == 2 && hinted.Any(g => g.Id == 1),
+    "Platform only orders an explicit search; it never excludes the other results");
 var skippedFolder = Path.Combine(root,"Data","users","skip-review");
 var skippedLibrary = Path.Combine(skippedFolder,"games.json");
 var skippedHistory = Path.Combine(skippedFolder,"game-history.json");
