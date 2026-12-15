@@ -199,7 +199,7 @@
         const gameHistory = [...gameTotals.values()];
         const mediaHistory = (_menuData.mediaHistory || []).filter(item => item?.ContentTitle && !item.PermanentlyExcluded && Number(item.TotalPlaybackSeconds) >= 1);
         const mediaApps = _menuData.media || [];
-        const tab = ['gaming', 'film-series', 'streaming', 'music'].includes(_profileSubView) ? _profileSubView : 'overview';
+        const tab = ['gaming', 'film-series', 'streaming', 'music', 'catalog'].includes(_profileSubView) ? _profileSubView : 'overview';
         const trackingEnabled = prof.ApplicationHistoryEnabled !== false && prof.applicationHistoryEnabled !== false;
 
         const fmtSeconds = value => {
@@ -218,6 +218,10 @@
             }
             return fmtSeconds([...minutes.values()].reduce((sum,value)=>sum+value,0)*60);
         };
+        if (_profileSubView === 'catalog') {
+            _renderProfileCatalog(body, gameTotals, fmtSeconds, entry);
+            return;
+        }
         if (_profileSubView === 'gaming') {
             const library = new Map(gameTotals);
             for (const item of [...games,...(_menuData.history || [])]) {
@@ -538,7 +542,8 @@
             ['gaming', _t('navGames','Jogos')],
             ['film-series', _t('navFilmsSeries','Filmes e séries')],
             ['streaming', _t('navStreamingVideos','Ao vivo e vídeos')],
-            ['music', _t('navMusic','Música')]
+            ['music', _t('navMusic','Música')],
+            ['catalog', _t('navIgdbLinks','Vínculos IGDB')]
         ];
         if ((entry === 'cards' || entry === 'standard') && tab === 'overview') {
             _renderProfileCards(body, tabs, gameTotals, fmtSeconds, rows, [

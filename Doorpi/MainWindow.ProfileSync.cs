@@ -954,14 +954,12 @@ public partial class MainWindow
                     LibraryGameKey = old?.LibraryGameKey ?? "",
                     OriginalCatalogTitle = old?.OriginalCatalogTitle ?? game.Name,
                     StatisticsKey = old?.StatisticsKey ?? (game.GameKey.StartsWith("local:", StringComparison.Ordinal) ? game.GameKey : ""),
-                    IgdbId = game.SteamAppId > 0 ? old?.IgdbId ?? 0 : game.IgdbId,
-                    CatalogLookupHandled = old?.CatalogLookupHandled ?? false,
-                    CatalogReviewDeferred = old?.CatalogReviewDeferred ?? false,
+                    IgdbId = game.SteamAppId > 0 ? old?.IgdbId ?? 0 : (game.IgdbId > 0 ? game.IgdbId : old?.IgdbId ?? 0),
+                    CatalogLookupHandled = old?.CatalogLookupHandled ?? (game.IgdbId > 0 || game.SteamAppId > 0),
+                    CatalogReviewDeferred = game.IgdbId > 0 || game.SteamAppId > 0 ? false : (old?.CatalogReviewDeferred ?? false),
                     Name = game.Name,
                     SteamAppId = game.SteamAppId > 0 ? game.SteamAppId : old?.SteamAppId ?? 0,
-                    TotalPlaytimeMinutes = game.SteamAppId > 0 || game.IgdbId > 0 || old?.SteamAppId > 0
-                        ? Math.Max(Math.Max(0, game.TotalPlaytimeSeconds / 60), old?.TotalPlaytimeMinutes ?? 0)
-                        : Math.Max(0, game.TotalPlaytimeSeconds / 60),
+                    TotalPlaytimeMinutes = Math.Max(0, game.TotalPlaytimeSeconds / 60),
                     LastSessionMinutes = Math.Max(0, game.LastSessionSeconds / 60),
                     FirstPlayed = game.FirstPlayedUtc?.LocalDateTime ?? DateTime.MinValue,
                     LastPlayed = game.LastPlayedUtc?.LocalDateTime ?? DateTime.MinValue,
@@ -1087,6 +1085,17 @@ public partial class MainWindow
                 foreach (var write in Doorpi.Steam.SteamProfileStore.BuildWrites(profileDirectory, appliedSteam)) writes[write.Key] = write.Value;
             }
 
+            var repairedIncomingPlaytime = PlaytimeCorruptionRepair.RepairIncomingCloudHistoryOnce(
+                dataFolder,
+                profileId,
+                ProfileSyncSerializer.ComputeContentHash(remote),
+                appliedHistory,
+                profile.DateCreated,
+                writes,
+                expectedRevisions);
+            if (repairedIncomingPlaytime.Count > 0)
+                writes[historyPath] = JsonSerializer.Serialize(appliedHistory, IndentedJsonOptions);
+
             var appliedControls = GetCloudControlConfigurationSnapshot(controls);
             CloudProfileV1 appliedSnapshot = ProfileSyncSnapshotFactory.Create(
                 profile, appliedHistory, deviceId, DateTimeOffset.UtcNow,
@@ -1109,6 +1118,7 @@ public partial class MainWindow
                         || entry.HistoryHorizontalImageUrl != (remoteGame?.HistoryHorizontalImageUrl ?? "")
                         || entry.ProfileBannerImageUrl != (remoteGame?.ProfileBannerImageUrl ?? "");
                 }));
+            uploadPreservedSteamData |= repairedIncomingPlaytime.Count > 0;
             uploadPreservedSteamData |= ProfileSyncEngine.CatalogFingerprint(appliedSnapshot.TrophyCatalogs)!=ProfileSyncEngine.CatalogFingerprint(remote.TrophyCatalogs);
             uploadPreservedSteamData |= appliedSnapshot.PhantomBladeTrophies?.Any(x => remote.PhantomBladeTrophies == null || !remote.PhantomBladeTrophies.TryGetValue(x.Key, out var t) || t != x.Value) == true;
             await ProfileSyncService.ConfirmRemoteAppliedAsync(profileId, appliedSnapshot, result.RemoteRevision,
@@ -1125,6 +1135,8 @@ public partial class MainWindow
                 if (!_interactiveUserSessionStarted) { LoadCurrentUserIntoUI(); return; }
                 webView?.CoreWebView2?.PostWebMessageAsString(JsonSerializer.Serialize(BuildCurrentUserPayload(profile)));
             });
+
+            ReconcileLibraryAndCatalogAfterRemoteApply(profileId);
 
             PostProfileSyncMessage(new
             {

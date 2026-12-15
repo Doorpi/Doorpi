@@ -51,7 +51,7 @@
             });
         }
 
-        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation()) {
+        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation() && !window.DoorpiProfileSync?.isOpen?.()) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
             _currentDirection = null;
             if (primaryJustPressed(buttons, GAMEPAD)) window.DoorpiSocialUi.activate();

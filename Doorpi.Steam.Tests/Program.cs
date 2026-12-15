@@ -475,6 +475,42 @@ Check(dateDiff.Differences.Single(item => item.Path == "games.g.lastPlayedUtc").
     "Play date remained in an unreadable format");
 var oldFormat = new CloudProfileV1 { SchemaVersion = 5 };
 Check(!ProfileSyncSerializer.SerializeProfile(oldFormat).Contains("\"steam\":"), "Old cloud format was polluted with a new empty Steam field");
+
+// Garante que um reparo de horas (204h -> 6h) propague para o Google Drive em
+// vez de voltar para 204h no Math.Max, e que o IgdbId confirmado nunca se perca.
+var repairBase = new CloudProfileV1
+{
+    SchemaVersion = 8, ProfileId = "brother", ProfileName = "Brother",
+    Games = [new CloudGameHistoryEntryV1 { GameKey = "igdb:19565", IgdbId = 19565, Name = "Spider-Man", TotalPlaytimeSeconds = 204 * 3600 }],
+    TotalPlaytimeSeconds = 204 * 3600
+};
+var repairedLocal = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(repairBase))!;
+repairedLocal.Games[0].TotalPlaytimeSeconds = 6 * 3600;
+repairedLocal.TotalPlaytimeSeconds = 6 * 3600;
+var unrepairedRemote = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(repairBase))!;
+var repairMerge = ProfileSyncEngine.MergeThreeWay(repairBase, repairedLocal, unrepairedRemote);
+Check(!repairMerge.HasConflicts && repairMerge.RemoteNeedsUpdate && !repairMerge.LocalNeedsUpdate &&
+    repairMerge.MergedProfile.Games.Single().TotalPlaytimeSeconds == 6 * 3600,
+    "Corrupted cloud total overwrote the local one-time playtime repair.");
+var concurrentRemoteSession = ProfileSyncSerializer.DeserializeProfile(ProfileSyncSerializer.SerializeProfile(repairBase))!;
+concurrentRemoteSession.Games[0].TotalPlaytimeSeconds = 205 * 3600;
+concurrentRemoteSession.TotalPlaytimeSeconds = 205 * 3600;
+var repairPlusIncrement = ProfileSyncEngine.MergeThreeWay(repairBase, repairedLocal, concurrentRemoteSession);
+Check(repairPlusIncrement.MergedProfile.Games.Single().TotalPlaytimeSeconds == 7 * 3600,
+    "Concurrent gameplay increment was lost or re-inflated during playtime repair merge.");
+var missingLocalIgdb = new CloudProfileV1
+{
+    SchemaVersion = 8, ProfileId = "brother", ProfileName = "Brother",
+    Games = [new CloudGameHistoryEntryV1 { GameKey = "igdb:2671", IgdbId = 0, Name = "Guitar Hero III", TotalPlaytimeSeconds = 360 * 60 }]
+};
+var confirmedRemoteIgdb = new CloudProfileV1
+{
+    SchemaVersion = 8, ProfileId = "brother", ProfileName = "Brother",
+    Games = [new CloudGameHistoryEntryV1 { GameKey = "igdb:2671", IgdbId = 2671, Name = "Guitar Hero III", TotalPlaytimeSeconds = 360 * 60 }]
+};
+Check(ProfileSyncEngine.MergeThreeWay(missingLocalIgdb, missingLocalIgdb, confirmedRemoteIgdb).MergedProfile.Games.Single().IgdbId == 2671 &&
+    ProfileSyncEngine.MergeLegacy(missingLocalIgdb, confirmedRemoteIgdb).MergedProfile.Games.Single().IgdbId == 2671,
+    "Remote confirmed IGDB identity was wiped when local IgdbId was zero.");
 await Reject<InvalidDataException>(() => Task.Run(() => SteamProfileStore.Validate(new SteamProfileData { SteamId = id, Games = new() { new() { AppId = 1, PlaytimeMinutes = -1 } } })), "Negative remote playtime was accepted");
 Check(StateStorage.CheckIntegrity() == "ok", "Steam writes violated SQLite integrity");
 Console.WriteLine($"PASS: {checks} Steam integration checks; HTTP fixtures, no live account used.");

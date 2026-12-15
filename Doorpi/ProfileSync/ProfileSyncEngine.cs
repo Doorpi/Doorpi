@@ -80,6 +80,14 @@ public static class ProfileSyncSnapshotFactory
         if (game.SteamAppId > 0) return "steam:" + game.SteamAppId;
         if (game.IgdbId > 0) return "igdb:" + game.IgdbId;
         string key = game.GameKey ?? "";
+        if (key.StartsWith("steam:", StringComparison.Ordinal) &&
+            int.TryParse(key.AsSpan(6), NumberStyles.None, CultureInfo.InvariantCulture, out int steamId) &&
+            steamId > 0)
+            return "steam:" + steamId;
+        if (key.StartsWith("igdb:", StringComparison.Ordinal) &&
+            long.TryParse(key.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out long igdbId) &&
+            igdbId > 0)
+            return "igdb:" + igdbId;
         if (key.StartsWith("local:", StringComparison.Ordinal) && key.Length == 70 && key[6..].All(Uri.IsHexDigit))
             return key;
         return NormalizeGameKey(key);
@@ -130,6 +138,8 @@ public static class ProfileSyncSnapshotFactory
         // repetidas representam o mesmo jogo e nunca podem ser somadas: isso
         // transformava uma duplicata de histórico em horas extras a cada sync.
         long totalMinutes = ordered.Select(entry => Math.Max(0, entry.TotalPlaytimeMinutes)).DefaultIfEmpty(0).Max();
+        int steamAppId = ordered.Select(entry => entry.SteamAppId).FirstOrDefault(id => id > 0);
+        long igdbId = steamAppId > 0 ? 0 : ordered.Select(entry => entry.IgdbId).FirstOrDefault(id => id > 0);
         return new CloudGameHistoryEntryV1
         {
             GameKey = key,
@@ -142,8 +152,8 @@ public static class ProfileSyncSnapshotFactory
             HistoryHorizontalImageUrl = FirstNotBlank(ordered.Select(entry => entry.HistoryHorizontalImageUrl)),
             ProfileBannerImageUrl = FirstNotBlank(ordered.Select(entry => entry.ProfileBannerImageUrl)),
             SteamGridGameId = ordered.Select(entry => entry.SteamGridGameId).FirstOrDefault(id => id > 0),
-            SteamAppId = latest.SteamAppId,
-            IgdbId = latest.SteamAppId > 0 ? 0 : latest.IgdbId
+            SteamAppId = steamAppId,
+            IgdbId = igdbId
         };
     }
 
@@ -744,18 +754,18 @@ public static class ProfileSyncEngine
         if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId &&
             baseline.SteamAppId != local.SteamAppId && baseline.SteamAppId != remote.SteamAppId)
             conflictPaths.Add(prefix + "steamAppId");
+        int mergedSteamAppId = MergeGameReference(baseline.SteamAppId, local.SteamAppId, remote.SteamAppId, latestSide);
+        if (mergedSteamAppId == 0 && local.IgdbId > 0 && remote.IgdbId > 0 && local.IgdbId != remote.IgdbId &&
+            baseline.IgdbId != local.IgdbId && baseline.IgdbId != remote.IgdbId)
+            conflictPaths.Add(prefix + "igdbId");
+        long mergedIgdbId = mergedSteamAppId > 0 ? 0 : MergeGameLongReference(baseline.IgdbId, local.IgdbId, remote.IgdbId, latestSide);
         return new CloudGameHistoryEntryV1
         {
             GameKey = key,
             Name = MergeGameText(baseline.Name ?? "", local.Name ?? "", remote.Name ?? "", latestSide),
-            SteamAppId = MergeGameReference(baseline.SteamAppId, local.SteamAppId, remote.SteamAppId, latestSide),
-            IgdbId = local.IgdbId,
-            TotalPlaytimeSeconds = local.SteamAppId > 0 || remote.SteamAppId > 0 || local.IgdbId > 0 || key.StartsWith("local:", StringComparison.Ordinal)
-                ? Math.Max(local.TotalPlaytimeSeconds, remote.TotalPlaytimeSeconds)
-                : MergeAccumulatedPlaytime(
-                baseline.TotalPlaytimeSeconds,
-                local.TotalPlaytimeSeconds,
-                remote.TotalPlaytimeSeconds),
+            SteamAppId = mergedSteamAppId,
+            IgdbId = mergedIgdbId,
+            TotalPlaytimeSeconds = MergeGamePlaytimeSeconds(key, baseline, local, remote),
             LastSessionSeconds = latestSide > 0
                 ? Math.Max(0, local.LastSessionSeconds)
                 : latestSide < 0
@@ -799,6 +809,9 @@ public static class ProfileSyncEngine
         string prefix = $"games.{key}.";
         if (local.SteamAppId > 0 && remote.SteamAppId > 0 && local.SteamAppId != remote.SteamAppId)
             conflictPaths.Add(prefix + "steamAppId");
+        int mergedSteamAppId = local.SteamAppId > 0 ? local.SteamAppId : remote.SteamAppId;
+        if (mergedSteamAppId == 0 && local.IgdbId > 0 && remote.IgdbId > 0 && local.IgdbId != remote.IgdbId)
+            conflictPaths.Add(prefix + "igdbId");
         int latestSide = CompareNullableDate(local.LastPlayedUtc, remote.LastPlayedUtc);
         return new CloudGameHistoryEntryV1
         {
@@ -807,8 +820,8 @@ public static class ProfileSyncEngine
             TotalPlaytimeSeconds = Math.Max(
                 Math.Max(0, local.TotalPlaytimeSeconds),
                 Math.Max(0, remote.TotalPlaytimeSeconds)),
-            SteamAppId = local.SteamAppId > 0 ? local.SteamAppId : remote.SteamAppId,
-            IgdbId = local.IgdbId,
+            SteamAppId = mergedSteamAppId,
+            IgdbId = mergedSteamAppId > 0 ? 0 : (local.IgdbId > 0 ? local.IgdbId : remote.IgdbId),
             LastSessionSeconds = latestSide > 0
                 ? Math.Max(0, local.LastSessionSeconds)
                 : latestSide < 0
@@ -1011,6 +1024,34 @@ public static class ProfileSyncEngine
     private static string FirstNotBlank(params string?[] values)
         => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "";
 
+    private static long MergeGamePlaytimeSeconds(
+        string key,
+        CloudGameHistoryEntryV1 baseline,
+        CloudGameHistoryEntryV1 local,
+        CloudGameHistoryEntryV1 remote)
+    {
+        long b = Math.Max(0, baseline.TotalPlaytimeSeconds);
+        long l = Math.Max(0, local.TotalPlaytimeSeconds);
+        long r = Math.Max(0, remote.TotalPlaytimeSeconds);
+        if (l == r) return l;
+        if (b > 0)
+        {
+            // When only one device changed since the synchronized baseline (including an
+            // intentional one-time corruption repair reducing inflated hours), preserve
+            // that change so it propagates to Google Drive instead of snapping back to Max.
+            if (r == b) return l;
+            if (l == b) return r;
+            if (l < b && r < b) return Math.Min(l, r);
+            if (l < b && r > b) return SaturatingAdd(l, r - b);
+            if (r < b && l > b) return SaturatingAdd(r, l - b);
+        }
+
+        return local.SteamAppId > 0 || remote.SteamAppId > 0 || local.IgdbId > 0 || remote.IgdbId > 0 ||
+               key.StartsWith("local:", StringComparison.Ordinal)
+            ? Math.Max(l, r)
+            : MergeAccumulatedPlaytime(b, l, r);
+    }
+
     private static long MergeAccumulatedPlaytime(long baseline, long local, long remote)
     {
         baseline = Math.Max(0, baseline);
@@ -1124,6 +1165,18 @@ public static class ProfileSyncEngine
     }
 
     private static int MergeGameReference(int baseline, int local, int remote, int latestSide)
+    {
+        if (local == remote) return local;
+        if (local <= 0) return remote;
+        if (remote <= 0) return local;
+        bool localChanged = local != baseline;
+        bool remoteChanged = remote != baseline;
+        if (!localChanged) return remote;
+        if (!remoteChanged) return local;
+        return latestSide < 0 ? remote : local;
+    }
+
+    private static long MergeGameLongReference(long baseline, long local, long remote, int latestSide)
     {
         if (local == remote) return local;
         if (local <= 0) return remote;
@@ -1568,6 +1621,8 @@ public static class ProfileSyncEngine
             local.SteamGridGameId, remote.SteamGridGameId, FormatArtworkReference);
         AddGameValueDifference(differences, ProfileDifferenceKind.GameSteamGridReference, key, gameName, "steamAppId",
             local.SteamAppId, remote.SteamAppId, FormatSteamAppId);
+        AddGameValueDifference(differences, ProfileDifferenceKind.GameSteamGridReference, key, gameName, "igdbId",
+            local.IgdbId, remote.IgdbId, FormatIgdbId);
     }
 
     private static void CompareMedia(
@@ -1784,4 +1839,7 @@ public static class ProfileSyncEngine
 
     private static string FormatSteamAppId(int value)
         => value > 0 ? $"AppID {value}" : "Sem AppID";
+
+    private static string FormatIgdbId(long value)
+        => value > 0 ? $"IGDB {value}" : "Sem IGDB";
 }

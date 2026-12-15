@@ -14022,7 +14022,7 @@ namespace Doorpi
 
         private readonly SemaphoreSlim _gameAdditionLock = new(1,1);
 
-        private async Task AddMultipleGamesAsync(List<InstalledApp> selectedApps)
+        private async Task<(int Added, List<string> Existing)> AddMultipleGamesAsync(List<InstalledApp> selectedApps)
         {
             string owner = currentUserId;
             long generation = _themeProfileGeneration;
@@ -14030,10 +14030,12 @@ namespace Doorpi
             long revision = Doorpi.Storage.StateStorage.GetRevision(Path.Combine(dir,"user.json"));
             bool Current() => IsCurrentSession(owner, generation);
             var unresolved = new List<GameModel>();
+            (int Added, List<string> Existing) result = (0, new List<string>());
             await _gameAdditionLock.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (Current()) await Task.Run(() => AddSelectedGamesAsync(selectedApps,dir,owner,generation,revision,unresolved)).ConfigureAwait(false);
+                if (Current())
+                    result = await Task.Run(() => AddSelectedGamesAsync(selectedApps, dir, owner, generation, revision, unresolved)).ConfigureAwait(false);
             }
             finally
             {
@@ -14041,21 +14043,34 @@ namespace Doorpi
                     if (Current())
                     {
                         webView.CoreWebView2.PostWebMessageAsString("{\"type\":\"clearLoadingCards\",\"tab\":\"games\"}");
-                        QueueImportReview(unresolved);
+                        QueueImportReview(unresolved, adoptTitle: true, context: "addition");
+                        if (result.Added == 0 && result.Existing.Count > 0 && unresolved.Count == 0)
+                        {
+                            // showDoorpiToast não existe no frontend padrão. O centro
+                            // de notificações é o canal real para avisar que o jogo
+                            // já estava na biblioteca e nada foi adicionado.
+                            string notice = "Este jogo já está na biblioteca: " + result.Existing[0] + ".";
+                            _ = webView.CoreWebView2.ExecuteScriptAsync(
+                                "window.DoorpiNotifications?.remove('library-duplicate');" +
+                                "window.DoorpiNotifications?.upsert({id:'library-duplicate',title:'Biblioteca',message:" +
+                                JsonSerializer.Serialize(notice) + "});");
+                        }
                     }
                 }); }
                 finally { _gameAdditionLock.Release(); }
             }
-
+            return result;
         }
 
-        private async Task AddSelectedGamesAsync(List<InstalledApp> selectedApps, string dir, string owner, long generation,
+        private async Task<(int Added, List<string> Existing)> AddSelectedGamesAsync(List<InstalledApp> selectedApps, string dir, string owner, long generation,
             long revision, List<GameModel> unresolved)
         {
+            int addedCount = 0;
+            var existingNames = new List<string>();
             bool current() => IsCurrentSession(owner, generation);
             foreach (var app in selectedApps)
             {
-                if (!current()) return;
+                if (!current()) return (addedCount, existingNames);
                 var existingGames = LoadGames();
                 if (IsDoorpiInternalApp(app))
                     continue;
@@ -14070,14 +14085,27 @@ namespace Doorpi
                         : new List<string> { app.RomPath })
                     .Select(NormalizeEmulatorRomPath)
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                bool alreadyExists = isEmulatorGame
-                    ? existingGames.Any(game =>
+                var alreadyExisting = isEmulatorGame
+                    ? existingGames.Where(game =>
                         game.EmulatorId.Equals(app.EmulatorId, StringComparison.OrdinalIgnoreCase) &&
                         (game.EmulatorDiscPaths?.Count > 0 ? game.EmulatorDiscPaths : new List<string> { game.RomPath })
                             .Select(NormalizeEmulatorRomPath)
-                            .Any(appEmulatorPaths.Contains))
-                    : existingGames.Any(game => InstalledAppMatchesGame(app, game));
-                if (alreadyExists) continue;
+                            .Any(appEmulatorPaths.Contains)).ToList()
+                    : existingGames.Where(game => InstalledAppMatchesGame(app, game)).ToList();
+                if (alreadyExisting.Count > 0)
+                {
+                    // O arquivo já está na biblioteca. Ainda assim, uma identidade
+                    // pendente precisa passar pela mesma revisão do IGDB em vez de
+                    // ficar escondida atrás de um "adicionado" que não mudou nada.
+                    unresolved.AddRange(alreadyExisting.Where(Social.LegacyCatalog.NeedsImportCheck)
+                        .DistinctBy(game => game.Id));
+                    string existingName = alreadyExisting.Select(game => game.Name)
+                        .FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) ?? app.Name;
+                    if (!string.IsNullOrWhiteSpace(existingName) &&
+                        !existingNames.Contains(existingName, StringComparer.OrdinalIgnoreCase))
+                        existingNames.Add(existingName);
+                    continue;
+                }
 
                 EmulatorConfigModel? emulatorConfig = null;
                 if (isEmulatorGame)
@@ -14088,28 +14116,41 @@ namespace Doorpi
                         continue;
                 }
 
-                var identity = new GameModel { Name=app.Name,Path=app.Path,LaunchUrl=app.LaunchUrl,
-                    Source=isEmulatorGame ? "emulator" : NormalizeStorePolicyKey(app.Source),EmulatorId=app.EmulatorId };
+                var identity = new GameModel
+                {
+                    Name = app.Name,
+                    Path = app.Path,
+                    LaunchUrl = app.LaunchUrl,
+                    Source = isEmulatorGame ? "emulator" : NormalizeStorePolicyKey(app.Source),
+                    EmulatorId = isEmulatorGame ? app.EmulatorId : "",
+                    RomPath = isEmulatorGame ? app.RomPath : "",
+                    EmulatorDetectedName = isEmulatorGame
+                        ? (string.IsNullOrWhiteSpace(app.EmulatorDetectedName) ? app.Name : app.EmulatorDetectedName)
+                        : "",
+                    LaunchCommand = isEmulatorGame ? app.LaunchCommand : ""
+                };
                 string stamp = Social.GameExecutable.Stamp(identity);
                 void Progress(string stage) => Dispatcher.Invoke(() => {
                     if (current()) webView.CoreWebView2.PostWebMessageAsString(JsonSerializer.Serialize(new {type="gameAdditionProgress",stage,name=app.Name}));
                 });
                 Progress("addingGameArtwork");
                 var result = await Task.Run(()=>ReadAdditionTrophiesAsync(identity,dir)).ConfigureAwait(false);
-                if (!current()) return;
+                if (!current()) return (addedCount, existingNames);
                 identity.LocalSteamAppId = result?.App ?? 0;
                 int steamId = Social.SocialSnapshot.SteamId(identity);
                 string? steamAppId = steamId > 0 ? steamId.ToString(System.Globalization.CultureInfo.InvariantCulture) : null;
-                var match = steamId > 0 ? null : await MatchIgdbAsync(app.Name,
-                    IgdbPlatform(emulatorConfig?.CatalogId ?? "", isEmulatorGame)).ConfigureAwait(false);
-                if (!current()) return;
+                string catalogId = emulatorConfig?.CatalogId ?? "";
+                var match = steamId > 0 ? null : await MatchIgdbForAdditionAsync(identity, catalogId).ConfigureAwait(false);
+                if (!current()) return (addedCount, existingNames);
+                var (initialName, originalCatalogTitle) = ResolveInitialAdditionNames(app, identity, catalogId, match);
                 string iconBase64 = isEmulatorGame ? "" : !string.IsNullOrWhiteSpace(app.IconBase64)
                     ? app.IconBase64
                     : (!string.IsNullOrWhiteSpace(app.Path) && File.Exists(app.Path) ? GetCachedIcon(app.Path) : "");
 
                 var game = new GameModel
                 {
-                    Name = app.Name,
+                    Name = initialName,
+                    OriginalCatalogTitle = originalCatalogTitle,
                     IgdbId = match?.Id ?? 0,
                     IgdbExecutableStamp = match == null ? "" : stamp,
                     Path = app.Path,
@@ -14149,11 +14190,16 @@ namespace Doorpi
                     return true;
                 });
                 if (!added || !current()) continue;
+                addedCount++;
                 // Storage assigns the persistent key on insertion. Artwork may fail independently.
                 var saved = LoadGames().FirstOrDefault(g => g.Path == game.Path && g.LaunchUrl == game.LaunchUrl &&
                     g.EmulatorId == game.EmulatorId && g.RomPath == game.RomPath);
                 if (saved == null || !current()) continue;
-                if (Social.LegacyCatalog.Unidentified(saved)) unresolved.Add(saved);
+                if (Social.LegacyCatalog.Unidentified(saved))
+                {
+                    unresolved.Add(saved);
+                    continue;
+                }
                 try
                 {
                     await CompleteImportArtworkAsync(owner, generation, saved, match,
@@ -14161,6 +14207,7 @@ namespace Doorpi
                 }
                 catch (Exception ex) { Debug.WriteLine("[Import] " + ex.Message); }
             }
+            return (addedCount, existingNames);
         }
         // ========================= STEAMGRID =========================
 
@@ -14184,7 +14231,8 @@ namespace Doorpi
         }
 
         private async Task<(string? Grid, string? Horizontal, string? Hero, string? Logo)> FetchMatchedArtworkAsync(
-            string gameName, string? steamAppId, Social.IgdbGame? game, bool useSteamGrid, string? igdbBanner = null)
+            string gameName, string? steamAppId, Social.IgdbGame? game, bool useSteamGrid, string? igdbBanner = null,
+            string? fallbackGameName = null)
         {
             string title = PrepareSearchName(gameName);
             (string? Grid, string? Horizontal, string? Hero, string? Logo) community = default;
@@ -14194,6 +14242,12 @@ namespace Doorpi
                     community = await TryFetchBySteamAppId(steamAppId);
                 if (community == default)
                     community = await TryFetchByName(title);
+                if (community == default && !string.IsNullOrWhiteSpace(fallbackGameName))
+                {
+                    string fallbackTitle = PrepareSearchName(fallbackGameName);
+                    if (!string.Equals(fallbackTitle, title, StringComparison.OrdinalIgnoreCase))
+                        community = await TryFetchByName(fallbackTitle);
+                }
             }
             var vertical = community.Grid ?? IgdbImage(game?.Cover, "cover_big_2x");
             var banner = community.Hero ?? igdbBanner ?? IgdbImage(game?.Landscapes.FirstOrDefault(), "1080p");
@@ -16008,6 +16062,7 @@ namespace Doorpi
 
         private void InitializeGameHistoryForActiveUser()
         {
+            RunOneTimePlaytimeRepairForActiveUser();
             bool historyExists = File.Exists(gameHistoryFile);
             if (!historyExists)
             {
@@ -16915,8 +16970,10 @@ namespace Doorpi
             try
             {
                 FileVersionInfo fi = FileVersionInfo.GetVersionInfo(exePath);
-                if (!string.IsNullOrWhiteSpace(fi.ProductName)) return fi.ProductName;
-                if (!string.IsNullOrWhiteSpace(fi.FileDescription)) return fi.FileDescription;
+                if (!string.IsNullOrWhiteSpace(fi.ProductName) && !IsGenericExecutableStem(fi.ProductName))
+                    return fi.ProductName.Trim();
+                if (!string.IsNullOrWhiteSpace(fi.FileDescription) && !IsGenericExecutableStem(fi.FileDescription))
+                    return fi.FileDescription.Trim();
             }
             catch { }
             return null;

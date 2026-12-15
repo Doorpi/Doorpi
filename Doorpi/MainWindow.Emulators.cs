@@ -1588,7 +1588,7 @@ namespace Doorpi
                     ? preview.DiscPaths.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
                     : new List<string> { preview.RomPath };
                 existing.LaunchCommand = launchCommand;
-                if ((preview.GridSelected || string.IsNullOrWhiteSpace(existing.GridImage)) && !string.IsNullOrWhiteSpace(preview.GridUrl))
+                if ((preview.GridSelected || (!newlyAdded && string.IsNullOrWhiteSpace(existing.GridImage))) && !string.IsNullOrWhiteSpace(preview.GridUrl))
                 {
                     existing.GridImage = preview.GridUrl;
                     existing.GridStaticImage = "";

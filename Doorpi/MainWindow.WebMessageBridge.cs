@@ -78,6 +78,11 @@ namespace Doorpi
                     await HandleCatalogUiAsync(action, root);
                     return;
                 }
+                if (action is "catalogPendingList" or "catalogReviewOpen" or "catalogReducePlaytime")
+                {
+                    await HandleCatalogManagementMessageAsync(action, root);
+                    return;
+                }
                 if (await TryHandleIntroSettingsAsync(action, root)) return;
 
                 if (await TryHandleThemeSettingsAsync(action, root).ConfigureAwait(true)) return;
@@ -1115,6 +1120,7 @@ namespace Doorpi
                         {
                             var games = LoadGames();
                             var game = games.FirstOrDefault(g =>
+                                string.Equals(g.Id, gameId, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(g.Path, gameId, StringComparison.OrdinalIgnoreCase) ||
                                 string.Equals(g.LaunchUrl, gameId, StringComparison.OrdinalIgnoreCase));
 

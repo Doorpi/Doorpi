@@ -4,6 +4,18 @@ window.requestDoorpiBackAction = function () {
         return true;
     }
 
+    if (window.DoorpiProfileSync?.isOpen?.()) {
+        window.DoorpiProfileSync.back?.();
+        window.DoorpiUiSound?.play('back');
+        return true;
+    }
+
+    if (window.DoorpiSocialUi?.isOpen?.() && !isVkbOpenForNavigation()) {
+        window.DoorpiSocialUi.back?.();
+        window.DoorpiUiSound?.play('back');
+        return true;
+    }
+
     if (window.DoorpiScreenshotGallery?.back?.()) {
         window.DoorpiUiSound?.play('back');
         return true;
