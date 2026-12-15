@@ -1004,6 +1004,7 @@ namespace Doorpi
             try
             {
                 string? resultPath = null;
+                string? resultMessage = null;
                 bool beginExternalFileControl = false;
                 switch (operation)
                 {
@@ -1065,7 +1066,7 @@ namespace Doorpi
                         break;
                     case "addGame":
                     case "addApp":
-                        await AddDoorpiFileBrowserEntryToLibraryAsync(path, operation == "addApp");
+                        resultMessage = await AddDoorpiFileBrowserEntryToLibraryAsync(path, operation == "addApp");
                         break;
                     default:
                         throw new InvalidOperationException("Operação de arquivo desconhecida.");
@@ -1091,7 +1092,7 @@ namespace Doorpi
                         requireAfterRunning: true);
                 }
 
-                string message = operation switch
+                string message = resultMessage ?? operation switch
                 {
                     "open" => "Arquivo executado.",
                     "rename" => "Item renomeado.",
@@ -1644,7 +1645,7 @@ namespace Doorpi
             return candidates.FirstOrDefault(File.Exists);
         }
 
-        private async Task AddDoorpiFileBrowserEntryToLibraryAsync(string path, bool mediaApp)
+        private async Task<string> AddDoorpiFileBrowserEntryToLibraryAsync(string path, bool mediaApp)
         {
             string fullPath = Path.GetFullPath(path);
             if (!File.Exists(fullPath) || !DoorpiFileBrowserLaunchExtensions.Contains(Path.GetExtension(fullPath)))
@@ -1664,9 +1665,16 @@ namespace Doorpi
                 tab = mediaApp ? "media" : "games"
             }));
             if (mediaApp)
+            {
                 await Task.Run(async () => await AddMultipleMediaAppsAsync(new List<InstalledApp> { item }));
-            else
-                await AddMultipleGamesAsync(new List<InstalledApp> { item });
+                return "Arquivo adicionado em Apps.";
+            }
+            var (added, existing) = await AddMultipleGamesAsync(new List<InstalledApp> { item });
+            if (added > 0) return "Arquivo adicionado em Jogos.";
+            // Um duplicado é um no-op no armazenamento. O explorador não pode
+            // anunciar "adicionado" quando nada entrou na biblioteca.
+            if (existing.Count > 0) return "Este jogo já está na biblioteca: " + existing[0] + ".";
+            return "Nenhum jogo novo foi adicionado.";
         }
 
         private static string FriendlyDoorpiFileBrowserOperationError(Exception ex) => ex switch

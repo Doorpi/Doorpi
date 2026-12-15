@@ -45,7 +45,7 @@
         lastModalFocus = buttons[0] || null;
         if (focusTrapHandler) document.removeEventListener('focusin', focusTrapHandler, true);
         focusTrapHandler = event => {
-            if (!overlay) return;
+            if (!overlay || window._vkbIsOpen || updatePromptBlocksConflict() || catalogBlocksConflict()) return;
             if (overlay.contains(event.target)) {
                 if (event.target?.classList?.contains('profile-sync-btn')) lastModalFocus = event.target;
                 return;
@@ -131,6 +131,10 @@
         );
     }
 
+    function catalogBlocksConflict() {
+        return !!(window.DoorpiSocialUi?.isOpen?.() || document.querySelector('.doorpi-social-overlay'));
+    }
+
     function schedulePendingConflict(delay = 300) {
         clearTimeout(conflictRetryTimer);
         conflictRetryTimer = setTimeout(() => {
@@ -146,7 +150,7 @@
                 pendingConflictData = null;
                 return;
             }
-            if (updatePromptBlocksConflict() || (overlay && !activeConflictData)) {
+            if (updatePromptBlocksConflict() || catalogBlocksConflict() || (overlay && !activeConflictData)) {
                 schedulePendingConflict();
                 return;
             }
@@ -179,6 +183,11 @@
 
     function renderConflict(data) {
         if (!Array.isArray(data?.differences) || data.differences.length === 0) return;
+        if (catalogBlocksConflict()) {
+            pendingConflictData = data;
+            schedulePendingConflict();
+            return;
+        }
         ensureStyles();
         close(false);
         activeConflictData = data;
@@ -222,6 +231,7 @@
         const choose = choice => {
             postToHost({ action: 'profileSyncResolve', profileId: activeProfileId, choice });
             close();
+            if (choice === 'later') window.DoorpiSocialUi?.resumePendingCatalog?.();
         };
         buttons.forEach(button => button.addEventListener('click', () => choose(button.dataset.choice)));
         bindDialog(dialog, buttons, () => choose('later'));
@@ -313,6 +323,7 @@
     function fieldDifference(item) {
         const path = String(item.path || '');
         if (path.endsWith('.steamAppId')) return tr('profileSyncFieldSteamAppId', 'AppID da Steam');
+        if (path.endsWith('.igdbId')) return tr('profileSyncFieldIgdbId', 'ID no IGDB');
         if (path.endsWith('.steamGridGameId')) return tr('profileSyncFieldSteamGridId', 'ID no SteamGridDB');
         if (path.endsWith('.dailyPlaybackDate')) return tr('profileSyncFieldDailyDate', 'Data da reprodução');
         if (path.endsWith('.dailyPlaybackSeconds')) return tr('profileSyncFieldDailyPlayback', 'Reprodução do dia');
@@ -372,7 +383,12 @@
             if (data.type === 'profileSyncConflictClosed') {
                 pendingConflictData = null;
                 close();
+                window.DoorpiSocialUi?.resumePendingCatalog?.();
             }
+            // A resolução do conflito terminou depois de aplicar ou enviar o
+            // perfil. Só então a revisão do IGDB pode receber o foco.
+            if (data.type === 'profileSyncResult' && !overlay)
+                window.DoorpiSocialUi?.resumePendingCatalog?.();
             if (String(data.type || '').startsWith('profileSync')) {
                 window.dispatchEvent(new CustomEvent('doorpi:profile-sync-message', { detail: data }));
             }

@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../Doorpi.Storage/Doorpi.Storage.csproj" />
     <Compile Include="../Doorpi/GameModel.cs" Link="GameModel.cs" />
+    <Compile Include="../Doorpi/Playtime/PlaytimeCorruptionRepair.cs" Link="PlaytimeCorruptionRepair.cs" />
     <Compile Include="../Doorpi/Steam/LocalSteamCatalog.cs" Link="LocalSteamCatalog.cs" />
     <Compile Include="../Doorpi/Steam/SteamMedals.cs" Link="SteamMedals.cs" />
     <Compile Include="../Doorpi/Steam/SteamProfileModels.cs" Link="SteamProfileModels.cs" />

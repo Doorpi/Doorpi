@@ -44,6 +44,21 @@ public partial class MainWindow
                     var catalog = configs.Find(c => c.Id == game.EmulatorId)?.CatalogId ?? "";
                     var match = selected ?? await IdentifyImportedGameAsync(game, catalog, owner, generation).ConfigureAwait(false);
                     if (!Current()) return;
+                    if (pendingScan && selected == null && match != null && !string.IsNullOrWhiteSpace(match.Name) &&
+                        !string.Equals(game.Name, match.Name.Trim(), StringComparison.Ordinal))
+                    {
+                        var latestSnapshot = LoadGames();
+                        var target = latestSnapshot.Find(g => g.Id == game.Id && g.IgdbId == game.IgdbId);
+                        if (target != null)
+                        {
+                            if (string.IsNullOrWhiteSpace(target.OriginalCatalogTitle))
+                                target.OriginalCatalogTitle = target.Name;
+                            target.Name = match.Name.Trim();
+                            SaveGames(latestSnapshot);
+                            game.OriginalCatalogTitle = target.OriginalCatalogTitle;
+                            game.Name = target.Name;
+                        }
+                    }
                     // A revisão de identidade também vale para a biblioteca existente.
                     // Antes ela só era enfileirada ao adicionar um jogo; jogos antigos
                     // sem IGDB/Steam ficavam criando duplicatas de histórico no sync.
@@ -51,6 +66,7 @@ public partial class MainWindow
                         (pendingScan || game.TotalPlaytimeMinutes > 0 || game.LastPlayed > DateTime.MinValue))
                         unresolved.Add(game);
                     if (backfill && match == null && !game.IsPendingArtwork) continue;
+                    if (pendingScan && match == null && LegacyCatalog.NeedsImportCheck(game)) continue;
                     int app = SocialSnapshot.SteamId(game);
                     await CompleteImportArtworkAsync(owner, generation, game, match, useSteamGrid && game.IsPendingArtwork,
                         app > 0 ? app.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)
@@ -79,7 +95,7 @@ public partial class MainWindow
             });
             if (unresolved.Count > 0) await Dispatcher.InvokeAsync(() =>
             {
-                if (Current()) QueueImportReview(unresolved);
+                if (Current()) QueueImportReview(unresolved, adoptTitle: pendingScan, context: pendingScan ? "addition" : "");
             });
         }
         catch (Exception ex) { Debug.WriteLine("[Import] " + ex.Message); }
@@ -92,7 +108,9 @@ public partial class MainWindow
         bool Current() => IsCurrentSession(owner, generation);
         if (!Current()) return;
         var background = match?.Background?.ForImport(game) ?? default;
-        var assets = await FetchMatchedArtworkAsync(game.Name, steamAppId, match, useSteamGrid, background.Preferred).ConfigureAwait(false);
+        string primaryQuery = !string.IsNullOrWhiteSpace(match?.Name) ? match.Name.Trim() : game.Name;
+        string? fallbackQuery = !string.Equals(primaryQuery, game.Name, StringComparison.OrdinalIgnoreCase) ? game.Name : null;
+        var assets = await FetchMatchedArtworkAsync(primaryQuery, steamAppId, match, useSteamGrid, background.Preferred, fallbackQuery).ConfigureAwait(false);
         if (!Current()) return;
         string Source(string image, string source, string? fallback)
         {

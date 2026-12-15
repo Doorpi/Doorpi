@@ -464,7 +464,7 @@
 
         if (_isLazyCat()) return _navLibraryContent(key);
 
-        if (CATS[_catIdx]?.id === 'profile' && _profileSubView === 'gaming' && _navigateSteamAchievements(key,repeat)) return true;
+        if (CATS[_catIdx]?.id === 'profile' && (_profileSubView === 'gaming' || _profileSubView === 'catalog') && _navigateSteamAchievements(key,repeat)) return true;
         if (CATS[_catIdx]?.id === 'profile' && (key==='Escape' || key==='Backspace') && _returnToProfileCard()) return true;
         if (CATS[_catIdx]?.id === 'profile' && _profileSubView !== 'history') {
             const active = _contentItems[_contentIdx];
@@ -1091,6 +1091,7 @@
         if (data.type === 'profileSyncDataApplied') {
             const profileId = data.profileId;
             if (_sameId(profileId, window._doorpiCurrentUserId || _menuDataUserId)) {
+                window._invalidateCatalogPendingView?.(profileId);
                 // Retain the current subview, search, scroll and controller selection.
                 if (window.isNavMenuOpen) _reloadSyncedHistory(profileId);
             }

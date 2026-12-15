@@ -7874,6 +7874,8 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
 .doorpi-social-review [data-games] button { border:0; background:transparent; }
 .doorpi-social-review [data-games] button[aria-pressed=true] { background:#314359; box-shadow:inset 3px 0 #add6ee; }
 .doorpi-social-review form { grid-template-columns:minmax(0,1fr) auto; align-items:end; }
+.doorpi-social-review form:has([data-clear]) { grid-template-columns:minmax(0,1fr) auto auto; }
+.doorpi-social-review .doorpi-social-fields form { grid-template-columns:minmax(0,1fr); align-items:stretch; }
 .doorpi-social-panel.is-wide:has(.doorpi-social-review) {
     gap:clamp(12px,2vh,24px); padding:clamp(20px,3vh,44px); font-size:clamp(16px,1.1vw,24px);
 }
@@ -7889,7 +7891,31 @@ body:has(.doorpi-social-overlay:not([hidden])) .vkb-overlay { z-index: 50010 !im
     color:#11192a; background:#eef2ff; outline-color:white; box-shadow:none;
 }
 .doorpi-social-panel .doorpi-social-match:focus small { color:#34425c; }
-.doorpi-social-match [data-confirm-match] { font-weight:700; }
+.doorpi-social-confirm {
+    position:absolute; inset:0; z-index:5; display:grid; place-items:center;
+    padding:clamp(16px,4vw,48px); background:#060b14d9; backdrop-filter:blur(5px);
+}
+.doorpi-social-confirm-box {
+    display:grid; gap:16px; width:min(100%,600px); padding:clamp(20px,3vw,36px);
+    border:1px solid #ffffff30; border-radius:16px;
+    background:linear-gradient(130deg,#26364a,#151e2b 70%); box-shadow:0 24px 70px #000a;
+}
+.doorpi-social-confirm-box h3 { margin:0; font-size:clamp(21px,2vw,32px); color:#f1f5fb; }
+.doorpi-social-confirm-box p { margin:0; color:#c8d4e2; line-height:1.5; }
+.doorpi-social-confirm-box strong { color:#fff; }
+.doorpi-social-confirm-box .doorpi-social-warning {
+    color:#ffd9a8; border-inline-start:3px solid #f0a94b; padding-inline-start:12px;
+}
+.doorpi-social-confirm-box .doorpi-social-actions { justify-content:flex-end; border-top:0; padding-top:0; }
+.doorpi-social-confirm-box button {
+    width:auto; min-height:44px; padding:9px 18px; font:inherit; text-align:center;
+    color:#f1f5fb; border-radius:9px; border:1px solid #ffffff30; background:#ffffff10;
+}
+.doorpi-social-confirm-box button:focus { outline:2px solid #b8defb; outline-offset:2px; }
+.doorpi-social-confirm-box button:disabled { opacity:.5; }
+.doorpi-social-confirm-box button.doorpi-social-primary {
+    background:#a5d7f1; color:#122536; font-weight:650; border-color:transparent;
+}
 .doorpi-social-panel .doorpi-social-match { min-height:76px; padding:8px 14px; }
 .doorpi-social-match img { width:48px; }
 @media(max-width:700px) {

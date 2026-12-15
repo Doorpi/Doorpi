@@ -401,7 +401,7 @@
         const state = _steamView();
         const rows = _profileGameRows(library,state);
         const selected = rows.find(row=>row.key===state.openGame);
-        const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic']];
+        const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic'],['catalog','navIgdbLinks']];
         const selectedGame = selected?.retro || selected?.steam;
         const selectedId = selected?.retro ? selected.key : selected?.steam?.AppId;
         if (selectedGame?.total && _steamAchievementGame !== selectedId)
@@ -689,7 +689,7 @@
             const columns = getComputedStyle(active.parentElement).gridTemplateColumns.split(' ').length;
             if (direction==='LEFT' && index%columns>0) target=games[index-1];
             if (direction==='RIGHT' && index%columns<columns-1) target=games[index+1];
-            if (direction==='UP') target=games[index-columns] || content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content.find(item=>item.dataset.steamFocus==='connect') || tabs.find(item=>item.classList.contains('is-active'));
+            if (direction==='UP') target=games[index-columns] || findSpatialCandidate(content.filter(item=>item.dataset.steamFocus?.startsWith('catalog-')),active,'UP') || content.find(item=>item.dataset.steamFocus?.startsWith('catalog-')) || content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content.find(item=>item.dataset.steamFocus==='connect') || tabs.find(item=>item.classList.contains('is-active'));
             if (direction==='DOWN' && Math.floor(index/columns)<Math.floor((games.length-1)/columns))
                 target=games[Math.min(index+columns,games.length-1)];
         } else if (active.matches('.nav-achievement-item') && (direction==='UP' || direction==='DOWN')) {
@@ -702,7 +702,7 @@
             if (direction==='DOWN' && index+2*columns>=grid.childElementCount) _loadMoreTrophies();
         } else {
             target = findSpatialCandidate(content,active,direction);
-            if (!target && direction==='UP') target = back && active!==back ? back : tabs.find(item=>item.dataset.profileTab==='gaming');
+            if (!target && direction==='UP') target = back && active!==back ? back : (tabs.find(item=>item.classList.contains('is-active')) || tabs.find(item=>item.dataset.profileTab==='gaming'));
             if (!target && direction==='DOWN' && !active.matches('[data-game-row],.nav-achievement-item'))
                 target=content.find(item=>item.matches('[data-game-row],.nav-achievement-item'));
             if (active.matches('.nav-achievement-item') && _contentIdx>=_contentItems.length-5) _loadMoreTrophies();
@@ -721,4 +721,205 @@
             }
         }
         return true;
+    }
+
+    let _catalogPendingView = { profileId: '', requested: false, received: false, scroll: 0, items: [], adjustableGames: [] };
+    window._invalidateCatalogPendingView = profileId => {
+        if (!profileId || !_catalogPendingView.profileId || _sameId(profileId, _catalogPendingView.profileId)) {
+            _catalogPendingView.requested = false;
+        }
+    };
+    function _fallbackCatalogSnapshot() {
+        const games = (_menuData.games || []).filter(item => item?.Name);
+        const history = (_menuData.history || []).filter(item => item?.Name && Number(item.TotalPlaytimeMinutes) >= 1);
+        const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+        const steamId = item => {
+            if (Number(item?.SteamAppId) > 0) return Number(item.SteamAppId);
+            if (item?.EmulatorId || item?.RomPath || String(item?.Source || '').toLowerCase() === 'emulator') return 0;
+            const cmd = String(item?.LaunchCommand || '').trim() || String(item?.LaunchUrl || '');
+            const app = Number(cmd.match(/^steam:\/\/(?:run|rungameid)\/(\d+)(?:\/|$)/i)?.[1]) || 0;
+            const local = Number(item?.LocalSteamAppId) || 0;
+            return app && local && app !== local ? 0 : app || local;
+        };
+        const items = [];
+        const coveredGameIds = new Set();
+        for (const h of history) {
+            if (Number(h.IgdbId) > 0 || Number(h.SteamAppId) > 0) continue;
+            const linked = h.LibraryGameKey ? games.find(g => g.Id === h.LibraryGameKey) : null;
+            const n = norm(h.Name);
+            const sameName = !linked && n ? games.filter(g => norm(g.Name) === n) : [];
+            const uniqueLib = sameName.length === 1 ? sameName[0] : null;
+            let origin = 'history';
+            let matchedLibraryIgdbId = 0;
+            if (linked) { coveredGameIds.add(linked.Id); origin = 'both'; }
+            else if (uniqueLib) {
+                if (Number(uniqueLib.IgdbId) > 0) { origin = 'history-unlinked-confirmed'; matchedLibraryIgdbId = Number(uniqueLib.IgdbId); }
+                else if (steamId(uniqueLib) <= 0 && Number(uniqueLib.TotalPlaytimeMinutes || 0) === 0) {
+                    coveredGameIds.add(uniqueLib.Id);
+                    origin = 'split-pair';
+                }
+            }
+            items.push({
+                key: 'history:' + (h.Id || h.Name),
+                gameId: linked?.Id || (origin === 'split-pair' ? uniqueLib?.Id || '' : ''),
+                historyEntryId: h.Id || '',
+                name: h.Name,
+                minutes: Number(h.TotalPlaytimeMinutes) || 0,
+                deferred: !!h.CatalogReviewDeferred,
+                origin,
+                matchedLibraryIgdbId,
+                art: h.HistoryHorizontalLocalImage || h.HistoryHorizontalImageUrl || h.ProfileBannerLocalImage || h.ProfileBannerImageUrl || h.ShowcaseVerticalLocalImage || h.ShowcaseVerticalImageUrl || linked?.GridHorizontalStaticImage || linked?.GridHorizontalImage || ''
+            });
+        }
+        for (const g of games) {
+            if (!g.Id || coveredGameIds.has(g.Id) || Number(g.IgdbId) > 0 || steamId(g) > 0) continue;
+            items.push({
+                key: 'game:' + g.Id,
+                gameId: g.Id,
+                historyEntryId: '',
+                name: g.Name,
+                minutes: Number(g.TotalPlaytimeMinutes) || 0,
+                deferred: !!g.CatalogReviewDeferred,
+                origin: 'library',
+                matchedLibraryIgdbId: 0,
+                art: g.GridHorizontalStaticImage || g.GridHorizontalImage || g.HeroStaticImage || g.HeroImage || g.GridStaticImage || g.GridImage || ''
+            });
+        }
+        const adjustableGames = history
+            .filter(h => h.Id && Number(h.TotalPlaytimeMinutes) >= 1)
+            .map(h => ({ targetId: h.Id, isHistory: true, name: h.Name, minutes: Number(h.TotalPlaytimeMinutes) || 0 }))
+            .sort((a, b) => b.minutes - a.minutes);
+        return { items, adjustableGames };
+    }
+    function _catalogViewState() {
+        const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
+        if (_catalogPendingView.profileId !== profileId) {
+            _catalogPendingView = { profileId, requested: false, received: false, scroll: 0, items: [], adjustableGames: [] };
+        }
+        if (profileId && !_catalogPendingView.requested) {
+            _catalogPendingView.requested = true;
+            postToHost?.({ action: 'catalogPendingList', profileId });
+        }
+        if (!_catalogPendingView.received) {
+            const fallback = _fallbackCatalogSnapshot();
+            _catalogPendingView.items = fallback.items;
+            _catalogPendingView.adjustableGames = fallback.adjustableGames;
+        }
+        return _catalogPendingView;
+    }
+    window.addEventListener('doorpi:catalog-pending-snapshot', event => {
+        const data = event.detail || {};
+        const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
+        if (data.profileId && profileId && !_sameId(data.profileId, profileId)) return;
+        if (_catalogPendingView.profileId !== profileId) {
+            _catalogPendingView = { profileId, requested: true, received: true, scroll: 0, items: [], adjustableGames: [] };
+        }
+        _catalogPendingView.received = true;
+        _catalogPendingView.requested = true;
+        _catalogPendingView.items = Array.isArray(data.items) ? data.items : [];
+        _catalogPendingView.adjustableGames = Array.isArray(data.adjustableGames) ? data.adjustableGames : [];
+        if (window.isNavMenuOpen && CATS[_catIdx]?.id === 'profile' && _profileSubView === 'catalog') {
+            const focusKey = _contentItems[_contentIdx]?.dataset.steamFocus || 'tab-catalog';
+            const list = document.querySelector('.nav-achievement-game-list');
+            if (list) _catalogPendingView.scroll = list.scrollTop;
+            _renderContent('profile');
+            if (!_topbarFocus) {
+                const idx = _contentItems.findIndex(el => el.dataset.steamFocus === focusKey);
+                _contentIdx = idx >= 0 ? idx : Math.max(0, _contentItems.findIndex(el => el.dataset.steamFocus === 'tab-catalog'));
+                _updateContentFocus();
+            }
+        }
+    });
+    function _catalogItemSubtitle(item, fmtSeconds) {
+        const mins = Math.max(0, Number(item.minutes) || 0);
+        const hours = mins > 0 ? fmtSeconds(mins * 60) : '';
+        if (item.deferred) return (hours ? hours + ' · ' : '') + 'Indisponível · selecione para revisar';
+        if (item.origin === 'split-pair') return `${hours || '0 min'} no histórico · separado da biblioteca`;
+        if (item.origin === 'history-unlinked-confirmed')
+            return `${hours || '0 min'} no histórico · homônimo na biblioteca (IGDB ${item.matchedLibraryIgdbId})`;
+        if (item.origin === 'history') return `${hours || '0 min'} · histórico sem ID`;
+        if (item.origin === 'both') return `${hours || '0 min'} · biblioteca e histórico sem ID`;
+        return (hours ? hours + ' · ' : '') + 'Biblioteca · IGDB pendente';
+    }
+    function _renderProfileCatalog(body, library, fmtSeconds, entry) {
+        const gamesFirst = entry === 'games';
+        const compact = gamesFirst || entry === 'cards' || entry === 'standard';
+        const state = _catalogViewState();
+        const tabs = [...(gamesFirst ? [] : [['overview', 'navProfileOverview']]), ['gaming', 'navGames'], ['film-series', 'navFilmsSeries'], ['streaming', 'navStreamingVideos'], ['music', 'navMusic'], ['catalog', 'navIgdbLinks']];
+        const items = state.items || [];
+        const activePending = items.filter(item => !item.deferred);
+        const adjustable = state.adjustableGames || [];
+        const summary = activePending.length > 0
+            ? `${activePending.length} ${activePending.length === 1 ? 'registro sem vínculo confirmado' : 'registros sem vínculo confirmado'}`
+            : _t('navIgdbLinksAllOk', 'Todos os registros ativos possuem identidade vinculada.');
+        const actionsMarkup = [
+            activePending.length > 0
+                ? `<button type="button" class="nav-steam-sync-button" data-steam-focus="catalog-review-all" tabindex="-1">${_esc(_t('navIgdbIdentifyPending', 'Identificar pendentes'))}</button>`
+                : '',
+            adjustable.length > 0
+                ? `<button type="button" class="nav-steam-sync-button" data-steam-focus="catalog-repair-hours" tabindex="-1">${_esc(_t('navIgdbRepairHours', 'Corrigir horas'))}</button>`
+                : ''
+        ].filter(Boolean).join('');
+        const rowsMarkup = items.map((item, index) => {
+            const initials = String(item.name || '?').trim().slice(0, 2).toLocaleUpperCase();
+            const actionLabel = item.deferred ? _t('navIgdbReopen', 'Revisar') : _t('navIgdbLinkAction', 'Vincular');
+            return `<button type="button" class="nav-achievement-game" data-game-row="${index}" data-steam-focus="${_esc(item.key)}" tabindex="-1">
+                <span class="nav-profile-game-art" aria-hidden="true"><i>${_esc(initials)}</i>${item.art ? `<img loading="lazy" alt="" src="${_esc(item.art)}">` : ''}</span>
+                <span class="nav-profile-game-title"><strong>${_esc(item.name)}</strong><small>${_esc(_catalogItemSubtitle(item, fmtSeconds))}</small></span>
+                <span class="nav-game-progress"><b>${_esc(actionLabel)}</b></span>
+                <span class="nav-game-tier-list"></span></button>`;
+        }).join('');
+        body.innerHTML = `<div class="nav-unified-profile nav-achievements-profile${entry === 'standard' ? ' profile-standard' : ''}">
+            <header class="nav-unified-identity">${_profileIdentityMarkup()}${compact ? '<button class="nav-unified-edit" id="btnEditProfileHub" data-steam-focus="edit" tabindex="-1">' + _esc(_t('navEditProfileBtn')) + '</button>' : ''}</header>
+            <nav class="nav-unified-tabs" aria-label="${_esc(_t('navProfileSections'))}">${tabs.map(([id, label]) => `<button class="nav-unified-tab${id === 'catalog' ? ' is-active' : ''}" data-profile-tab="${id}" data-steam-focus="tab-${id}" tabindex="-1">${_esc(_t(label))}</button>`).join('')}</nav>
+            <section class="nav-achievement-games">
+                <header>
+                    <div class="nav-steam-games-heading"><div><h3>${_esc(_t('navIgdbLinksHeading', 'Vínculos pendentes no IGDB'))}</h3><small role="status" aria-live="polite">${_esc(summary)}</small></div></div>
+                    <div class="nav-game-sort">${actionsMarkup}</div>
+                </header>
+                <div class="nav-achievement-game-list nav-profile-grid">${rowsMarkup || `<p class="nav-achievement-empty">${_esc(_t('navIgdbNoPendingItems', 'Nenhum jogo da biblioteca ou do histórico está sem identificação no IGDB.'))}</p>`}</div>
+            </section></div>`;
+        _bindProfileFavorites(body, library, fmtSeconds);
+        _contentItems = [...body.querySelectorAll('[data-steam-focus]:not([data-steam-focus=edit])')];
+        const editButton = body.querySelector('[data-steam-focus=edit]');
+        if (editButton) _contentItems.push(editButton);
+        _contentItems.forEach(_bindSteamFocus);
+        editButton?.addEventListener('click', _openProfileEditor);
+        body.querySelectorAll('[data-profile-tab]').forEach(button => {
+            button.onclick = () => {
+                if (button.dataset.profileTab === 'catalog') return;
+                _profileCardReturn = null;
+                _profileSubView = button.dataset.profileTab === 'overview' ? null : button.dataset.profileTab;
+                _contentIdx = Math.max(0, _contentItems.indexOf(button));
+                _renderContent('profile');
+                _setTopbarFocus(false);
+            };
+        });
+        const list = body.querySelector('.nav-achievement-game-list');
+        if (list) {
+            list.scrollTop = state.scroll || 0;
+            list.addEventListener('error', event => {
+                if (event.target.tagName === 'IMG') event.target.hidden = true;
+            }, true);
+        }
+        body.querySelector('[data-steam-focus="catalog-review-all"]')?.addEventListener('click', () => {
+            if (list) state.scroll = list.scrollTop;
+            postToHost?.({ action: 'catalogReviewOpen', profileId: state.profileId, all: true });
+        });
+        body.querySelector('[data-steam-focus="catalog-repair-hours"]')?.addEventListener('click', () => {
+            window.DoorpiSocialUi?.openPlaytimeRepair?.(state.adjustableGames);
+        });
+        body.querySelectorAll('[data-game-row]').forEach(button => {
+            button.onclick = () => {
+                const item = items[Number(button.dataset.gameRow)];
+                if (!item) return;
+                if (list) state.scroll = list.scrollTop;
+                postToHost?.({
+                    action: 'catalogReviewOpen',
+                    profileId: state.profileId,
+                    historyEntryId: item.historyEntryId || '',
+                    gameId: item.gameId || ''
+                });
+            };
+        });
     }

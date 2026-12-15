@@ -417,6 +417,85 @@ withoutIcon.Single().IconBase64 = "";
 app.Save(withoutIcon);
 Check(app.Load().Single() is { DisplayIcon: "", IgdbId: 991, LogoImage: "manual.png", TotalPlaytimeMinutes: 14 } &&
     app.History().Single().IconBase64 == "", "Removing an unavailable icon preserves art, ID and time.");
+
+// Regressão das +200h (Spider-Man): o bug de soma em duplicatas multiplicou 6h
+// (360 min) para 204h (12240 min) sem avançar o LastPlayed. O reparo único usa
+// snapshots salvos, dados oficiais da Steam ou limites físicos do perfil, cria
+// backup transacional no SQLite e não se repete nos boots seguintes.
+string dataRoot = Path.Combine(root, "Data");
+app.SelectUser("spider-man-repair");
+var spiderStamp = new DateTime(2026, 12, 10, 21, 15, 0, DateTimeKind.Local);
+string spiderDir = Path.Combine(dataRoot, "users", "spider-man-repair");
+StateStorage.WriteAllText(
+    Path.Combine(spiderDir, "sync-backups", "20261211T010000000Z-before-cloud-apply-abc123", "game-history.json"),
+    JsonSerializer.Serialize(new[]
+    {
+        new GameHistoryEntry { Id = "spidey-old", Name = "Marvel's Spider-Man Remastered", IgdbId = 19565,
+            TotalPlaytimeMinutes = 360, LastSessionMinutes = 45, LastPlayed = spiderStamp }
+    }));
+app.SaveHistory(new()
+{
+    new() { Id = "spidey-corrupt", Name = "Marvel's Spider-Man Remastered", IgdbId = 19565, LibraryGameKey = "spidey-lib",
+        TotalPlaytimeMinutes = 12240, LastSessionMinutes = 45, FirstPlayed = spiderStamp.AddDays(-30), LastPlayed = spiderStamp },
+    new() { Id = "legit-200h", Name = "Elden Ring", IgdbId = 119133, LibraryGameKey = "elden-lib",
+        TotalPlaytimeMinutes = 12600, LastSessionMinutes = 120, FirstPlayed = spiderStamp.AddDays(-90), LastPlayed = spiderStamp }
+});
+app.Save(new()
+{
+    new() { Id = "spidey-lib", Name = "Marvel's Spider-Man Remastered", Path = "Spider-Man.exe", IgdbId = 19565,
+        TotalPlaytimeMinutes = 12240, LastSessionMinutes = 45, LastPlayed = spiderStamp },
+    new() { Id = "elden-lib", Name = "Elden Ring", Path = "eldenring.exe", IgdbId = 119133,
+        TotalPlaytimeMinutes = 12600, LastSessionMinutes = 120, LastPlayed = spiderStamp }
+});
+var repair1 = PlaytimeCorruptionRepair.RepairProfileOnce(dataRoot, "spider-man-repair");
+Check(!repair1.AlreadyCompleted && repair1.Repaired.Count == 1 &&
+    repair1.Repaired[0] is { BeforeMinutes: 12240, AfterMinutes: 360 },
+    "Snapshot-proven 204h corruption was not restored to 6h.");
+Check(app.History().Single(h => h.IgdbId == 19565).TotalPlaytimeMinutes == 360 &&
+    app.Load().Single(g => g.Id == "spidey-lib").TotalPlaytimeMinutes == 360,
+    "Repaired playtime did not synchronize across history and library.");
+Check(app.History().Single(h => h.IgdbId == 119133).TotalPlaytimeMinutes == 12600 &&
+    app.Load().Single(g => g.Id == "elden-lib").TotalPlaytimeMinutes == 12600,
+    "Legitimate 210h save was altered by the one-time repair.");
+Check(StateStorage.EnumerateDocuments(Path.Combine(spiderDir, "sync-backups"), "*")
+    .Any(p => p.Contains("before-playtime-repair", StringComparison.OrdinalIgnoreCase)),
+    "Playtime repair did not record a transactional rollback snapshot in SQLite.");
+var repair2 = PlaytimeCorruptionRepair.RepairProfileOnce(dataRoot, "spider-man-repair");
+Check(repair2.AlreadyCompleted && repair2.Repaired.Count == 0,
+    "One-time playtime repair must be idempotent on subsequent boots.");
+
+// Reparo manual estritamente redutor (para casos sem backup prévio no disco):
+// permite reduzir 210h -> 6h e bloqueia qualquer tentativa de aumentar horas.
+bool blockedInflation = false;
+try
+{
+    PlaytimeCorruptionRepair.ReducePlaytimeManual(dataRoot, "spider-man-repair", "spidey-lib", isHistoryEntry: false, newMinutes: 600, () => true);
+}
+catch (InvalidOperationException) { blockedInflation = true; }
+Check(blockedInflation && app.Load().Single(g => g.Id == "spidey-lib").TotalPlaytimeMinutes == 360,
+    "Manual playtime repair allowed inflating hours.");
+var manualReduction = PlaytimeCorruptionRepair.ReducePlaytimeManual(
+    dataRoot, "spider-man-repair", "elden-lib", isHistoryEntry: false, newMinutes: 420, () => true);
+Check(manualReduction is { BeforeMinutes: 12600, AfterMinutes: 420 } &&
+    app.History().Single(h => h.IgdbId == 119133).TotalPlaytimeMinutes == 420 &&
+    app.Load().Single(g => g.Id == "elden-lib").TotalPlaytimeMinutes == 420,
+    "Manual reduce-only playtime repair did not update both history and library.");
+
+app.SelectUser("physical-impossibility-repair");
+string impossibleDir = Path.Combine(dataRoot, "users", "physical-impossibility-repair");
+var createdRecent = DateTime.Now.AddDays(-2);
+StateStorage.WriteAllText(Path.Combine(impossibleDir, "user.json"),
+    JsonSerializer.Serialize(new { Id = "physical-impossibility-repair", Name = "Brother", DateCreated = createdRecent }));
+app.SaveHistory(new()
+{
+    new() { Id = "impossible-entry", Name = "Spider-Man", TotalPlaytimeMinutes = 12300, LastSessionMinutes = 370,
+        FirstPlayed = createdRecent.AddHours(2), LastPlayed = createdRecent.AddHours(30) }
+});
+var impossibleRepair = PlaytimeCorruptionRepair.RepairProfileOnce(dataRoot, "physical-impossibility-repair");
+Check(impossibleRepair.Repaired.Single().AfterMinutes == 370 &&
+    app.History().Single().TotalPlaytimeMinutes == 370,
+    "Physically impossible 205h non-Steam playtime inside a 2-day profile was not repaired.");
+
 Console.WriteLine($"PASS: {checks} checks of production library/history consumers; WPF and network boundaries are stubbed.");
 
 namespace Doorpi

@@ -1824,6 +1824,18 @@ window.requestDoorpiBackAction = function () {
         return true;
     }
 
+    if (window.DoorpiProfileSync?.isOpen?.()) {
+        window.DoorpiProfileSync.back?.();
+        window.DoorpiUiSound?.play('back');
+        return true;
+    }
+
+    if (window.DoorpiSocialUi?.isOpen?.() && !isVkbOpenForNavigation()) {
+        window.DoorpiSocialUi.back?.();
+        window.DoorpiUiSound?.play('back');
+        return true;
+    }
+
     if (window.DoorpiScreenshotGallery?.back?.()) {
         window.DoorpiUiSound?.play('back');
         return true;
@@ -2293,7 +2305,7 @@ window.addEventListener('blur', () => { window.isDoorpiFocused = false; });
             });
         }
 
-        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation()) {
+        if (window.DoorpiSocialUi?.isOpen() && !isVkbOpenForNavigation() && !window.DoorpiProfileSync?.isOpen?.()) {
             const { GAMEPAD } = NAV, buttons = gamepad.buttons;
             _currentDirection = null;
             if (primaryJustPressed(buttons, GAMEPAD)) window.DoorpiSocialUi.activate();

@@ -5767,7 +5767,7 @@ window.isNavMenuOpen = false;
         const state = _steamView();
         const rows = _profileGameRows(library,state);
         const selected = rows.find(row=>row.key===state.openGame);
-        const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic']];
+        const tabs = [...(gamesFirst?[]:[['overview','navProfileOverview']]),['gaming','navGames'],['film-series','navFilmsSeries'],['streaming','navStreamingVideos'],['music','navMusic'],['catalog','navIgdbLinks']];
         const selectedGame = selected?.retro || selected?.steam;
         const selectedId = selected?.retro ? selected.key : selected?.steam?.AppId;
         if (selectedGame?.total && _steamAchievementGame !== selectedId)
@@ -6055,7 +6055,7 @@ window.isNavMenuOpen = false;
             const columns = getComputedStyle(active.parentElement).gridTemplateColumns.split(' ').length;
             if (direction==='LEFT' && index%columns>0) target=games[index-1];
             if (direction==='RIGHT' && index%columns<columns-1) target=games[index+1];
-            if (direction==='UP') target=games[index-columns] || content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content.find(item=>item.dataset.steamFocus==='connect') || tabs.find(item=>item.classList.contains('is-active'));
+            if (direction==='UP') target=games[index-columns] || findSpatialCandidate(content.filter(item=>item.dataset.steamFocus?.startsWith('catalog-')),active,'UP') || content.find(item=>item.dataset.steamFocus?.startsWith('catalog-')) || content.find(item=>item.dataset.gameOrder && item.getAttribute('aria-pressed')==='true') || content.find(item=>item.dataset.steamFocus==='connect') || tabs.find(item=>item.classList.contains('is-active'));
             if (direction==='DOWN' && Math.floor(index/columns)<Math.floor((games.length-1)/columns))
                 target=games[Math.min(index+columns,games.length-1)];
         } else if (active.matches('.nav-achievement-item') && (direction==='UP' || direction==='DOWN')) {
@@ -6068,7 +6068,7 @@ window.isNavMenuOpen = false;
             if (direction==='DOWN' && index+2*columns>=grid.childElementCount) _loadMoreTrophies();
         } else {
             target = findSpatialCandidate(content,active,direction);
-            if (!target && direction==='UP') target = back && active!==back ? back : tabs.find(item=>item.dataset.profileTab==='gaming');
+            if (!target && direction==='UP') target = back && active!==back ? back : (tabs.find(item=>item.classList.contains('is-active')) || tabs.find(item=>item.dataset.profileTab==='gaming'));
             if (!target && direction==='DOWN' && !active.matches('[data-game-row],.nav-achievement-item'))
                 target=content.find(item=>item.matches('[data-game-row],.nav-achievement-item'));
             if (active.matches('.nav-achievement-item') && _contentIdx>=_contentItems.length-5) _loadMoreTrophies();
@@ -6087,6 +6087,207 @@ window.isNavMenuOpen = false;
             }
         }
         return true;
+    }
+
+    let _catalogPendingView = { profileId: '', requested: false, received: false, scroll: 0, items: [], adjustableGames: [] };
+    window._invalidateCatalogPendingView = profileId => {
+        if (!profileId || !_catalogPendingView.profileId || _sameId(profileId, _catalogPendingView.profileId)) {
+            _catalogPendingView.requested = false;
+        }
+    };
+    function _fallbackCatalogSnapshot() {
+        const games = (_menuData.games || []).filter(item => item?.Name);
+        const history = (_menuData.history || []).filter(item => item?.Name && Number(item.TotalPlaytimeMinutes) >= 1);
+        const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+        const steamId = item => {
+            if (Number(item?.SteamAppId) > 0) return Number(item.SteamAppId);
+            if (item?.EmulatorId || item?.RomPath || String(item?.Source || '').toLowerCase() === 'emulator') return 0;
+            const cmd = String(item?.LaunchCommand || '').trim() || String(item?.LaunchUrl || '');
+            const app = Number(cmd.match(/^steam:\/\/(?:run|rungameid)\/(\d+)(?:\/|$)/i)?.[1]) || 0;
+            const local = Number(item?.LocalSteamAppId) || 0;
+            return app && local && app !== local ? 0 : app || local;
+        };
+        const items = [];
+        const coveredGameIds = new Set();
+        for (const h of history) {
+            if (Number(h.IgdbId) > 0 || Number(h.SteamAppId) > 0) continue;
+            const linked = h.LibraryGameKey ? games.find(g => g.Id === h.LibraryGameKey) : null;
+            const n = norm(h.Name);
+            const sameName = !linked && n ? games.filter(g => norm(g.Name) === n) : [];
+            const uniqueLib = sameName.length === 1 ? sameName[0] : null;
+            let origin = 'history';
+            let matchedLibraryIgdbId = 0;
+            if (linked) { coveredGameIds.add(linked.Id); origin = 'both'; }
+            else if (uniqueLib) {
+                if (Number(uniqueLib.IgdbId) > 0) { origin = 'history-unlinked-confirmed'; matchedLibraryIgdbId = Number(uniqueLib.IgdbId); }
+                else if (steamId(uniqueLib) <= 0 && Number(uniqueLib.TotalPlaytimeMinutes || 0) === 0) {
+                    coveredGameIds.add(uniqueLib.Id);
+                    origin = 'split-pair';
+                }
+            }
+            items.push({
+                key: 'history:' + (h.Id || h.Name),
+                gameId: linked?.Id || (origin === 'split-pair' ? uniqueLib?.Id || '' : ''),
+                historyEntryId: h.Id || '',
+                name: h.Name,
+                minutes: Number(h.TotalPlaytimeMinutes) || 0,
+                deferred: !!h.CatalogReviewDeferred,
+                origin,
+                matchedLibraryIgdbId,
+                art: h.HistoryHorizontalLocalImage || h.HistoryHorizontalImageUrl || h.ProfileBannerLocalImage || h.ProfileBannerImageUrl || h.ShowcaseVerticalLocalImage || h.ShowcaseVerticalImageUrl || linked?.GridHorizontalStaticImage || linked?.GridHorizontalImage || ''
+            });
+        }
+        for (const g of games) {
+            if (!g.Id || coveredGameIds.has(g.Id) || Number(g.IgdbId) > 0 || steamId(g) > 0) continue;
+            items.push({
+                key: 'game:' + g.Id,
+                gameId: g.Id,
+                historyEntryId: '',
+                name: g.Name,
+                minutes: Number(g.TotalPlaytimeMinutes) || 0,
+                deferred: !!g.CatalogReviewDeferred,
+                origin: 'library',
+                matchedLibraryIgdbId: 0,
+                art: g.GridHorizontalStaticImage || g.GridHorizontalImage || g.HeroStaticImage || g.HeroImage || g.GridStaticImage || g.GridImage || ''
+            });
+        }
+        const adjustableGames = history
+            .filter(h => h.Id && Number(h.TotalPlaytimeMinutes) >= 1)
+            .map(h => ({ targetId: h.Id, isHistory: true, name: h.Name, minutes: Number(h.TotalPlaytimeMinutes) || 0 }))
+            .sort((a, b) => b.minutes - a.minutes);
+        return { items, adjustableGames };
+    }
+    function _catalogViewState() {
+        const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
+        if (_catalogPendingView.profileId !== profileId) {
+            _catalogPendingView = { profileId, requested: false, received: false, scroll: 0, items: [], adjustableGames: [] };
+        }
+        if (profileId && !_catalogPendingView.requested) {
+            _catalogPendingView.requested = true;
+            postToHost?.({ action: 'catalogPendingList', profileId });
+        }
+        if (!_catalogPendingView.received) {
+            const fallback = _fallbackCatalogSnapshot();
+            _catalogPendingView.items = fallback.items;
+            _catalogPendingView.adjustableGames = fallback.adjustableGames;
+        }
+        return _catalogPendingView;
+    }
+    window.addEventListener('doorpi:catalog-pending-snapshot', event => {
+        const data = event.detail || {};
+        const profileId = String(window._doorpiCurrentUserId || _menuData.user?.Id || '');
+        if (data.profileId && profileId && !_sameId(data.profileId, profileId)) return;
+        if (_catalogPendingView.profileId !== profileId) {
+            _catalogPendingView = { profileId, requested: true, received: true, scroll: 0, items: [], adjustableGames: [] };
+        }
+        _catalogPendingView.received = true;
+        _catalogPendingView.requested = true;
+        _catalogPendingView.items = Array.isArray(data.items) ? data.items : [];
+        _catalogPendingView.adjustableGames = Array.isArray(data.adjustableGames) ? data.adjustableGames : [];
+        if (window.isNavMenuOpen && CATS[_catIdx]?.id === 'profile' && _profileSubView === 'catalog') {
+            const focusKey = _contentItems[_contentIdx]?.dataset.steamFocus || 'tab-catalog';
+            const list = document.querySelector('.nav-achievement-game-list');
+            if (list) _catalogPendingView.scroll = list.scrollTop;
+            _renderContent('profile');
+            if (!_topbarFocus) {
+                const idx = _contentItems.findIndex(el => el.dataset.steamFocus === focusKey);
+                _contentIdx = idx >= 0 ? idx : Math.max(0, _contentItems.findIndex(el => el.dataset.steamFocus === 'tab-catalog'));
+                _updateContentFocus();
+            }
+        }
+    });
+    function _catalogItemSubtitle(item, fmtSeconds) {
+        const mins = Math.max(0, Number(item.minutes) || 0);
+        const hours = mins > 0 ? fmtSeconds(mins * 60) : '';
+        if (item.deferred) return (hours ? hours + ' · ' : '') + 'Indisponível · selecione para revisar';
+        if (item.origin === 'split-pair') return `${hours || '0 min'} no histórico · separado da biblioteca`;
+        if (item.origin === 'history-unlinked-confirmed')
+            return `${hours || '0 min'} no histórico · homônimo na biblioteca (IGDB ${item.matchedLibraryIgdbId})`;
+        if (item.origin === 'history') return `${hours || '0 min'} · histórico sem ID`;
+        if (item.origin === 'both') return `${hours || '0 min'} · biblioteca e histórico sem ID`;
+        return (hours ? hours + ' · ' : '') + 'Biblioteca · IGDB pendente';
+    }
+    function _renderProfileCatalog(body, library, fmtSeconds, entry) {
+        const gamesFirst = entry === 'games';
+        const compact = gamesFirst || entry === 'cards' || entry === 'standard';
+        const state = _catalogViewState();
+        const tabs = [...(gamesFirst ? [] : [['overview', 'navProfileOverview']]), ['gaming', 'navGames'], ['film-series', 'navFilmsSeries'], ['streaming', 'navStreamingVideos'], ['music', 'navMusic'], ['catalog', 'navIgdbLinks']];
+        const items = state.items || [];
+        const activePending = items.filter(item => !item.deferred);
+        const adjustable = state.adjustableGames || [];
+        const summary = activePending.length > 0
+            ? `${activePending.length} ${activePending.length === 1 ? 'registro sem vínculo confirmado' : 'registros sem vínculo confirmado'}`
+            : _t('navIgdbLinksAllOk', 'Todos os registros ativos possuem identidade vinculada.');
+        const actionsMarkup = [
+            activePending.length > 0
+                ? `<button type="button" class="nav-steam-sync-button" data-steam-focus="catalog-review-all" tabindex="-1">${_esc(_t('navIgdbIdentifyPending', 'Identificar pendentes'))}</button>`
+                : '',
+            adjustable.length > 0
+                ? `<button type="button" class="nav-steam-sync-button" data-steam-focus="catalog-repair-hours" tabindex="-1">${_esc(_t('navIgdbRepairHours', 'Corrigir horas'))}</button>`
+                : ''
+        ].filter(Boolean).join('');
+        const rowsMarkup = items.map((item, index) => {
+            const initials = String(item.name || '?').trim().slice(0, 2).toLocaleUpperCase();
+            const actionLabel = item.deferred ? _t('navIgdbReopen', 'Revisar') : _t('navIgdbLinkAction', 'Vincular');
+            return `<button type="button" class="nav-achievement-game" data-game-row="${index}" data-steam-focus="${_esc(item.key)}" tabindex="-1">
+                <span class="nav-profile-game-art" aria-hidden="true"><i>${_esc(initials)}</i>${item.art ? `<img loading="lazy" alt="" src="${_esc(item.art)}">` : ''}</span>
+                <span class="nav-profile-game-title"><strong>${_esc(item.name)}</strong><small>${_esc(_catalogItemSubtitle(item, fmtSeconds))}</small></span>
+                <span class="nav-game-progress"><b>${_esc(actionLabel)}</b></span>
+                <span class="nav-game-tier-list"></span></button>`;
+        }).join('');
+        body.innerHTML = `<div class="nav-unified-profile nav-achievements-profile${entry === 'standard' ? ' profile-standard' : ''}">
+            <header class="nav-unified-identity">${_profileIdentityMarkup()}${compact ? '<button class="nav-unified-edit" id="btnEditProfileHub" data-steam-focus="edit" tabindex="-1">' + _esc(_t('navEditProfileBtn')) + '</button>' : ''}</header>
+            <nav class="nav-unified-tabs" aria-label="${_esc(_t('navProfileSections'))}">${tabs.map(([id, label]) => `<button class="nav-unified-tab${id === 'catalog' ? ' is-active' : ''}" data-profile-tab="${id}" data-steam-focus="tab-${id}" tabindex="-1">${_esc(_t(label))}</button>`).join('')}</nav>
+            <section class="nav-achievement-games">
+                <header>
+                    <div class="nav-steam-games-heading"><div><h3>${_esc(_t('navIgdbLinksHeading', 'Vínculos pendentes no IGDB'))}</h3><small role="status" aria-live="polite">${_esc(summary)}</small></div></div>
+                    <div class="nav-game-sort">${actionsMarkup}</div>
+                </header>
+                <div class="nav-achievement-game-list nav-profile-grid">${rowsMarkup || `<p class="nav-achievement-empty">${_esc(_t('navIgdbNoPendingItems', 'Nenhum jogo da biblioteca ou do histórico está sem identificação no IGDB.'))}</p>`}</div>
+            </section></div>`;
+        _bindProfileFavorites(body, library, fmtSeconds);
+        _contentItems = [...body.querySelectorAll('[data-steam-focus]:not([data-steam-focus=edit])')];
+        const editButton = body.querySelector('[data-steam-focus=edit]');
+        if (editButton) _contentItems.push(editButton);
+        _contentItems.forEach(_bindSteamFocus);
+        editButton?.addEventListener('click', _openProfileEditor);
+        body.querySelectorAll('[data-profile-tab]').forEach(button => {
+            button.onclick = () => {
+                if (button.dataset.profileTab === 'catalog') return;
+                _profileCardReturn = null;
+                _profileSubView = button.dataset.profileTab === 'overview' ? null : button.dataset.profileTab;
+                _contentIdx = Math.max(0, _contentItems.indexOf(button));
+                _renderContent('profile');
+                _setTopbarFocus(false);
+            };
+        });
+        const list = body.querySelector('.nav-achievement-game-list');
+        if (list) {
+            list.scrollTop = state.scroll || 0;
+            list.addEventListener('error', event => {
+                if (event.target.tagName === 'IMG') event.target.hidden = true;
+            }, true);
+        }
+        body.querySelector('[data-steam-focus="catalog-review-all"]')?.addEventListener('click', () => {
+            if (list) state.scroll = list.scrollTop;
+            postToHost?.({ action: 'catalogReviewOpen', profileId: state.profileId, all: true });
+        });
+        body.querySelector('[data-steam-focus="catalog-repair-hours"]')?.addEventListener('click', () => {
+            window.DoorpiSocialUi?.openPlaytimeRepair?.(state.adjustableGames);
+        });
+        body.querySelectorAll('[data-game-row]').forEach(button => {
+            button.onclick = () => {
+                const item = items[Number(button.dataset.gameRow)];
+                if (!item) return;
+                if (list) state.scroll = list.scrollTop;
+                postToHost?.({
+                    action: 'catalogReviewOpen',
+                    profileId: state.profileId,
+                    historyEntryId: item.historyEntryId || '',
+                    gameId: item.gameId || ''
+                });
+            };
+        });
     }
     let _profileCardReturn = null;
     function _profileMediaPicture(id,highlight) {
@@ -6487,7 +6688,7 @@ window.isNavMenuOpen = false;
         const gameHistory = [...gameTotals.values()];
         const mediaHistory = (_menuData.mediaHistory || []).filter(item => item?.ContentTitle && !item.PermanentlyExcluded && Number(item.TotalPlaybackSeconds) >= 1);
         const mediaApps = _menuData.media || [];
-        const tab = ['gaming', 'film-series', 'streaming', 'music'].includes(_profileSubView) ? _profileSubView : 'overview';
+        const tab = ['gaming', 'film-series', 'streaming', 'music', 'catalog'].includes(_profileSubView) ? _profileSubView : 'overview';
         const trackingEnabled = prof.ApplicationHistoryEnabled !== false && prof.applicationHistoryEnabled !== false;
 
         const fmtSeconds = value => {
@@ -6506,6 +6707,10 @@ window.isNavMenuOpen = false;
             }
             return fmtSeconds([...minutes.values()].reduce((sum,value)=>sum+value,0)*60);
         };
+        if (_profileSubView === 'catalog') {
+            _renderProfileCatalog(body, gameTotals, fmtSeconds, entry);
+            return;
+        }
         if (_profileSubView === 'gaming') {
             const library = new Map(gameTotals);
             for (const item of [...games,...(_menuData.history || [])]) {
@@ -6826,7 +7031,8 @@ window.isNavMenuOpen = false;
             ['gaming', _t('navGames','Jogos')],
             ['film-series', _t('navFilmsSeries','Filmes e séries')],
             ['streaming', _t('navStreamingVideos','Ao vivo e vídeos')],
-            ['music', _t('navMusic','Música')]
+            ['music', _t('navMusic','Música')],
+            ['catalog', _t('navIgdbLinks','Vínculos IGDB')]
         ];
         if ((entry === 'cards' || entry === 'standard') && tab === 'overview') {
             _renderProfileCards(body, tabs, gameTotals, fmtSeconds, rows, [
@@ -9920,6 +10126,7 @@ window.isNavMenuOpen = false;
     const socialUi = (() => {
         const stack = [];
         let sequence = 0;
+        let pendingCatalog = null;
         const next = () => String(++sequence);
         const active = () => stack.at(-1);
         const send = (action, data = {}) => postToHost({ action, profileId: window._doorpiCurrentUserId, ...data });
@@ -9948,8 +10155,10 @@ window.isNavMenuOpen = false;
             surface.node.remove();
             if (active()) active().node.hidden = false;
             const parent = active();
+            const fallback = document.querySelector('#navDoorpiSocial');
             focus(surface.returnTo?.isConnected ? surface.returnTo :
-                parent ? focusables(parent)[0] : document.querySelector('#navDoorpiSocial'));
+                parent ? focusables(parent)[0] : (fallback?.offsetParent ? fallback : null));
+            if (!parent) window.DoorpiProfileSync?.resumePendingConflict?.();
         }
         function open(title, markup, wide = false, icon = socialIcon) {
             if (active()) active().node.hidden = true;
@@ -10054,11 +10263,15 @@ window.isNavMenuOpen = false;
         }
         function reviewOpen(data) {
             if (active()?.review) close(false);
+            const introCopy = data.replacing
+                ? 'Confirme o mesmo jogo para usar este executável. O ID do IGDB já vinculado não muda.'
+                : data.context === 'addition'
+                    ? 'Selecione o jogo correspondente. Ao confirmar, o nome oficial e as artes do IGDB substituem os dados provisórios, e o ID do IGDB não pode ser alterado depois.'
+                    : 'Escolha o resultado correto do IGDB. Ao confirmar, o ID é gravado no jogo e não pode ser alterado depois. Se nenhum resultado servir, marque o jogo como indisponível.';
             const surface = open(data.replacing ? 'Confirmar o jogo' : 'Identificar jogos',
-                (data.replacing ? '<p>Confirme o mesmo jogo para usar este executável.</p>' :
-                    '<p>Confira o jogo, o ano e a plataforma. O vínculo com o IGDB é definitivo.</p>') +
+                '<p>' + introCopy + '</p>' +
                 '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos</h3><label>Filtrar jogos<input data-filter></label><div data-games></div></div>' +
-                '<div><h3 data-game></h3><form><label>Buscar no IGDB<input data-query maxlength="160"></label><button type="submit">Buscar</button></form>' +
+                '<div><h3 data-game></h3><form><label>Buscar no IGDB<input data-query maxlength="160"></label><button type="submit">Buscar</button><button type="button" data-clear>Limpar</button></form>' +
                 '<p role="status" aria-live="polite"></p><div data-matches></div></div></div>' +
                 '<div class="doorpi-social-actions"><button data-back>Voltar</button>' +
                 (data.replacing ? '' : '<button data-unavailable>Jogo indisponível</button>') +
@@ -10068,7 +10281,8 @@ window.isNavMenuOpen = false;
             const list = node.querySelector('[data-games]');
             const filter = node.querySelector('[data-filter]');
             const queryField = node.querySelector('[data-query]');
-            const submit = node.querySelector('form button');
+            const submit = node.querySelector('form button[type=submit]');
+            const clearBtn = node.querySelector('form [data-clear]');
             const unavailable = node.querySelector('[data-unavailable]');
             const exit = node.querySelector('[data-back]');
             const selected = () => list.querySelector('[aria-pressed=true]');
@@ -10080,13 +10294,52 @@ window.isNavMenuOpen = false;
                 unavailable.textContent = 'Jogo indisponível';
                 status(surface, surface.lastStatus);
             };
-            surface.cancelConfirmation = () => {
-                if (surface.askUnavailable) { resetUnavailable(); return true; }
-                const confirmation = node.querySelector('[data-confirm-match]');
-                if (!confirmation) return false;
-                confirmation.remove();
+            let matchConfirmation = null;
+            function closeMatchConfirmation(restoreFocus = true) {
+                const layer = node.querySelector('[data-match-confirmation]');
+                if (!layer) return false;
+                const returnTo = matchConfirmation?.button;
+                matchConfirmation = null;
+                layer.remove();
+                if (restoreFocus && returnTo?.isConnected) focus(returnTo);
                 return true;
+            }
+            function openMatchConfirmation(match, button) {
+                closeMatchConfirmation(false);
+                matchConfirmation = { match, button };
+                const layer = document.createElement('div');
+                layer.className = 'doorpi-social-confirm';
+                layer.dataset.matchConfirmation = '';
+                layer.setAttribute('role', 'alertdialog');
+                layer.setAttribute('aria-modal', 'true');
+                layer.innerHTML = '<section class="doorpi-social-confirm-box">' +
+                    '<h3>Confirmar vínculo com o IGDB?</h3>' +
+                    '<p><strong data-confirm-local></strong> será vinculado a <strong data-confirm-name></strong> <span data-confirm-meta></span>.</p>' +
+                    '<p class="doorpi-social-warning">O ID do IGDB é definitivo: depois de confirmado, ele não pode ser alterado. Se não for o jogo certo, cancele e escolha outro resultado.</p>' +
+                    '<div class="doorpi-social-actions"><button type="button" data-confirm-cancel>Cancelar</button>' +
+                    '<button type="button" class="doorpi-social-primary" data-confirm-ok>Vincular definitivamente</button></div></section>';
+                layer.querySelector('[data-confirm-local]').textContent = surface.games[surface.index]?.name || 'Este jogo';
+                layer.querySelector('[data-confirm-name]').textContent = match.name || '';
+                const meta = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
+                layer.querySelector('[data-confirm-meta]').textContent = meta ? '(' + meta + ')' : '';
+                layer.querySelector('[data-confirm-cancel]').onclick = () => closeMatchConfirmation();
+                layer.querySelector('[data-confirm-ok]').onclick = () => {
+                    if (surface.busy) return;
+                    layer.querySelectorAll('button').forEach(item => { item.disabled = true; });
+                    surface.busy = true;
+                    status(surface, 'Salvando correspondência…');
+                    send('catalogApply', { review: surface.review, index: surface.index, id: match.id });
+                };
+                node.append(layer);
+                focus(layer.querySelector('[data-confirm-cancel]'));
+            }
+            surface.cancelConfirmation = () => {
+                if (matchConfirmation) { closeMatchConfirmation(); return true; }
+                if (surface.askUnavailable) { resetUnavailable(); return true; }
+                return false;
             };
+            surface.closeMatchConfirmation = closeMatchConfirmation;
+            surface.openMatchConfirmation = openMatchConfirmation;
             if (unavailable) {
                 unavailable.onblur = resetUnavailable;
                 unavailable.onclick = () => {
@@ -10110,7 +10363,7 @@ window.isNavMenuOpen = false;
                 if (surface.busy) return;
                 resetUnavailable();
                 if (unavailable) unavailable.hidden = false;
-                submit.disabled = queryField.disabled = false;
+                submit.disabled = clearBtn.disabled = queryField.disabled = false;
                 surface.index = index;
                 surface.request = next();
                 node.querySelector('[data-game]').textContent = surface.games[index].name;
@@ -10144,7 +10397,7 @@ window.isNavMenuOpen = false;
                     else {
                         if (unavailable) unavailable.hidden = true;
                         queryField.value = '';
-                        submit.disabled = queryField.disabled = true;
+                        submit.disabled = clearBtn.disabled = queryField.disabled = true;
                         node.querySelector('[data-game]').textContent = '';
                         node.querySelector('[data-matches]').replaceChildren();
                         status(surface, 'Nenhum jogo neste filtro.');
@@ -10156,6 +10409,11 @@ window.isNavMenuOpen = false;
             node.querySelector('form').onsubmit = event => {
                 event.preventDefault();
                 if (surface.index >= 0) search(surface.index, node.querySelector('[data-query]').value.trim());
+            };
+            clearBtn.onclick = () => {
+                if (surface.busy || queryField.disabled) return;
+                queryField.value = '';
+                focus(queryField);
             };
             exit.onclick = () => { if (!surface.busy) back(); };
             surface.refresh = () => {
@@ -10180,10 +10438,12 @@ window.isNavMenuOpen = false;
                     if (list.contains(el)) return el.click();
                     if (el === filter && selected()) return focus(queryField);
                     if (el === queryField) return focus(submit);
+                    if (el === submit && !clearBtn.disabled) return focus(clearBtn);
                     if (el === exit) return focus(right);
                     return;
                 }
                 if (key === 'ArrowLeft') {
+                    if (el === clearBtn) return focus(submit);
                     if (el === submit) return focus(queryField);
                     if (el === unavailable) return focus(exit);
                     if (el !== exit && el !== filter && !list.contains(el)) return focus(left);
@@ -10196,10 +10456,37 @@ window.isNavMenuOpen = false;
                 }
                 if (el === filter || list.contains(el))
                     return vertical([...(filter.parentElement.hidden ? [] : [filter]), ...games, exit], down);
-                vertical([el === submit ? submit : queryField, ...matches(), right], down);
+                vertical([el === submit ? submit : el === clearBtn ? clearBtn : queryField, ...matches(), right], down);
             };
             renderGames();
             focus(list.firstElementChild || node.querySelector('[data-back]'));
+        }
+        const conflictOpen = () => !!(
+            window.DoorpiProfileSync?.isOpen?.() ||
+            document.querySelector('.profile-sync-overlay') ||
+            window.isDoorpiUpdatePromptOpen?.()
+        );
+        function processCatalogMessage(data) {
+            if (data?.type === 'catalogOpen') {
+                reviewOpen(data);
+                return;
+            }
+            const surface = open(_esc(data.title), '<p></p><div class="doorpi-social-actions">' +
+                (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>', false, catalogIcon);
+            surface.review = data.review;
+            surface.node.querySelector('p').textContent = data.detail;
+            surface.node.querySelector('[data-back]').onclick = () => close();
+            const confirm = surface.node.querySelector('[data-confirm]');
+            if (confirm) {
+                confirm.onclick = () => send('catalogApply', { review: surface.review });
+                focus(surface.node.querySelector('[data-back]'));
+            }
+        }
+        function resumePendingCatalog() {
+            const data = pendingCatalog;
+            if (!data || conflictOpen()) return;
+            pendingCatalog = null;
+            processCatalogMessage(data);
         }
         window.chrome?.webview?.addEventListener('message', event => {
             let data = event.data;
@@ -10207,21 +10494,22 @@ window.isNavMenuOpen = false;
             // A revisão do catálogo IGDB também usa este painel em Release.
             if (!socialEnabled && (data?.type === 'socialStatus' || data?.type === 'socialResult')) return;
             if (data?.type === 'currentUserUpdated' && data.currentUserId !== active()?.profileId) {
+                pendingCatalog = null;
                 while (active()) close(false);
                 return;
             }
-            if (data?.type === 'catalogOpen') { reviewOpen(data); return; }
-            if (data?.type === 'catalogNotice') {
-                const surface = open(_esc(data.title), '<p></p><div class="doorpi-social-actions">' +
-                    (data.confirm ? '<button data-confirm>Confirmar</button>' : '') + '<button data-back>Voltar</button></div>', false, catalogIcon);
-                surface.review = data.review;
-                surface.node.querySelector('p').textContent = data.detail;
-                surface.node.querySelector('[data-back]').onclick = () => close();
-                const confirm = surface.node.querySelector('[data-confirm]');
-                if (confirm) {
-                    confirm.onclick = () => send('catalogApply', { review: surface.review });
-                    focus(surface.node.querySelector('[data-back]'));
-                }
+            if (data?.type === 'catalogPendingSnapshot') {
+                window.dispatchEvent(new CustomEvent('doorpi:catalog-pending-snapshot', { detail: data }));
+                return;
+            }
+            if (data?.type === 'catalogClosed' && pendingCatalog?.review === data.review) {
+                pendingCatalog = null;
+                return;
+            }
+            if (data?.type === 'catalogOpen' || data?.type === 'catalogNotice') {
+                // O conflito da nuvem e a revisão do IGDB nunca disputam o foco.
+                if (conflictOpen()) { pendingCatalog = data; return; }
+                processCatalogMessage(data);
                 return;
             }
             const surface = active();
@@ -10288,30 +10576,31 @@ window.isNavMenuOpen = false;
                     detail.textContent = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                     text.append(title, detail);
                     button.append(text);
-                    const confirmation = document.createElement('small');
-                    confirmation.dataset.confirmMatch = '';
-                    confirmation.textContent = 'Confirmar vínculo definitivo';
-                    button.onblur = () => confirmation.remove();
                     button.onclick = () => {
                         if (surface.busy) return;
-                        if (!surface.replacing && !confirmation.isConnected) {
-                            button.focus();
-                            text.append(confirmation);
-                            focus(button);
-                            return;
-                        }
-                        confirmation.remove();
+                        if (!surface.replacing) { surface.openMatchConfirmation?.(match, button); return; }
                         surface.busy = true;
                         status(surface, 'Salvando correspondência…');
                         send('catalogApply', { review: surface.review, index: surface.index, id: match.id });
                     };
                     list.append(button);
                 }
+            } else if (data?.type === 'catalogPlaytimeReduced' && surface.playtimeRepair && data.request === surface.request) {
+                surface.busy = false;
+                surface.setControlsDisabled?.(false);
+                if (!data.ok) {
+                    status(surface, data.error || 'Não foi possível ajustar o tempo registrado.');
+                    return;
+                }
+                close(false);
             } else if (data?.type === 'catalogSaved' && data.review === surface.review && data.index === surface.index) {
                 surface.busy = false;
+                surface.closeMatchConfirmation?.(false);
                 if (data.error) { status(surface, data.error); return; }
                 surface.resolved.add(data.index);
-                if (surface.resolved.size === surface.games.length) {
+                if (Number.isInteger(data.alsoResolved) && data.alsoResolved >= 0)
+                    surface.resolved.add(data.alsoResolved);
+                if (surface.resolved.size >= surface.games.length) {
                     close();
                     if (active()) requestStatus(active());
                 } else {
@@ -10324,7 +10613,8 @@ window.isNavMenuOpen = false;
             const surface = active();
             if (!surface) return;
             const target = document.activeElement;
-            if (!surface.node.contains(target)) { focus(focusables(surface)[0]); return; }
+            const scope = surface.node.querySelector('[data-match-confirmation]') || surface.node;
+            if (!scope.contains(target)) { focus(scope.querySelector('button,input')); return; }
             if (input(target)) {
                 if (controller) keyboard(target);
                 else if (target.form) target.form.requestSubmit();
@@ -10341,10 +10631,22 @@ window.isNavMenuOpen = false;
         }
         window.addEventListener('keydown', event => {
             const surface = active();
-            if (!surface || window._vkbIsOpen) return;
+            if (!surface || window._vkbIsOpen || conflictOpen()) return;
             if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) back(); return; }
             const direction = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key];
             if (!direction && event.key !== 'Tab' && event.key !== 'Enter') return;
+            const confirmation = surface.node.querySelector('[data-match-confirmation]');
+            if (confirmation && (direction || event.key === 'Tab')) {
+                const buttons = [...confirmation.querySelectorAll('button:not(:disabled)')];
+                if (!buttons.length) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                const index = Math.max(0, buttons.indexOf(document.activeElement));
+                const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ||
+                    (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
+                focus(buttons[(index + step + buttons.length) % buttons.length]);
+                return;
+            }
             if (surface.moveReview && direction) {
                 event.stopImmediatePropagation();
                 if (input(event.target) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
@@ -10368,10 +10670,119 @@ window.isNavMenuOpen = false;
             }
             focus(nodes[(Math.max(-1,nodes.indexOf(document.activeElement)) + (direction || (event.shiftKey ? -1 : 1)) + nodes.length) % nodes.length]);
         }, true);
+        function openPlaytimeRepair(games, preselectedKey = '') {
+            const items = Array.isArray(games) ? games.filter(g => Number(g?.minutes) >= 1) : [];
+            if (!items.length) return;
+            if (active()?.playtimeRepair) close(false);
+            const fmt = mins => {
+                const m = Math.max(0, Math.round(Number(mins) || 0));
+                const h = Math.floor(m / 60), rem = m % 60;
+                return h > 0 ? `${h}h ${String(rem).padStart(2, '0')}min` : `${rem} min`;
+            };
+            const surface = open('Corrigir horas corrompidas',
+                '<p>Reduza o tempo registrado de um jogo afetado por duplicação de histórico. Só é permitido informar um valor menor que o atual.</p>' +
+                '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos com horas</h3><div data-games></div></div>' +
+                '<div class="doorpi-social-fields"><h3 data-game></h3><p data-current-hours></p>' +
+                '<form><label>Horas corretas<input data-hours inputmode="numeric" maxlength="5" required></label>' +
+                '<label>Minutos (0 a 59)<input data-minutes inputmode="numeric" maxlength="2" required></label>' +
+                '<button class="doorpi-social-primary" type="submit">Aplicar redução</button></form>' +
+                '<p role="status" aria-live="polite"></p></div></div>' +
+                '<div class="doorpi-social-actions"><button data-back>Cancelar</button></div>', true, catalogIcon);
+            surface.playtimeRepair = true;
+            const node = surface.node;
+            const list = node.querySelector('[data-games]');
+            const hoursInput = node.querySelector('[data-hours]');
+            const minutesInput = node.querySelector('[data-minutes]');
+            const submit = node.querySelector('form button[type=submit]');
+            const cancelBtn = node.querySelector('[data-back]');
+            let selectedIndex = Math.max(0, items.findIndex(g => `${g.isHistory ? 'h' : 'g'}:${g.targetId}` === preselectedKey));
+
+            surface.setControlsDisabled = disabled => {
+                hoursInput.disabled = minutesInput.disabled = submit.disabled = cancelBtn.disabled = disabled;
+                list.querySelectorAll('button').forEach(b => { b.disabled = disabled; });
+            };
+
+            const selectGame = idx => {
+                selectedIndex = idx;
+                const current = items[idx];
+                const total = Math.max(0, Number(current.minutes) || 0);
+                node.querySelector('[data-game]').textContent = current.name;
+                node.querySelector('[data-current-hours]').textContent = 'Registrado atualmente: ' + fmt(total);
+                hoursInput.value = String(Math.max(0, Math.floor((total - 1) / 60)));
+                minutesInput.value = String(Math.max(0, (total - 1) % 60));
+                list.querySelectorAll('button').forEach((btn, i) => btn.setAttribute('aria-pressed', String(i === idx)));
+                status(surface, '');
+            };
+
+            items.forEach((item, idx) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.textContent = `${item.name} · ${fmt(item.minutes)}`;
+                btn.setAttribute('aria-pressed', String(idx === selectedIndex));
+                btn.onclick = () => {
+                    if (surface.busy) return;
+                    selectGame(idx);
+                    focus(hoursInput);
+                };
+                list.append(btn);
+            });
+
+            node.querySelector('form').onsubmit = event => {
+                event.preventDefault();
+                if (surface.busy) return;
+                const current = items[selectedIndex];
+                const h = Number(hoursInput.value.trim());
+                const m = Number(minutesInput.value.trim());
+                if (!Number.isInteger(h) || h < 0 || !Number.isInteger(m) || m < 0 || m > 59) {
+                    status(surface, 'Informe horas inteiras e minutos entre 0 e 59.');
+                    return;
+                }
+                const newMinutes = h * 60 + m;
+                if (newMinutes >= Number(current.minutes)) {
+                    status(surface, 'Informe um tempo menor que ' + fmt(current.minutes) + '.');
+                    return;
+                }
+                surface.busy = true;
+                surface.request = next();
+                surface.setControlsDisabled(true);
+                status(surface, 'Salvando ajuste…');
+                send('catalogReducePlaytime', {
+                    request: surface.request,
+                    targetId: current.targetId,
+                    isHistory: !!current.isHistory,
+                    newMinutes
+                });
+            };
+            cancelBtn.onclick = () => { if (!surface.busy) close(false); };
+            surface.moveReview = key => {
+                if (surface.busy) return;
+                const el = document.activeElement;
+                const gameBtns = [...list.children];
+                const activeGameBtn = list.querySelector('[aria-pressed=true]') || gameBtns[0];
+                const rightCol = [hoursInput, minutesInput, submit, cancelBtn];
+                const step = (arr, down) => {
+                    const i = arr.indexOf(el);
+                    if (i >= 0) focus(arr[Math.max(0, Math.min(arr.length - 1, i + (down ? 1 : -1)))]);
+                };
+                if (key === 'ArrowRight') {
+                    if (list.contains(el)) { el.click(); return; }
+                } else if (key === 'ArrowLeft') {
+                    if (rightCol.includes(el) && el !== cancelBtn) { focus(activeGameBtn); return; }
+                    if (el === cancelBtn) { focus(activeGameBtn); return; }
+                } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+                    const down = key === 'ArrowDown';
+                    if (list.contains(el)) step([...gameBtns, cancelBtn], down);
+                    else if (el === cancelBtn && !down) focus(submit);
+                    else step(rightCol, down);
+                }
+            };
+            selectGame(selectedIndex);
+            focus(list.children[selectedIndex] || hoursInput);
+        }
         function retro() {
             if (!active()) openRetroAccount({ open, close, show, focus, send, next, socialEnabled });
         }
-        return { show, retro, isOpen: () => !!active(), activate, back };
+        return { show, retro, openPlaytimeRepair, isOpen: () => !!active(), activate, back, resumePendingCatalog };
     })();
     window.DoorpiSocialUi = socialUi;
 
@@ -13665,7 +14076,7 @@ window.isNavMenuOpen = false;
 
         if (_isLazyCat()) return _navLibraryContent(key);
 
-        if (CATS[_catIdx]?.id === 'profile' && _profileSubView === 'gaming' && _navigateSteamAchievements(key,repeat)) return true;
+        if (CATS[_catIdx]?.id === 'profile' && (_profileSubView === 'gaming' || _profileSubView === 'catalog') && _navigateSteamAchievements(key,repeat)) return true;
         if (CATS[_catIdx]?.id === 'profile' && (key==='Escape' || key==='Backspace') && _returnToProfileCard()) return true;
         if (CATS[_catIdx]?.id === 'profile' && _profileSubView !== 'history') {
             const active = _contentItems[_contentIdx];
@@ -14292,6 +14703,7 @@ window.isNavMenuOpen = false;
         if (data.type === 'profileSyncDataApplied') {
             const profileId = data.profileId;
             if (_sameId(profileId, window._doorpiCurrentUserId || _menuDataUserId)) {
+                window._invalidateCatalogPendingView?.(profileId);
                 // Retain the current subview, search, scroll and controller selection.
                 if (window.isNavMenuOpen) _reloadSyncedHistory(profileId);
             }
