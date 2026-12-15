@@ -1,51 +1,57 @@
 {
     "schemaVersion":  1,
     "channel":  "beta",
-    "manifestVersion":  1797230178965,
-    "publishedAt":  "2026-12-14T06:38:30.5816866Z",
-    "expiresAt":  "2026-12-28T06:38:30.5816866Z",
+    "manifestVersion":  1797347881949,
+    "publishedAt":  "2026-12-15T15:20:35.3948033Z",
+    "expiresAt":  "2026-12-29T15:20:35.3948033Z",
     "minimumSupportedManifestVersion":  1,
     "doorpi":  {
-                   "version":  "0.12.1",
-                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.1/doorpi-0.12.1.doorpiupdate.zip",
-                   "sha256":  "cd087250122fe1266cdffd9d2d785c6501f150746435ad092dac9bab698be671",
-                   "sizeBytes":  138765912,
+                   "version":  "0.12.2",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.2/doorpi-0.12.2.doorpiupdate.zip",
+                   "sha256":  "5f2f6967f5487e7ba7cdc364ead2c2c9a040128da64628f8b78af2680870200b",
+                   "sizeBytes":  138804692,
                    "minUpdaterVersion":  "0.1.3",
                    "forceUpdate":  false,
                    "allowRollback":  false
                },
     "updater":  {
                     "version":  "0.1.3",
-                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.1/updater-0.1.3.doorpiupdate.zip",
-                    "sha256":  "9723cad1a38bc5b8bf643c1b1102238c868001d31b5407c6f39342d9fc3f4c73",
-                    "sizeBytes":  71344863,
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.2/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "618070586f07ebfd4d5145a0d716e5f5f95be21db81b1ad0ea33b6f35d77f5a2",
+                    "sizeBytes":  71344889,
                     "forceUpdate":  false,
                     "allowRollback":  false
                 },
     "changelog":  [
                       {
-                          "version":  "0.12.1",
-                          "title":  "Doorpi 0.12.1",
+                          "version":  "0.12.2",
+                          "title":  "Doorpi 0.12.2",
                           "items":  [
-                                        "Importação de horas de jogos da Família Steam corrigida, inclusive quando a biblioteca retorna mais jogos que o total informado.",
-                                        "A sincronização com a conta Steam deixa de ser interrompida por jogos sem conquistas ou por falhas isoladas do serviço, preservando os dados salvos.",
-                                        "Os troféus do RetroAchievements passam a ser atualizados ao fim de cada sessão, inclusive nas sessões curtas."
+                                        "Nova aba Vínculos IGDB no perfil para identificar jogos pendentes e corrigir horas.",
+                                        "Horas de jogo infladas corrigidas com reparo único, cópia de segurança e correção também dos dados recebidos da nuvem.",
+                                        "Sincronização do Google Drive deixa de reverter horas corrigidas ou perder o ID do IGDB.",
+                                        "O botão Voltar fecha as telas de conta, sincronização e revisão do IGDB em vez de sair delas.",
+                                        "Ao adicionar um jogo que já está na biblioteca, o Doorpi informa qual é, sem anunciar uma inclusão que não ocorreu."
                                     ],
                           "locales":  {
                                           "pt-BR":  {
-                                                        "title":  "Doorpi 0.12.1",
+                                                        "title":  "Doorpi 0.12.2",
                                                         "items":  [
-                                                                      "Importação de horas de jogos da Família Steam corrigida, inclusive quando a biblioteca retorna mais jogos que o total informado.",
-                                                                      "A sincronização com a conta Steam deixa de ser interrompida por jogos sem conquistas ou por falhas isoladas do serviço, preservando os dados salvos.",
-                                                                      "Os troféus do RetroAchievements passam a ser atualizados ao fim de cada sessão, inclusive nas sessões curtas."
+                                                                      "Nova aba Vínculos IGDB no perfil para identificar jogos pendentes e corrigir horas.",
+                                                                      "Horas de jogo infladas corrigidas com reparo único, cópia de segurança e correção também dos dados recebidos da nuvem.",
+                                                                      "Sincronização do Google Drive deixa de reverter horas corrigidas ou perder o ID do IGDB.",
+                                                                      "O botão Voltar fecha as telas de conta, sincronização e revisão do IGDB em vez de sair delas.",
+                                                                      "Ao adicionar um jogo que já está na biblioteca, o Doorpi informa qual é, sem anunciar uma inclusão que não ocorreu."
                                                                   ]
                                                     },
                                           "en":  {
-                                                     "title":  "Doorpi 0.12.1",
+                                                     "title":  "Doorpi 0.12.2",
                                                      "items":  [
-                                                                   "Fixed playtime import for Steam Family games, including libraries that return more games than the reported total.",
-                                                                   "Steam account sync no longer stops on games without achievements or isolated service failures, and keeps saved data.",
-                                                                   "RetroAchievements trophies now refresh at the end of every session, including short sessions."
+                                                                   "New IGDB Links tab in the profile to identify pending games and repair hours.",
+                                                                   "Inflated playtime corrected with a one-time repair, a backup, and the same fix for data received from the cloud.",
+                                                                   "Google Drive sync no longer reverts corrected hours or drops the IGDB ID.",
+                                                                   "Back now closes account, sync and IGDB review screens instead of leaving them.",
+                                                                   "Adding a game that is already in the library now names it instead of claiming it was added."
                                                                ]
                                                  }
                                       }
@@ -54,6 +60,6 @@
     "signature":  {
                       "algorithm":  "RSA-SHA256-PKCS1",
                       "keyId":  "6b65ba1c963d49d6",
-                      "value":  "ka0QOrxXn9ITIxXZx52S8f2BrbbpxWRo+JiAzioI8l3Ci1NYj7efzf2EMkCQ33bWOLO0kRjzmeZN9LgbnunNG/Z4Vg+rccpSkv+CXfbIarPFDKyKiv+lySYNfaMxBhp8YI7+BPxzGwFqIMCmFkfoxpwZMqvVjyU8NV9mto52br1E6rLijzmeO67GBJANb7fsz2EGD0a15R3x7IXVD5TDpCWU7J45S28aFrfo/li/gDrs/LIpZd4Rss4oeKR9Kv26GRjVnIFvKIB1FB8X4pwkWhmblmwin4tLXXz0TgaICf8ncGIw1vrjFRrz1Run+zpuri9HEyuOnSAU6O1HQW2LZIdl6OhkD53uPuJYiv5seIkiEH1qZJVaOunPl1Y0sT48+orVReZ3PsMrJzm8gzXk4x1HuMyZTInj6XZ4N3WgieUXh/j/hQ/itqSsYRTQawd+/hPxnlTXljyWbFaL543qpFOL03dwx/sktG8K2lASVVKheR9ApT0pOw9cqoTF9t54"
+                      "value":  "ICbcThO/6z3jIJqBkuWD74eX6Hp2D16Ns+Uifq1P6fK6Qd1JSzuweFvo7z3vmkxN9vdN/z8VtipXXdEr6a+voSlL33eRFYmoeQCdHGaLnBdP6qwFQ8gY73NqrJydQf+i+j+UzrvsHxtU9UAlg3sehurvAC6T2rL+DWZvHCDi0rJIM3nF7Vh1bpZwyxtU7LmcZEdJNpkfzmvl2UY2d76gHZIlrWuEumR/Xe51TvaU4IRRjUXAFPIQbZbF03TZt3fgH+OOSXrpwd5ebXy/wyq0wJCqlSs0CYSM7BZuGVcnCSSBeSFnMoOwoiJm5uYIFMhAQkxbxBTw4DOnzAeeWPR3ggoGe1tio9IQ0fzsP4h/gNgnyK3h+upipsPAOZj8UF9zIjUH8iNBhEwPMhtkiSHEnO5R5yhmR1jpOp9LmobvH9pzO1AQfLPQsYqqn8dIYepl95+qcbo93WZlhfImSUoLWNH+gF5tf74QJyQoVqVx8WDnYN9L0geSKIy5zA22bUPr"
                   }
 }
