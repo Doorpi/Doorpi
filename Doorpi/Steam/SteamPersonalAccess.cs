@@ -19,6 +19,9 @@ internal sealed class SteamPersonalAccess
     }
 
     internal static SteamLinkException Invalid() => new("personalKey", "A chave pessoal não é válida. Copie a chave da Steam e tente novamente.");
+    // Used only to place the key in the user's credential vault. Never log or
+    // forward the returned value outside this process.
+    internal string ExportSecret() => _key;
     internal HttpRequestMessage Request(string method, string arguments)
     {
         if (method is not ("ISteamUser/GetPlayerSummaries/v2" or "IPlayerService/GetOwnedGames/v1" or

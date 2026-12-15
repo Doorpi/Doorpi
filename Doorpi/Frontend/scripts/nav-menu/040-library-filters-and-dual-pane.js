@@ -458,7 +458,15 @@
     function _setMenuUserContext(user, currentUserId, forceReload = false) {
         const nextUserId = _activeUserIdFromPayload(user, currentUserId);
         const changed = !!nextUserId && !_sameId(nextUserId, _menuDataUserId);
-        if (user) _menuData.user = user;
+        if (user) {
+            _menuData.user = user;
+            const socialAccount = document.querySelector('#navDoorpiSocial [data-social-account]');
+            if (socialAccount) {
+                socialAccount.textContent = user.SocialConnectionName
+                    ? 'Conectado como ' + user.SocialConnectionName
+                    : 'Sincronizar histórico de jogos';
+            }
+        }
         if (nextUserId) _menuDataUserId = nextUserId;
 
         if (!changed && !forceReload) return;

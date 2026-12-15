@@ -89,6 +89,14 @@ internal static class IgdbRanking
             .Take(12).ToList();
     }
 
+    // Escape hatch for an explicit typed search: the stored display name may be
+    // wrong (e.g. a launcher name), so the strict history guard can hide the one
+    // game the user is asking for. Platform is only a ranking hint here: catalog
+    // metadata is not reliable enough to hide a result the user asked for.
+    internal static List<IgdbGame> ReviewFallback(IEnumerable<IgdbGame> candidates, string[] queries,
+        string platform, int year) =>
+        Order(candidates, queries, platform, year).Take(12).ToList();
+
     internal static IEnumerable<IgdbGame> Order(IEnumerable<IgdbGame> candidates, IEnumerable<string> titles, string platform, int year)
     {
         var names = titles.Select(Normalize).Where(n => n.Length > 0).Distinct().ToArray();

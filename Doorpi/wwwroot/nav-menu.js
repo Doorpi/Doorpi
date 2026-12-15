@@ -1108,7 +1108,15 @@ window.isNavMenuOpen = false;
     function _setMenuUserContext(user, currentUserId, forceReload = false) {
         const nextUserId = _activeUserIdFromPayload(user, currentUserId);
         const changed = !!nextUserId && !_sameId(nextUserId, _menuDataUserId);
-        if (user) _menuData.user = user;
+        if (user) {
+            _menuData.user = user;
+            const socialAccount = document.querySelector('#navDoorpiSocial [data-social-account]');
+            if (socialAccount) {
+                socialAccount.textContent = user.SocialConnectionName
+                    ? 'Conectado como ' + user.SocialConnectionName
+                    : 'Sincronizar histórico de jogos';
+            }
+        }
         if (nextUserId) _menuDataUserId = nextUserId;
 
         if (!changed && !forceReload) return;
@@ -10315,6 +10323,7 @@ window.isNavMenuOpen = false;
                 layer.innerHTML = '<section class="doorpi-social-confirm-box">' +
                     '<h3>Confirmar vínculo com o IGDB?</h3>' +
                     '<p><strong data-confirm-local></strong> será vinculado a <strong data-confirm-name></strong> <span data-confirm-meta></span>.</p>' +
+                    '<p class="doorpi-social-warning" data-confirm-weak hidden>Este resultado não corresponde ao nome ou histórico registrado deste jogo. Use apenas se tiver certeza de que é o mesmo jogo.</p>' +
                     '<p class="doorpi-social-warning">O ID do IGDB é definitivo: depois de confirmado, ele não pode ser alterado. Se não for o jogo certo, cancele e escolha outro resultado.</p>' +
                     '<div class="doorpi-social-actions"><button type="button" data-confirm-cancel>Cancelar</button>' +
                     '<button type="button" class="doorpi-social-primary" data-confirm-ok>Vincular definitivamente</button></div></section>';
@@ -10322,6 +10331,7 @@ window.isNavMenuOpen = false;
                 layer.querySelector('[data-confirm-name]').textContent = match.name || '';
                 const meta = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                 layer.querySelector('[data-confirm-meta]').textContent = meta ? '(' + meta + ')' : '';
+                layer.querySelector('[data-confirm-weak]').hidden = !match.weak;
                 layer.querySelector('[data-confirm-cancel]').onclick = () => closeMatchConfirmation();
                 layer.querySelector('[data-confirm-ok]').onclick = () => {
                     if (surface.busy) return;
@@ -10575,6 +10585,13 @@ window.isNavMenuOpen = false;
                     const detail = document.createElement('small');
                     detail.textContent = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                     text.append(title, detail);
+                    if (match.weak) {
+                        button.classList.add('is-weak');
+                        const warning = document.createElement('small');
+                        warning.className = 'doorpi-social-weak';
+                        warning.textContent = 'Fora do histórico deste jogo - confira antes de confirmar';
+                        text.append(warning);
+                    }
                     button.append(text);
                     button.onclick = () => {
                         if (surface.busy) return;
@@ -14771,7 +14788,8 @@ window.isNavMenuOpen = false;
                     _acceptSteamPresentation(data);
                     if (!data.silent) window._refreshSteamAccountUi?.(data);
                 }
-                if (data.type === 'doorpiTrophiesChanged' && data.profileId === _steamProfileView.profileId) {
+                if (data.type === 'doorpiTrophiesChanged' &&
+                    data.profileId === (_steamProfileView.profileId || window._doorpiCurrentUserId)) {
                     postToHost?.({action:'steamProfileStatus',silent:true,openApp:Number.isInteger(_steamAchievementGame) ? _steamAchievementGame : 0});
                 }
                 if (data.type === 'retroTrophyItems') _acceptRetroTrophyItems(data);

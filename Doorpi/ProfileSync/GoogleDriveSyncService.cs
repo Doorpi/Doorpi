@@ -14,11 +14,14 @@ public sealed class GoogleDriveSyncService
     public const string RemoteProfileFileName = "doorpi-profile.json";
     public const string RemoteProfilePhotoFileName = "doorpi-profile-photo.jpg";
     public const string RemoteProfileCoverFileName = "doorpi-profile-cover.jpg";
+    public const string RemoteCredentialFileName = "doorpi-credentials.json";
+    private const int MaxCredentialFileBytes = 1_500_000;
 
     private readonly string _dataFolder;
     private readonly string _applicationName;
     private readonly GoogleOAuthClient _oauth;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _profileGates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _credentialGates = new(StringComparer.OrdinalIgnoreCase);
 
     public GoogleDriveSyncService(
         string credentialsPath,
@@ -165,6 +168,8 @@ public sealed class GoogleDriveSyncService
                 await drive.DeleteFileAsync(RemoteProfileFileName, cancellationToken).ConfigureAwait(false);
                 await drive.DeleteFileAsync(RemoteProfilePhotoFileName, cancellationToken).ConfigureAwait(false);
                 await drive.DeleteFileAsync(RemoteProfileCoverFileName, cancellationToken).ConfigureAwait(false);
+                // Never leave the credential vault behind when cloud data is deleted.
+                await drive.DeleteFileAsync(RemoteCredentialFileName, cancellationToken).ConfigureAwait(false);
             }
 
             await _oauth.DisconnectAsync(profileId, revoke: true, cancellationToken).ConfigureAwait(false);
@@ -433,6 +438,163 @@ public sealed class GoogleDriveSyncService
         catch (Exception ex)
         {
             return Failure(ex);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    // The credential vault is small and independent from the profile snapshot.
+    // It is merged per entry so a machine that never saw an account cannot
+    // overwrite it, and an explicit tombstone is the only way to remove one.
+    public async Task<CredentialSyncResult> SyncCredentialsAsync(
+        string profileId,
+        CredentialVaultV1 local,
+        CredentialVaultV1? baseline,
+        CancellationToken cancellationToken = default,
+        string? knownRemoteRevision = null)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        string id = GoogleOAuthClient.SafeProfileId(profileId);
+        SemaphoreSlim gate = _credentialGates.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            using GoogleOAuthSession? session = await RequireSessionAsync(id, cancellationToken).ConfigureAwait(false);
+            if (session == null)
+                return new CredentialSyncResult
+                {
+                    Status = SyncStatus.Disconnected,
+                    Message = "Perfil não conectado ao Google Drive.",
+                    Merged = local.Clone()
+                };
+
+            using var drive = new GoogleDriveAppDataClient(session, _applicationName);
+            List<string> duplicateIdsToClean = new();
+            CredentialVaultV1 duplicateLosers = CredentialVaultV1.Empty();
+            var duplicateConflictKeys = new HashSet<string>(StringComparer.Ordinal);
+            CredentialSyncLoopResult loop = await CredentialVaultSyncLoop.RunAsync(
+                local,
+                baseline,
+                async token =>
+                {
+                    duplicateIdsToClean.Clear();
+                    duplicateLosers = CredentialVaultV1.Empty();
+                    duplicateConflictKeys.Clear();
+
+                    IReadOnlyList<RemoteAppDataFile> files = await drive
+                        .FindAllFilesAsync(RemoteCredentialFileName, token).ConfigureAwait(false);
+                    if (files.Count == 0) return new CredentialRemoteSnapshot(CredentialVaultV1.Empty(), "");
+
+                    RemoteAppDataFile primary = files[0];
+                    if (files.Count == 1 && baseline != null &&
+                        !string.IsNullOrWhiteSpace(knownRemoteRevision) &&
+                        string.Equals(primary.Revision, knownRemoteRevision, StringComparison.Ordinal) &&
+                        string.Equals(local.ContentHash(), baseline.ContentHash(), StringComparison.Ordinal))
+                    {
+                        return new CredentialRemoteSnapshot(baseline.Clone(), primary.Revision);
+                    }
+
+                    async Task<CredentialVaultV1> ReadVaultFileAsync(RemoteAppDataFile target)
+                    {
+                        RemoteFileContent content = await drive.DownloadFileAsync(target, token).ConfigureAwait(false);
+                        if (content.Content.Length > MaxCredentialFileBytes)
+                            throw new InvalidDataException("O cofre de credenciais do Drive excede o limite permitido.");
+                        if (!string.Equals(content.File.Revision, target.Revision, StringComparison.Ordinal))
+                            throw new CredentialRemoteChangedException("O cofre de credenciais mudou durante o download.");
+                        return CredentialVaultV1.Deserialize(Encoding.UTF8.GetString(content.Content));
+                    }
+
+                    CredentialVaultV1 remoteVault = await ReadVaultFileAsync(primary).ConfigureAwait(false);
+                    for (int i = 1; i < files.Count; i++)
+                    {
+                        CredentialVaultV1 siblingVault = await ReadVaultFileAsync(files[i]).ConfigureAwait(false);
+                        CredentialMergeResult combined = CredentialVaultMerge.MergeLegacy(remoteVault, siblingVault);
+                        remoteVault = combined.Merged;
+                        foreach (string key in combined.ConflictKeys) duplicateConflictKeys.Add(key);
+                        foreach (CredentialEntryV1 loser in combined.ConflictLosers.Entries)
+                        {
+                            duplicateLosers.Entries.RemoveAll(e => string.Equals(e.Key, loser.Key, StringComparison.Ordinal));
+                            duplicateLosers.Entries.Add(loser);
+                        }
+                        if (!string.IsNullOrWhiteSpace(files[i].Id) &&
+                            !string.Equals(files[i].Id, primary.Id, StringComparison.Ordinal))
+                        {
+                            duplicateIdsToClean.Add(files[i].Id);
+                        }
+                    }
+
+                    return new CredentialRemoteSnapshot(
+                        remoteVault,
+                        primary.Revision,
+                        ForceWrite: duplicateIdsToClean.Count > 0);
+                },
+                async (vault, revision, token) =>
+                {
+                    try
+                    {
+                        RemoteAppDataFile saved = await drive.UploadFileAsync(
+                            RemoteCredentialFileName,
+                            "application/json",
+                            Encoding.UTF8.GetBytes(vault.Serialize()),
+                            expectedRevision: revision.Length == 0 ? null : revision,
+                            cancellationToken: token,
+                            requireMissing: revision.Length == 0).ConfigureAwait(false);
+                        foreach (string duplicateId in duplicateIdsToClean)
+                        {
+                            if (!string.Equals(duplicateId, saved.Id, StringComparison.Ordinal))
+                                await drive.DeleteFileByIdAsync(duplicateId, token).ConfigureAwait(false);
+                        }
+                        return saved.Revision;
+                    }
+                    catch (RemoteFileChangedException ex)
+                    {
+                        // Another machine wrote first. Observe it again and merge
+                        // on top instead of overwriting its credentials.
+                        throw new CredentialRemoteChangedException(ex.Message);
+                    }
+                },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+
+            CredentialMergeResult merge = loop.Merge;
+            CredentialVaultV1 allLosers = merge.ConflictLosers.Clone();
+            foreach (CredentialEntryV1 loser in duplicateLosers.Entries)
+            {
+                if (allLosers.Entries.All(existing => !string.Equals(existing.Key, loser.Key, StringComparison.Ordinal)))
+                    allLosers.Entries.Add(loser);
+            }
+            var allConflictKeys = merge.ConflictKeys.Union(duplicateConflictKeys, StringComparer.Ordinal).ToList();
+
+            return new CredentialSyncResult
+            {
+                Status = loop.Uploaded ? SyncStatus.Uploaded
+                    : merge.LocalNeedsUpdate ? SyncStatus.Downloaded
+                    : SyncStatus.Synced,
+                Message = loop.Uploaded ? "Credenciais enviadas ao Google Drive."
+                    : merge.LocalNeedsUpdate ? "Credenciais recebidas do Google Drive."
+                    : "Credenciais sincronizadas.",
+                Merged = merge.Merged,
+                ConflictLosers = allLosers,
+                ConflictKeys = allConflictKeys,
+                LocalNeedsUpdate = merge.LocalNeedsUpdate,
+                RemoteNeedsUpdate = merge.RemoteNeedsUpdate,
+                RemoteRevision = loop.Revision
+            };
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            SyncStatus status = Classify(ex);
+            return new CredentialSyncResult
+            {
+                Status = status,
+                Message = FailureMessage(ex, status),
+                Merged = local.Clone()
+            };
         }
         finally
         {

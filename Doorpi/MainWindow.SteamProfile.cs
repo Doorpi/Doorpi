@@ -225,6 +225,7 @@ public partial class MainWindow
                     SteamProfileStore.ChangeMode(directory, old, !standard, access, expected, Current);
                 }
                 finally { _steamImportGate.Release(); }
+                ScheduleCredentialSync(owner, delayMs: 250);
                 if (!IsCurrentSession(owner,generation)) return true;
                 if (savedOperation?.Pending == true || savedOperation?.Error == "personalKey")
                     return await TryHandleSteamProfileMessageAsync("steamImport", JsonSerializer.SerializeToElement(new { profileId = owner }));
@@ -255,6 +256,8 @@ public partial class MainWindow
                 var old = TryReadSteamSession(directory);
                 ResetSteamProfileSession();
                 SteamProfileStore.Disconnect(directory, sessionRevision);
+                PostProfileSyncMessage(new { type = "doorpiTrophiesChanged", profileId = owner });
+                ScheduleCredentialSync(owner, delayMs: 250);
                 var after = StateStorage.GetRevision(sessionPath);
                 bool revoked = old == null || !SteamLinkClient.ValidToken(old.Token) || await RevokeSteamAsync(old);
                 if (IsCurrentSession(owner, generation) && StateStorage.GetRevision(sessionPath) == after)
@@ -414,6 +417,7 @@ public partial class MainWindow
             {
                 SteamProfileStore.Disconnect(directory, sessionRevision, removeLegacy: false);
                 _steamRefreshTimer.Stop();
+                ScheduleCredentialSync(owner, delayMs: 1000, forcePull: true);
             }
             else if (operationStarted)
             {

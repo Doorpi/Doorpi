@@ -17,7 +17,7 @@ public sealed class StoragePathPolicy
     {
         "social-session.json", "retro-achievements.json", "retro-local.json", "retro-art.json", "steam-session.json", "steam-import-stage.json",
         "game-history-reconciliation.json", "local-trophy-observations.json", "profile-sync-state.json", "profile-sync-base.json", "profile-sync-pending-remote.json", "profile-sync-verification.json",
-        "profile-sync-operation.json", "steam-account.json", "steam-games.json", "steam-achievements.json", "steam-credentials.json", "steam-connection.json", "steam-sync-operation.json", "steam-refresh-queue.json", "doorpi-local-trophies.json", "local-steam-catalogs.json", "trophy-game-order.json", "local-steam-scan-v1.json", "steam-cache-recovery.json", "playtime-repair-v1.json"
+        "profile-sync-operation.json", "credential-vault.json", "credential-vault-base.json", "credential-sync-state.json", "steam-account.json", "steam-games.json", "steam-achievements.json", "steam-credentials.json", "steam-connection.json", "steam-sync-operation.json", "steam-refresh-queue.json", "doorpi-local-trophies.json", "local-steam-catalogs.json", "trophy-game-order.json", "local-steam-scan-v1.json", "steam-cache-recovery.json", "playtime-repair-v1.json"
     };
     private static readonly HashSet<string> UpdateDocuments = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -63,6 +63,10 @@ public sealed class StoragePathPolicy
             allowed |= data.Length == 1 && (DataDocuments.Contains(data[0]) || data[0].Equals("game-save-profiles.json", StringComparison.OrdinalIgnoreCase));
             allowed |= data.Length == 3 && data[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
                 (UserDocuments.Contains(data[2]) || data[2].Equals("save-intro.json", StringComparison.OrdinalIgnoreCase));
+            allowed |= data.Length == 4 && data[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
+                data[2].Equals("credential-conflicts", StringComparison.OrdinalIgnoreCase) &&
+                data[3].EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                data[3].Length > 5 && !data[3].Any(char.IsControl);
             allowed |= data.Length == 5 && data[0].Equals("users", StringComparison.OrdinalIgnoreCase) &&
                 data[2].Equals("sync-backups", StringComparison.OrdinalIgnoreCase) &&
                 new[] { "cloud-profile.json", "user.json", "games.json", "game-history.json", "media-history.json", "controls.json" }.Contains(data[4], StringComparer.OrdinalIgnoreCase);

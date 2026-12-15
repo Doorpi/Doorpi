@@ -94,5 +94,8 @@ public partial class MainWindow
     }
 
     private void PublishTrophyChange(string owner)
-        => PostProfileSyncMessage(new { type = "doorpiTrophiesChanged", profileId = owner });
+    {
+        PostProfileSyncMessage(new { type = "doorpiTrophiesChanged", profileId = owner });
+        ScheduleCredentialSync(owner);
+    }
 }

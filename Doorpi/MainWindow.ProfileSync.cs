@@ -429,6 +429,7 @@ public partial class MainWindow
                 _profileSyncConflictDeferred.TryRemove(profileId, out _);
                 await ProfileSyncService.SetConflictPromptDeferredAsync(profileId, false).ConfigureAwait(false);
                 await RunProfileSyncAsync(profileId, notifyFailure: true).ConfigureAwait(false);
+                await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
                 return true;
             }
             case "profileSyncDisconnect":
@@ -437,7 +438,25 @@ public partial class MainWindow
                 bool deleteCloud = root.TryGetProperty("deleteCloud", out JsonElement deleteElement) && deleteElement.GetBoolean();
                 await WithProfileSyncOperationAsync(profileId, async id =>
                 {
-                    ProfileSyncResult result = await ProfileSyncService.DisconnectAsync(id, deleteCloud).ConfigureAwait(false);
+                    // No credential upload may recreate the cloud vault after
+                    // the user asked to delete the cloud data.
+                    CancelScheduledCredentialSync();
+                    await _credentialSyncGate.WaitAsync().ConfigureAwait(false);
+                    ProfileSyncResult result;
+                    try
+                    {
+                        result = await ProfileSyncService.DisconnectAsync(id, deleteCloud).ConfigureAwait(false);
+                        string basePath = CredentialBasePath(id);
+                        string statePath = CredentialStatePath(id);
+                        StateStorage.WriteBatch(new Dictionary<string, string?>
+                        {
+                            [basePath] = null,
+                            [basePath + ".bak"] = null,
+                            [statePath] = null,
+                            [statePath + ".bak"] = null
+                        });
+                    }
+                    finally { _credentialSyncGate.Release(); }
                     _profileSyncConflicts.TryRemove(id, out _);
                     _profileSyncSetupImports.TryRemove(id, out _);
                     RemoveProfileSyncNotification(id, "failure");
@@ -530,6 +549,8 @@ public partial class MainWindow
                         : await ProfileSyncService.UploadProfileAsync(profileId, local.Value.Snapshot, local.Value.Photo,
                             profileCover: local.Value.Cover)
                             .ConfigureAwait(false);
+                    if (result.Status is SyncStatus.Synced or SyncStatus.Uploaded)
+                        await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
                     PostProfileSyncResult(profileId, result);
                 }
                 return;
@@ -584,6 +605,7 @@ public partial class MainWindow
             }
 
             await RunProfileSyncCoreAsync(profileId, notifyFailure: true).ConfigureAwait(false);
+            await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
         }
         finally
         {
@@ -756,6 +778,7 @@ public partial class MainWindow
         if (string.IsNullOrWhiteSpace(id) || id == "default") return;
         if (!string.Equals(id, currentUserId, StringComparison.OrdinalIgnoreCase)) return;
         ScheduleSocialSync(id);
+        ScheduleCredentialSync(id);
         if (notifyFailure) _profileSyncConflictDeferred.TryRemove(id, out _);
         else if (_profileSyncConflictDeferred.ContainsKey(id)) return;
 
@@ -818,6 +841,7 @@ public partial class MainWindow
                 if (local != null)
                     ProfileSyncEngine.MergeMissingArtwork(local.Value.Snapshot, remote.RemoteProfile);
                 await ApplyRemoteProfileAsync(profileId, remote, sourceRevisions).ConfigureAwait(false);
+                await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
                 ScheduleProfileSync(profileId);
             }
             PostProfileSyncResult(profileId, remote);
@@ -836,6 +860,8 @@ public partial class MainWindow
                     local.Value.Photo,
                     conflict?.RemoteRevision,
                     profileCover: local.Value.Cover).ConfigureAwait(false);
+            if (result.Status is SyncStatus.Synced or SyncStatus.Uploaded)
+                await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
             PostProfileSyncResult(profileId, result);
         }
     }
@@ -1679,6 +1705,7 @@ public partial class MainWindow
         if (importCloud && _profileSyncSetupImports.TryRemove(profileId, out ProfileSyncResult? remote) && remote.RemoteProfile != null)
         {
             await ApplyRemoteProfileAsync(profileId, remote).ConfigureAwait(false);
+            await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
             return;
         }
 
@@ -1689,6 +1716,8 @@ public partial class MainWindow
             local.Value.Snapshot,
             local.Value.Photo,
             profileCover: local.Value.Cover).ConfigureAwait(false);
+        if (uploaded.Status is SyncStatus.Synced or SyncStatus.Uploaded)
+            await SyncCredentialVaultAsync(profileId, forcePull: true, CancellationToken.None).ConfigureAwait(false);
         PostProfileSyncResult(profileId, uploaded);
     }
 }

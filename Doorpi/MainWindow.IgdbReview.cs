@@ -320,6 +320,7 @@ public partial class MainWindow
         string query = GetStr(message, "query").Trim();
         string status = "";
         List<IgdbGame> matches = [];
+        HashSet<long> weakIds = [];
         try
         {
             var hints = await Task.Run(() => IgdbHints(game, catalog, review.Replacement != null, hintGame), search.Token);
@@ -330,12 +331,26 @@ public partial class MainWindow
             List<IgdbGame> Filter(List<IgdbGame> rows) => IgdbRanking.Review(rows, titles, hints.Titles,
                 game.CatalogTitle, hints.Platform, hints.Year, game.TotalPlaytimeMinutes > 0 && review.Replacement == null, effectiveGame.IsEmulated);
             bool found = matches.Count > 0;
-            matches = Filter(matches);
+            var candidates = matches.ToList();
+            matches = Filter(candidates);
             if (matches.Count == 0 && titles.Length >= 1 && IgdbRanking.AlternateNumber(titles[0]) is { } alternate)
             {
                 var more = await IgdbGamesAsync(alternate, search.Token, review: true);
                 found |= more.Count > 0;
+                candidates.AddRange(more);
                 matches = Filter(more);
+            }
+            if (candidates.Count > 0 && (query.Length > 0 || matches.Count == 0))
+            {
+                // O que o usuário digitou manda, e a revisão nunca termina em
+                // lista vazia quando o IGDB respondeu: o nome registrado do
+                // jogo (ex.: "YARC Launcher" para o YARG) não pode esconder
+                // resultados. A plataforma apenas ordena, pois os metadados do
+                // catálogo não são confiáveis o bastante para excluir.
+                var strictIds = matches.Select(item => item.Id).ToHashSet();
+                matches = IgdbRanking.ReviewFallback(candidates, titles, hints.Platform, hints.Year);
+                weakIds = matches.Where(item => !strictIds.Contains(item.Id))
+                    .Select(item => item.Id).ToHashSet();
             }
             if (matches.Count == 0) status = found
                 ? "Nenhum resultado compatível com o histórico deste jogo. Confira o título e a plataforma."
@@ -363,7 +378,8 @@ public partial class MainWindow
                 name = candidate.Name,
                 year = candidate.Year,
                 platforms = candidate.Platforms,
-                cover = IgdbImage(candidate.Cover, "cover_big")
+                cover = IgdbImage(candidate.Cover, "cover_big"),
+                weak = weakIds.Contains(candidate.Id)
             })
         });
     }

@@ -1,3 +1,4 @@
+using System.IO;
 using Doorpi.ProfileSync;
 using Doorpi.Storage;
 
@@ -79,6 +80,7 @@ Check(checkpoint?.RemoteVersions == "observed-versions" && checkpoint.Stamp == s
     "successful apply commits the Drive checkpoint for the resulting SQLite revisions");
 StateStorage.WriteAllText(controlsA, "{\"profiles\":[{\"id\":\"changed\"}]}");
 Check(checkpoint!.Stamp != store.SourceStamp(), "a subsequent local edit invalidates the Drive checkpoint");
+CredentialVaultTests.Run();
 Console.WriteLine("Database test root: " + root);
 
 static void Check(bool condition, string description)

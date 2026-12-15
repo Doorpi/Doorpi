@@ -59,17 +59,42 @@ public partial class MainWindow
             }
             if (profilePath != null) PersistSocialConnection(profilePath,owner,generation,profileRevision,display);
         });
-        if (state == null || profilePath != null) PublishTrophyChange(owner);
+        if (state == null || profilePath != null)
+        {
+            PublishTrophyChange(owner);
+            ScheduleCredentialSync(owner, delayMs: 250);
+        }
     }
 
     private async Task<SocialState> RenewSocialState(Uri api,string path,SocialState state,string owner,long generation,CancellationToken token)
     {
         if (state.Session.Expires > DateTimeOffset.UtcNow.AddMinutes(1)) return state;
-        var revision = StateStorage.GetRevision(path);
-        var renewed = await SocialSignIn.RenewAsync(SocialClient,api,state.Session.Refresh,token);
+        string attemptedRefresh = state.Session.Refresh;
+        SocialSession renewed;
+        try
+        {
+            renewed = await SocialSignIn.RenewAsync(SocialClient,api,attemptedRefresh,token);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            // Another machine may have rotated the refresh token and saved the new
+            // session to the cloud vault. Pull the latest vault before expiring locally.
+            await SyncCredentialVaultAsync(owner, forcePull: true, token);
+            if (!IsCurrentSession(owner, generation)) throw new OperationCanceledException(token);
+            SocialState? pulled = ReadSocialState(path, api);
+            if (pulled == null || string.Equals(pulled.Session.Refresh, attemptedRefresh, StringComparison.Ordinal))
+                throw;
+            if (pulled.Session.Expires > DateTimeOffset.UtcNow.AddMinutes(1)) return pulled;
+            state = pulled;
+            renewed = await SocialSignIn.RenewAsync(SocialClient, api, state.Session.Refresh, token);
+        }
         if (string.IsNullOrWhiteSpace(renewed.Refresh)) throw new InvalidDataException("Renovação incompleta.");
+        var revision = StateStorage.GetRevision(path);
         state = state with {Session = renewed};
         CommitSocialState(path,revision,state,owner,generation);
+        // A renewed refresh token rotates: publish the new session to the
+        // vault so another machine does not keep a token that no longer works.
+        ScheduleCredentialSync(owner, delayMs: 250);
         return state;
     }
 
@@ -159,7 +184,20 @@ public partial class MainWindow
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
-            CommitSocialState(path,revision,null,owner,generation);
+            string failedAccess = state.Session.Access;
+            string failedRefresh = state.Session.Refresh;
+            await SyncCredentialVaultAsync(owner, forcePull: true, op.Token);
+            if (!IsCurrentSession(owner, generation)) return;
+            SocialState? pulled = ReadSocialState(path, api);
+            if (pulled != null &&
+                (!string.Equals(pulled.Session.Refresh, failedRefresh, StringComparison.Ordinal) ||
+                 !string.Equals(pulled.Session.Access, failedAccess, StringComparison.Ordinal)))
+            {
+                ScheduleSocialSync(owner, 1200, verifyConnection);
+                return;
+            }
+            CommitSocialState(path, StateStorage.GetRevision(path), null, owner, generation,
+                profilePath, StateStorage.GetRevision(profilePath), "");
         }
         catch (OperationCanceledException) when (IsCurrentSession(owner,generation)) { ScheduleSocialSync(owner,60000); }
         finally { _socialSignIn = null; }

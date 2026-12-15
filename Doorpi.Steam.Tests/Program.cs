@@ -512,6 +512,40 @@ Check(ProfileSyncEngine.MergeThreeWay(missingLocalIgdb, missingLocalIgdb, confir
     ProfileSyncEngine.MergeLegacy(missingLocalIgdb, confirmedRemoteIgdb).MergedProfile.Games.Single().IgdbId == 2671,
     "Remote confirmed IGDB identity was wiped when local IgdbId was zero.");
 await Reject<InvalidDataException>(() => Task.Run(() => SteamProfileStore.Validate(new SteamProfileData { SteamId = id, Games = new() { new() { AppId = 1, PlaytimeMinutes = -1 } } })), "Negative remote playtime was accepted");
+
+{
+    string syncedDir = Path.Combine(root, "Data", "users", "synced-steam");
+    const string personalHex = "0123456789abcdef0123456789abcdef";
+    string[] syncedPaths =
+    {
+        SteamProfileStore.SessionPath(syncedDir),
+        SteamProfileStore.PersonalPath(syncedDir),
+        Path.Combine(syncedDir, "steam-connection.json")
+    };
+    SteamProfileStore.ApplySynced(syncedDir, id, key, personalHex, removeSession: false, removePersonal: false,
+        StateStorage.ReadRevisions(syncedPaths), personalMode: false);
+    var stdSession = SteamProfileStore.ReadSession(syncedDir);
+    Check(stdSession != null && stdSession.SteamId == id && stdSession.Token == key && stdSession.Personal == false,
+        "ApplySynced must respect explicit Standard mode when both token and saved personal key exist");
+    Check(SteamPersonalAccess.Read(syncedDir).ExportSecret() == personalHex && SteamProfileStore.PersonalAccount(syncedDir) == id,
+        "ApplySynced must re-protect the synced personal key with local DPAPI");
+
+    SteamProfileStore.ApplySynced(syncedDir, id, sessionToken: null, personalKey: personalHex, removeSession: false, removePersonal: false,
+        StateStorage.ReadRevisions(syncedPaths), personalMode: false);
+    var personalOnlySession = SteamProfileStore.ReadSession(syncedDir);
+    Check(personalOnlySession != null && personalOnlySession.Token == "" && personalOnlySession.Personal == true,
+        "Personal-only synced Steam credential must enable Personal mode even without a browser session token");
+
+    SteamProfileStore.Disconnect(syncedDir, StateStorage.GetRevision(SteamProfileStore.SessionPath(syncedDir)), removeLegacy: false);
+    Check(SteamProfileStore.HasExpiredSessionMarker(syncedDir) && !SteamProfileStore.HasSession(syncedDir),
+        "Token expiry Disconnect(removeLegacy:false) must leave the dormant expiry marker instead of looking like an explicit unlink");
+
+    SteamProfileStore.Disconnect(syncedDir, StateStorage.GetRevision(SteamProfileStore.SessionPath(syncedDir)), removeLegacy: true);
+    Check(!SteamProfileStore.HasExpiredSessionMarker(syncedDir) && !SteamProfileStore.HasSession(syncedDir) &&
+          !StateStorage.Exists(SteamProfileStore.PersonalPath(syncedDir)),
+        "Explicit Disconnect(removeLegacy:true) must remove session, expiry marker and personal key");
+}
+
 Check(StateStorage.CheckIntegrity() == "ok", "Steam writes violated SQLite integrity");
 Console.WriteLine($"PASS: {checks} Steam integration checks; HTTP fixtures, no live account used.");
 

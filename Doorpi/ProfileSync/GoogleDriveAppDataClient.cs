@@ -22,21 +22,37 @@ public sealed class GoogleDriveAppDataClient : IDisposable
         });
     }
 
-    public async Task<RemoteAppDataFile?> FindFileAsync(
+    public async Task<IReadOnlyList<RemoteAppDataFile>> FindAllFilesAsync(
         string name,
         CancellationToken cancellationToken = default)
     {
         var request = _drive.Files.List();
         request.Spaces = "appDataFolder";
         request.Q = $"name = '{EscapeQueryValue(name)}' and trashed = false";
-        request.Fields = $"files({FileFields})";
-        request.PageSize = 20;
-        var response = await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
-        return (response.Files ?? Array.Empty<GoogleFile>())
+        request.Fields = $"nextPageToken,files({FileFields})";
+        request.PageSize = 50;
+        var files = new List<GoogleFile>();
+        do
+        {
+            var response = await request.ExecuteAsync(cancellationToken).ConfigureAwait(false);
+            if (response.Files != null) files.AddRange(response.Files);
+            request.PageToken = response.NextPageToken;
+        } while (!string.IsNullOrEmpty(request.PageToken));
+
+        return files
             .OrderByDescending(file => file.ModifiedTimeDateTimeOffset)
             .ThenByDescending(file => file.Version)
+            .ThenByDescending(file => file.Id, StringComparer.Ordinal)
             .Select(ToRemoteFile)
-            .FirstOrDefault();
+            .ToList();
+    }
+
+    public async Task<RemoteAppDataFile?> FindFileAsync(
+        string name,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<RemoteAppDataFile> files = await FindAllFilesAsync(name, cancellationToken).ConfigureAwait(false);
+        return files.FirstOrDefault();
     }
 
     internal async Task<Dictionary<string, RemoteAppDataFile>> FindFilesAsync(
@@ -86,9 +102,16 @@ public sealed class GoogleDriveAppDataClient : IDisposable
         string mimeType,
         ReadOnlyMemory<byte> content,
         string? expectedRevision = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool requireMissing = false)
     {
-        RemoteAppDataFile? existing = await FindFileAsync(name, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<RemoteAppDataFile> matches = await FindAllFilesAsync(name, cancellationToken).ConfigureAwait(false);
+        RemoteAppDataFile? existing = matches.FirstOrDefault();
+        if (requireMissing && matches.Count > 0)
+        {
+            throw new RemoteFileChangedException(
+                $"O arquivo remoto '{name}' foi criado por outra máquina antes da gravação.");
+        }
         if (!string.IsNullOrWhiteSpace(expectedRevision) &&
             !string.Equals(existing?.Revision, expectedRevision, StringComparison.Ordinal))
         {
@@ -127,9 +150,21 @@ public sealed class GoogleDriveAppDataClient : IDisposable
 
     public async Task DeleteFileAsync(string name, CancellationToken cancellationToken = default)
     {
-        RemoteAppDataFile? file = await FindFileAsync(name, cancellationToken).ConfigureAwait(false);
-        if (file != null)
-            await _drive.Files.Delete(file.Id).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<RemoteAppDataFile> files = await FindAllFilesAsync(name, cancellationToken).ConfigureAwait(false);
+        foreach (RemoteAppDataFile file in files)
+            await DeleteFileByIdAsync(file.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteFileByIdAsync(string fileId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(fileId)) return;
+        try
+        {
+            await _drive.Files.Delete(fileId).ExecuteAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Google.GoogleApiException ex) when (ex.HttpStatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+        }
     }
 
     public void Dispose() => _drive.Dispose();
