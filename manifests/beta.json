@@ -1,57 +1,54 @@
 {
     "schemaVersion":  1,
     "channel":  "beta",
-    "manifestVersion":  1797375378398,
-    "publishedAt":  "2026-12-15T22:58:50.0975195Z",
-    "expiresAt":  "2026-12-29T22:58:50.0975195Z",
+    "manifestVersion":  1797380070294,
+    "publishedAt":  "2026-12-16T00:16:52.1889738Z",
+    "expiresAt":  "2026-12-30T00:16:52.1889738Z",
     "minimumSupportedManifestVersion":  1,
     "doorpi":  {
-                   "version":  "0.12.3",
-                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.3/doorpi-0.12.3.doorpiupdate.zip",
-                   "sha256":  "0eb8912e13e14e38947e204b2562036e06d1469ee5857f135f732d6a81ef7146",
-                   "sizeBytes":  138834800,
+                   "version":  "0.12.4",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.4/doorpi-0.12.4.doorpiupdate.zip",
+                   "sha256":  "0b98ac917b3328d04ab78bfeb48325edf84a7bbea3b14ecc3adcf1407fe6ac58",
+                   "sizeBytes":  138834284,
                    "minUpdaterVersion":  "0.1.3",
                    "forceUpdate":  false,
                    "allowRollback":  false
                },
     "updater":  {
                     "version":  "0.1.3",
-                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.3/updater-0.1.3.doorpiupdate.zip",
-                    "sha256":  "f28b727c61e982f4c813dba45713a5ade218934c4aaa5f8949ef431ed82a07b8",
-                    "sizeBytes":  71344995,
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.12.4/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "356ad19ff0f9b35ebca6c27cccd978a6749e55b1b263cf9df7fe762b6fe5a28e",
+                    "sizeBytes":  71344963,
                     "forceUpdate":  false,
                     "allowRollback":  false
                 },
     "changelog":  [
                       {
-                          "version":  "0.12.3",
-                          "title":  "Doorpi 0.12.3",
+                          "version":  "0.12.4",
+                          "title":  "Doorpi 0.12.4",
                           "items":  [
-                                        "Credenciais de RetroAchievements, Steam e Doorpi Social acompanham o perfil pelo Google Drive, protegidas localmente em cada PC.",
-                                        "Desvincular uma conta em um computador remove a credencial nos outros, e conflitos do cofre ficam em backup em vez de se perder.",
-                                        "Sessão do Doorpi Social renovada em outra máquina deixa de derrubar o login neste PC.",
-                                        "Revisão do IGDB exibe resultados fora do histórico do jogo com aviso antes da confirmação.",
-                                        "Excluir um perfil remove também os dados locais dele no disco."
+                                        "Pesquisa do IGDB passa a testar variações do título, como Guitar Hero 3 e Guitar Hero III, já na primeira busca.",
+                                        "Lista de resultados do IGDB ajustada: nomes longos são truncados sem estourar o layout.",
+                                        "Caixa de confirmação do vínculo IGDB reorganizada, com menos avisos repetidos.",
+                                        "Backspace apaga e Espaço insere espaço ao digitar nos campos de texto do menu, sem fechar ou acionar opções."
                                     ],
                           "locales":  {
                                           "pt-BR":  {
-                                                        "title":  "Doorpi 0.12.3",
+                                                        "title":  "Doorpi 0.12.4",
                                                         "items":  [
-                                                                      "Credenciais de RetroAchievements, Steam e Doorpi Social acompanham o perfil pelo Google Drive, protegidas localmente em cada PC.",
-                                                                      "Desvincular uma conta em um computador remove a credencial nos outros, e conflitos do cofre ficam em backup em vez de se perder.",
-                                                                      "Sessão do Doorpi Social renovada em outra máquina deixa de derrubar o login neste PC.",
-                                                                      "Revisão do IGDB exibe resultados fora do histórico do jogo com aviso antes da confirmação.",
-                                                                      "Excluir um perfil remove também os dados locais dele no disco."
+                                                                      "Pesquisa do IGDB passa a testar variações do título, como Guitar Hero 3 e Guitar Hero III, já na primeira busca.",
+                                                                      "Lista de resultados do IGDB ajustada: nomes longos são truncados sem estourar o layout.",
+                                                                      "Caixa de confirmação do vínculo IGDB reorganizada, com menos avisos repetidos.",
+                                                                      "Backspace apaga e Espaço insere espaço ao digitar nos campos de texto do menu, sem fechar ou acionar opções."
                                                                   ]
                                                     },
                                           "en":  {
-                                                     "title":  "Doorpi 0.12.3",
+                                                     "title":  "Doorpi 0.12.4",
                                                      "items":  [
-                                                                   "RetroAchievements, Steam and Doorpi Social credentials now travel with the profile through Google Drive, protected locally on each PC.",
-                                                                   "Unlinking an account on one computer removes the credential on the others, and vault conflicts are backed up instead of lost.",
-                                                                   "A Doorpi Social session renewed on another machine no longer invalidates the login on this PC.",
-                                                                   "IGDB review shows results outside the game\u0027s history with a warning before confirmation.",
-                                                                   "Deleting a profile now also removes its local data from disk."
+                                                                   "IGDB search now tries title variations, such as Guitar Hero 3 and Guitar Hero III, on the first search.",
+                                                                   "IGDB result list layout fixed: long names truncate instead of overflowing.",
+                                                                   "IGDB link confirmation box reorganized with fewer repeated warnings.",
+                                                                   "Backspace deletes and Space inserts a space while typing in menu text fields, without closing or activating entries."
                                                                ]
                                                  }
                                       }
@@ -60,6 +57,6 @@
     "signature":  {
                       "algorithm":  "RSA-SHA256-PKCS1",
                       "keyId":  "6b65ba1c963d49d6",
-                      "value":  "CSXki8JcMsSkv5aSb4eT4HCTFOxZ5x4HMyQLX9L1viHp/dnVML46cQWbAgQHF3JvClR8RWmiHQqivivkx6qQa6DWGItGDjqrbykPnDBROft++7hlbrVA67/TMPt25esyf5F6B5j2x+XoL+pAa7lVHU/INRHom2zr/MCOfQBIfjpfwj9N0J50BjnMhWM2x6iyTmySVJ+rgLei4LrHDfRl1GkJuw+k6rke6LSi0QNgKg5R9dtQ2l8HR3xURYCUc5qeHTWdMjHSgjDixNmOjSnlt093NCqVJ0cb+8KNBST8ROJcfDiiY9UvKtxXJgnVJl57/9X+JEmkE6OcyLsrvsOYNOoDhAFERVgXbiPdKHr3l7+V7NNfGffH2O/vlpLGxpaIgRhiyPJXX3bu1SWAfMGOoD/Ae1tocbpyeQWUJHh/CCmM6lZSNpc057KD1BKz7xFsOSv5955Exlz53OxZzHe9GgPv0gCjqDzly5vrc/lWLbsrNqavK9JirNxYHcAaEa0q"
+                      "value":  "O/Sn7rahCk9yXEnVesjB6ygFZ4W+2MXkEF0UN2agafOZ46+KfLd62vDqZ2TQsHkUFLBgEzhR/dExJw5wBllhlFDTwkAwaPoNf6XFyjxJruS5nhO51AaFBGUv6klyeLVrftbRFa5+uW9Uf0wpC9gqpS0ll1xULs/4wdVVqbKRdvr0ZYpmb9tTCS1Ri6YPyHXrqt886wv4MWSVWLqMsBwt7EdW9vtJarhzu87HfF9GPQHGXGaUoiL0zG5YsBng+isobntWO8ceXiM0kGEYLmJBboP9+uuhW+7GgfUQ3K8oEB/HUab78kzuPbegPJqAHQhHfEGJILidUcVrQi8Leqb44bhcqURp+62asKaq3GTdlxoNPgWxBVDdjMq/dJweU6f6okCwMBTqferJLHizn2F9Q+oQiQt69VFaO+bSmE7C15+QMTFQSSQZE7suAb26UvoRXzZzvZ6+HRO/DPKyLNIQHObdDobK8A9qxvUJv0vbI0pNaioNfMnRGh4ldc4IIPFT"
                   }
 }
