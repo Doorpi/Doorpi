@@ -264,7 +264,10 @@ document.addEventListener('keydown', e => {
     // O NavMenu bloqueia o teclado, a menos que as popups que abriram dele estejam no topo
     if (window.isNavMenuOpen && !isCtxMenuOpen && !isEditModalOpen &&
         !document.querySelector('.profile-photo-picker-overlay, .artwork-wizard-overlay')) {
-        if (e.key === 'Escape' || e.key === 'Backspace') {
+        // Digitar num campo de texto não é navegar: Backspace apaga e Espaço
+        // insere espaço em vez de fechar/acionar o menu.
+        const textInput = e.target?.matches?.('input:not([type=range]), textarea');
+        if (e.key === 'Escape' || (e.key === 'Backspace' && !textInput)) {
             e.preventDefault();
             e.stopImmediatePropagation();
             if (window.requestDoorpiBackAction?.()) return;
@@ -334,7 +337,8 @@ document.addEventListener('keydown', e => {
     }
 
     if (e.key === ' ' || e.key === 'Spacebar') {
-        if (!isModalOpen && !isCtxMenuOpen && !isEditModalOpen &&
+        const textInput = e.target?.matches?.('input:not([type=range]), textarea');
+        if (!textInput && !isModalOpen && !isCtxMenuOpen && !isEditModalOpen &&
             !document.querySelector('.profile-photo-picker-overlay, .artwork-wizard-overlay')) {
             e.preventDefault(); triggerContextMenu(); return;
         }

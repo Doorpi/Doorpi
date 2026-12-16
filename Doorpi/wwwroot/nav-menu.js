@@ -10274,8 +10274,8 @@ window.isNavMenuOpen = false;
             const introCopy = data.replacing
                 ? 'Confirme o mesmo jogo para usar este executável. O ID do IGDB já vinculado não muda.'
                 : data.context === 'addition'
-                    ? 'Selecione o jogo correspondente. Ao confirmar, o nome oficial e as artes do IGDB substituem os dados provisórios, e o ID do IGDB não pode ser alterado depois.'
-                    : 'Escolha o resultado correto do IGDB. Ao confirmar, o ID é gravado no jogo e não pode ser alterado depois. Se nenhum resultado servir, marque o jogo como indisponível.';
+                    ? 'Selecione o jogo. Ao confirmar, o nome e as artes oficiais do IGDB substituem os provisórios. O ID do IGDB não pode ser alterado depois.'
+                    : 'Escolha o resultado do IGDB. O ID confirmado não pode ser alterado depois. Se nenhum servir, marque o jogo como indisponível.';
             const surface = open(data.replacing ? 'Confirmar o jogo' : 'Identificar jogos',
                 '<p>' + introCopy + '</p>' +
                 '<div class="doorpi-social-review"><div class="doorpi-review-library"><h3>Jogos</h3><label>Filtrar jogos<input data-filter></label><div data-games></div></div>' +
@@ -10323,15 +10323,13 @@ window.isNavMenuOpen = false;
                 layer.innerHTML = '<section class="doorpi-social-confirm-box">' +
                     '<h3>Confirmar vínculo com o IGDB?</h3>' +
                     '<p><strong data-confirm-local></strong> será vinculado a <strong data-confirm-name></strong> <span data-confirm-meta></span>.</p>' +
-                    '<p class="doorpi-social-warning" data-confirm-weak hidden>Este resultado não corresponde ao nome ou histórico registrado deste jogo. Use apenas se tiver certeza de que é o mesmo jogo.</p>' +
-                    '<p class="doorpi-social-warning">O ID do IGDB é definitivo: depois de confirmado, ele não pode ser alterado. Se não for o jogo certo, cancele e escolha outro resultado.</p>' +
+                    '<p class="doorpi-social-warning">O ID do IGDB é definitivo e não pode ser alterado. Se não for o jogo certo, cancele.</p>' +
                     '<div class="doorpi-social-actions"><button type="button" data-confirm-cancel>Cancelar</button>' +
                     '<button type="button" class="doorpi-social-primary" data-confirm-ok>Vincular definitivamente</button></div></section>';
                 layer.querySelector('[data-confirm-local]').textContent = surface.games[surface.index]?.name || 'Este jogo';
                 layer.querySelector('[data-confirm-name]').textContent = match.name || '';
                 const meta = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                 layer.querySelector('[data-confirm-meta]').textContent = meta ? '(' + meta + ')' : '';
-                layer.querySelector('[data-confirm-weak]').hidden = !match.weak;
                 layer.querySelector('[data-confirm-cancel]').onclick = () => closeMatchConfirmation();
                 layer.querySelector('[data-confirm-ok]').onclick = () => {
                     if (surface.busy) return;
@@ -10585,13 +10583,6 @@ window.isNavMenuOpen = false;
                     const detail = document.createElement('small');
                     detail.textContent = [match.year || '', ...(match.platforms || []), 'IGDB ' + match.id].filter(Boolean).join(' · ');
                     text.append(title, detail);
-                    if (match.weak) {
-                        button.classList.add('is-weak');
-                        const warning = document.createElement('small');
-                        warning.className = 'doorpi-social-weak';
-                        warning.textContent = 'Fora do histórico deste jogo - confira antes de confirmar';
-                        text.append(warning);
-                    }
                     button.append(text);
                     button.onclick = () => {
                         if (surface.busy) return;
