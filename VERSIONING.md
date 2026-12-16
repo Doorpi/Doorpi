@@ -25,12 +25,15 @@ Uma correção altera apenas `CORRECAO`. Uma grande mudança altera `MUDANCA` e 
 
 ## Como classificar
 
-- Nova integração, novo fluxo, nova tela ou mudança que o usuário percebe: `MUDANCA`.
+- Nova integração, novo fluxo, nova tela ou mudança estrutural: `MUDANCA`. A integração com o IGDB, por exemplo, foi uma grande mudança.
+- Ajuste no comportamento que já existe, mesmo quando melhora bastante o resultado (formato de pesquisa, layout, textos, ordem): `CORRECAO`.
 - Correção sem nova capacidade: `CORRECAO`.
 - Refatoração interna sem mudança de comportamento: pode entrar em uma correção ou não gerar release.
 - Alteração apenas de documentação ou testes: não exige release.
 
 Na dúvida, pergunte se o usuário precisa saber ou fazer algo diferente. Se sim, é uma grande mudança. Se não, é uma correção.
+
+A área tocada não define a classificação: mexer na pesquisa do IGDB é uma correção, enquanto integrar o IGDB foi uma grande mudança.
 
 ## Regras de release
 
