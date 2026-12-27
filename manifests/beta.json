@@ -1,0 +1,65 @@
+{
+    "schemaVersion":  1,
+    "channel":  "beta",
+    "manifestVersion":  1798357732197,
+    "publishedAt":  "2026-12-27T07:51:13.4064714Z",
+    "expiresAt":  "2027-01-10T07:51:13.4064714Z",
+    "minimumSupportedManifestVersion":  1,
+    "doorpi":  {
+                   "version":  "0.14.4",
+                   "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.14.4/doorpi-0.14.4.doorpiupdate.zip",
+                   "sha256":  "1701b9fcc2425e57929058262dcba5f4cbd6167749ae383c54421b39c1ec546d",
+                   "sizeBytes":  143163971,
+                   "minUpdaterVersion":  "0.1.3",
+                   "forceUpdate":  false,
+                   "allowRollback":  false
+               },
+    "updater":  {
+                    "version":  "0.1.3",
+                    "downloadUrl":  "https://github.com/Doorpi/Doorpi/releases/download/v0.14.4/updater-0.1.3.doorpiupdate.zip",
+                    "sha256":  "f5641c77743de70cb38dc8392ded6a6a00e5031ed2ae5173ee981b4e012b4978",
+                    "sizeBytes":  71345022,
+                    "forceUpdate":  false,
+                    "allowRollback":  false
+                },
+    "changelog":  [
+                      {
+                          "version":  "0.14.4",
+                          "title":  "Doorpi 0.14.4",
+                          "items":  [
+                                        "A Home exibe prévia da comunidade, notas, capturas e backlog do jogo em destaque, com atualização em segundo plano.",
+                                        "O Social TV e a galeria da Home reproduzem vídeos do jogo pelo controle, com barra de progresso e comandos de reprodução.",
+                                        "O editor de controles apresenta mapa visual do Xbox e regras de perfil revisadas.",
+                                        "Navegação, painel rápido, sobreposições e tema Noturno receberam ajustes de leitura e foco em telas de TV.",
+                                        "Registro de desempenho opcional para diagnóstico de abertura e navegação, ativado por marcador junto ao executável."
+                                    ],
+                          "locales":  {
+                                          "pt-BR":  {
+                                                        "title":  "Doorpi 0.14.4",
+                                                        "items":  [
+                                                                      "A Home exibe prévia da comunidade, notas, capturas e backlog do jogo em destaque, com atualização em segundo plano.",
+                                                                      "O Social TV e a galeria da Home reproduzem vídeos do jogo pelo controle, com barra de progresso e comandos de reprodução.",
+                                                                      "O editor de controles apresenta mapa visual do Xbox e regras de perfil revisadas.",
+                                                                      "Navegação, painel rápido, sobreposições e tema Noturno receberam ajustes de leitura e foco em telas de TV.",
+                                                                      "Registro de desempenho opcional para diagnóstico de abertura e navegação, ativado por marcador junto ao executável."
+                                                                  ]
+                                                    },
+                                          "en":  {
+                                                     "title":  "Doorpi 0.14.4",
+                                                     "items":  [
+                                                                   "Home shows community preview, ratings, captures and backlog for the featured game, updated in the background.",
+                                                                   "Social TV and the Home gallery play game videos with controller commands and a progress bar.",
+                                                                   "The control editor adds a visual Xbox map and revised profile rules.",
+                                                                   "Navigation, Quick Panel, overlays and the Noturno theme received readability and focus adjustments for TV screens.",
+                                                                   "Optional performance trace for startup and navigation diagnostics, enabled by a marker beside the executable."
+                                                               ]
+                                                 }
+                                      }
+                      }
+                  ],
+    "signature":  {
+                      "algorithm":  "RSA-SHA256-PKCS1",
+                      "keyId":  "6b65ba1c963d49d6",
+                      "value":  "Odi7urE7xa9zKiArMngbLpIS1cuA3T7HAnD4qh0Wo1miIe/qaE7lIb2E4g1JulccwAiLbjTbMymZsT6o2geNnODmiJAAjJqA4KoiBEMZKpnEmgStf8g6/oTisaxlMNRZR5dBox6cyfGW9lxsnoXWOLRB+FNlK8CGyIG4UP5igQAnxOxLS8pybIEy87dCYfdOnyYkt3WznNPHHby8xBy49WxiHuRScJxws4o71IHGW2g/4nEj7z4W+/lK7nlfV1AjCAEbC4D+/Os0rRH2a/nmQD2qTHwNySdzl8WsrZSfQbiiGHfFhyapkhGr6OkP9rFIBHAhj7+H09lQ5EZYWYeK8LVaww+FXgOhzBkOTJTllIOc8Lxvq5Zqiw38REePo8QLiaz9ZrVH32nDInLBrG6iudAcVCvv4xEpyyxF3ud0lkXBvTNwUAxZYwcKdTHzMs3n0k2Ov05IuU9YNRH/Iqs+ekqcWQu5blNj12h+nOL6HOqkvN2DEUJtI8qA26dR6lWO"
+                  }
+}
