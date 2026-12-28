@@ -1,57 +1,57 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798403731912,
-  "publishedAt": "2026-12-27T20:37:47.5727106Z",
-  "expiresAt": "2027-01-10T20:37:47.5727106Z",
+  "manifestVersion": 1798455998588,
+  "publishedAt": "2026-12-28T11:08:34.7084593Z",
+  "expiresAt": "2027-01-11T11:08:34.7084593Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.14.5",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.14.5/doorpi-0.14.5.doorpiupdate.zip",
-    "sha256": "08d98434c33304c877ab9644a62c9bf99a95d848ec9a76c1a96e3f94dfbe9ea3",
-    "sizeBytes": 145903199,
+    "version": "0.14.6",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.14.6/doorpi-0.14.6.doorpiupdate.zip",
+    "sha256": "7ed5875e18d217365a0d13ba792ac9bb82a5c7bb942f1b4b57cc198cb8da5d06",
+    "sizeBytes": 145496288,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.14.5/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "7ac0db330ed98b98e31e7e10958fe3386ae5b6169d8c4b96dc88c4efc22ada0d",
-    "sizeBytes": 73573395,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.14.6/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "d7852877e547e1ba3eadcb3d66f6d2453c30feba42fdaa412defad6893713905",
+    "sizeBytes": 73511810,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.14.5",
-      "title": "Doorpi 0.14.5",
+      "version": "0.14.6",
+      "title": "Doorpi 0.14.6",
       "items": [
-        "Configure atalhos no mapa do controle e ajuste o tempo de pressão e o intervalo de repetição.",
-        "Entre na Conta Doorpi pelo PC ou autorize a entrada por QR Code.",
-        "Vincule seu perfil atual e sincronize apenas as alterações no backup privado, mesmo sem acesso ao Social.",
-        "Solicite acesso ao Social pelo PC e acompanhe a fila e o prazo para tentar novamente.",
-        "Revise o histórico antes de compartilhar partidas com o Social."
+        "Entre no Doorpi Social em tela cheia durante a configuração do console. Use o nome e a foto do Social como ponto de partida para seu perfil.",
+        "Solicite acesso ao beta fechado pelo PC. O Doorpi avisa quando o acesso é liberado, sem exigir uma nova sincronização.",
+        "Crie ou edite seu perfil no Social TV. Altere o nome, confira quando poderá trocar o @ e acompanhe o envio da foto após o recorte.",
+        "A sessão de cada PC se renova com o uso online e expira após 90 dias de inatividade. Você pode revogar o dispositivo a qualquer momento.",
+        "Em Jogando agora, seus seguidores podem ver quando você joga um dos títulos que escolheu compartilhar com o Social."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.14.5",
+          "title": "Doorpi 0.14.6",
           "items": [
-            "Configure atalhos no mapa do controle e ajuste o tempo de pressão e o intervalo de repetição.",
-            "Entre na Conta Doorpi pelo PC ou autorize a entrada por QR Code.",
-            "Vincule seu perfil atual e sincronize apenas as alterações no backup privado, mesmo sem acesso ao Social.",
-            "Solicite acesso ao Social pelo PC e acompanhe a fila e o prazo para tentar novamente.",
-            "Revise o histórico antes de compartilhar partidas com o Social."
+            "Entre no Doorpi Social em tela cheia durante a configuração do console. Use o nome e a foto do Social como ponto de partida para seu perfil.",
+            "Solicite acesso ao beta fechado pelo PC. O Doorpi avisa quando o acesso é liberado, sem exigir uma nova sincronização.",
+            "Crie ou edite seu perfil no Social TV. Altere o nome, confira quando poderá trocar o @ e acompanhe o envio da foto após o recorte.",
+            "A sessão de cada PC se renova com o uso online e expira após 90 dias de inatividade. Você pode revogar o dispositivo a qualquer momento.",
+            "Em Jogando agora, seus seguidores podem ver quando você joga um dos títulos que escolheu compartilhar com o Social."
           ]
         },
         "en": {
-          "title": "Doorpi 0.14.5",
+          "title": "Doorpi 0.14.6",
           "items": [
-            "Map shortcuts on the controller diagram and adjust the long-press duration and repeat interval.",
-            "Sign in to your Doorpi account on your PC or approve sign-in with a QR code.",
-            "Link your existing profile and sync only changes to your private backup, even without Social access.",
-            "Request Social access on your PC and check the waitlist and when you can try again.",
-            "Review your history before sharing play sessions with Social."
+            "Sign in to Doorpi Social in full screen during console setup. Use your Social name and photo as a starting point for your profile.",
+            "Request closed beta access on your PC. Doorpi lets you know when you’re approved without requiring another sync.",
+            "Create or edit your profile in Social TV. Change your display name, check when you can change your @username and track your photo upload after cropping.",
+            "Each PC’s session renews as you use Doorpi online and expires after 90 days of inactivity. You can revoke the device at any time.",
+            "Playing Now lets your followers see when you play a game you’ve chosen to share with Social."
           ]
         }
       }
@@ -60,6 +60,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "P5pQ3qfweLkk8F8xA/sYXgOTA71ulEXlZEQIkodFHJOiH9euog5wkCg8tbjds/oEbdUtM8Hk2GM/BUS8lZUPXk6GGFNZm0rl99NmLYlYTLOXkqR4UNej1ljV9OrTbcNwBtd4TLDCO1KKvm6oF7S9xDL1ZA/Ez/Nplbs9YP81fkjF1HfIZxottXwkVKkpPQ9S8A1Vtg+ZyMbKVO870qwXq7VS0J+eQvxbV/ePVFmnKv7RAoshdzpYG9VCXmcnjYK/spcMoydMhsgnt0hU3hsSSop69N6Tyj0HiYgEk6oFPXtDAUqRQJQ2ggC8CF2gyckWjoq0qjXzRSaUyD7pyOoij+wh9mbw4c6gOodJMV7pSVPOWu8S5szRG0Pm3Wskj8cvaRWSqoNPARkOTHm5MqT//2jzpvULSqU2HdnsW0AfPaQWw/OSSdXJv4cIAk+FymMeg8NL2XR+vJndzge/CoNtFLuSn7/mJEGucNhwRkDPE8ePRI8YEeEG8tXuWZboun+T"
+    "value": "BbufLEZPXTBoX7dvbzERdz7OL2QfmJDX8BmnYDosxNJ/ncHpy06iSMmzT9u8AgYmJhmnm+z0bit1Gy8WoD7rHiGdwDgo8YbXfNQ5o4MG8dXn39I3cCY7ase6XDm/wP0NVguzeL7FHV2hWU2BzWSIfMq/dcPs+hCwT5HDzs/MwJUwQSOUTxick6RrWXDt4G8K+M8C9/pzf0m3uFfQseeUhu84Sfbt1JwDwKKXdRVSSeqZt1VtOmg/N9xH6nD9/r3yzi1YQGQXkDc2e2LcWfiBWpuAuuI4i9Oolil5bnQ/Ev43cw4tTkcg41+aguNfz6W3yChkSrg0c3qd5TH06Qb3DDxoM2koFriqRr7+URZndurAH4MaZGklF6bXPdG6JYk+gJAp3aQWYB4C80EwLTid7fZitC8GceLVX/P83KJB+tBCnq/qzn+TDejTg/aynIVTV6ttHUZCKdWsRriQ+j8effXCOZRt0Vop2NYDwRNKWE+IXQSX/h7+ACSOFimXOsrm"
   }
 }
