@@ -1,57 +1,57 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798476036027,
-  "publishedAt": "2026-12-28T16:42:53.3724983Z",
-  "expiresAt": "2027-01-11T16:42:53.3724983Z",
+  "manifestVersion": 1798503205856,
+  "publishedAt": "2026-12-29T00:15:40.8377838Z",
+  "expiresAt": "2027-01-12T00:15:40.8377838Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.15.0",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.0/doorpi-0.15.0.doorpiupdate.zip",
-    "sha256": "6ba062bf77cfdce7e8b6f9239b8d74d98dc7d654a7f5826edc9c7c5a9a018225",
-    "sizeBytes": 145518724,
+    "version": "0.15.1",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.1/doorpi-0.15.1.doorpiupdate.zip",
+    "sha256": "eec879abeb1fd2e91cafef7981fd1b5bf1cf7fbbb4d80c6f18af827fc946dd9d",
+    "sizeBytes": 145579850,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.0/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "9f6ae3f9e140c84388b340dd9c06a19a095808c7008c7080eb4f7ec7ef6003a1",
-    "sizeBytes": 73511811,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.1/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "e6ef856a9c455e067140f793c9c15aa456cc200f734b1f309f1eeb4b0fc96118",
+    "sizeBytes": 73511815,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.15.0",
-      "title": "Doorpi 0.15.0",
+      "version": "0.15.1",
+      "title": "Doorpi 0.15.1",
       "items": [
-        "Em Configurações → Conta e Perfil, vincule seu perfil à Conta Doorpi e confira os dispositivos conectados.",
-        "Escolha o que salvar na nuvem e pause ou retome o backup em cada PC. O backup privado funciona sem acesso ao Social.",
-        "No primeiro backup, acompanhe o envio e a conferência dos dados. Se a conexão cair, retome o envio no mesmo perfil.",
-        "Vincule seus jogos ao Social em uma única tela. Escolha se a sua partida fica visível para seguidores, para todos no Social ou para ninguém.",
-        "No Social TV, acompanhe partidas em andamento e o tempo de sessão no Início e nos perfis. A lista se atualiza automaticamente."
+        "No cadastro, escolha entre usar um perfil local e entrar com o Doorpi Social. Quem já usava o Google Drive pode importar o perfil.",
+        "Se o acesso ao Social for liberado durante o uso, abra a notificação na Home para continuar. Se faltar o nome de usuário, conclua o cadastro no console.",
+        "Para quem já entrou no Social, o Doorpi transfere o backup do Drive na primeira abertura e mantém a cópia original. Se a autorização expirar, reconecte o Google pela Home.",
+        "O backup e a sincronização das horas respeitam suas preferências. Em Jogando agora, escolha entre seus seguidores, todos no Social ou apenas você.",
+        "Compare diferenças de nome, foto, capa e controles entre PCs. O cofre privado pode ser ativado separadamente em cada PC para sincronizar chaves de integração."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.15.0",
+          "title": "Doorpi 0.15.1",
           "items": [
-            "Em Configurações → Conta e Perfil, vincule seu perfil à Conta Doorpi e confira os dispositivos conectados.",
-            "Escolha o que salvar na nuvem e pause ou retome o backup em cada PC. O backup privado funciona sem acesso ao Social.",
-            "No primeiro backup, acompanhe o envio e a conferência dos dados. Se a conexão cair, retome o envio no mesmo perfil.",
-            "Vincule seus jogos ao Social em uma única tela. Escolha se a sua partida fica visível para seguidores, para todos no Social ou para ninguém.",
-            "No Social TV, acompanhe partidas em andamento e o tempo de sessão no Início e nos perfis. A lista se atualiza automaticamente."
+            "No cadastro, escolha entre usar um perfil local e entrar com o Doorpi Social. Quem já usava o Google Drive pode importar o perfil.",
+            "Se o acesso ao Social for liberado durante o uso, abra a notificação na Home para continuar. Se faltar o nome de usuário, conclua o cadastro no console.",
+            "Para quem já entrou no Social, o Doorpi transfere o backup do Drive na primeira abertura e mantém a cópia original. Se a autorização expirar, reconecte o Google pela Home.",
+            "O backup e a sincronização das horas respeitam suas preferências. Em Jogando agora, escolha entre seus seguidores, todos no Social ou apenas você.",
+            "Compare diferenças de nome, foto, capa e controles entre PCs. O cofre privado pode ser ativado separadamente em cada PC para sincronizar chaves de integração."
           ]
         },
         "en": {
-          "title": "Doorpi 0.15.0",
+          "title": "Doorpi 0.15.1",
           "items": [
-            "Link your profile to your Doorpi Account and review connected devices in Settings → Account and Profile.",
-            "Choose what to back up to the cloud and pause or resume backups on each PC. Private backups work without Social access.",
-            "Track your first upload as Doorpi sends and verifies your data. If the connection drops, resume the upload from the same profile.",
-            "Link your games to Social from one screen. Choose whether your current session is visible to followers, everyone on Social, or no one.",
-            "See live games and session timers on Home and profiles in Social TV. The list refreshes automatically."
+            "Choose a local profile or sign in with Doorpi Social during setup. Existing Google Drive users can import their profiles.",
+            "If Social access is approved while you use Doorpi, open the notification on Home to continue. If you still need a username, finish setting up your profile on the console.",
+            "If you are already signed in to Social, Doorpi transfers your Drive backup on first launch and keeps the original copy. If authorization expires, reconnect Google from Home.",
+            "Backups and playtime syncing respect your preferences. Choose who can see Now Playing. You can share with followers or everyone on Social, or keep it private.",
+            "Compare changes to your name, photo, cover and controls across PCs. Enable the private vault on each PC to sync integration keys."
           ]
         }
       }
@@ -60,6 +60,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "fPKomWwc+Ni9gj6EpjqxmrFyyItlEzmqeZtT4B2f4sG7s/0+ZgXjwiwbqWD3CyzluRd9vSigmHt8gw/hvwGFO50r7xry0PMmWnLUsvZHKkuV+KSMsqxz5Z0qzXQnLQ0OVtkMQdCCeFR/3O/fXA+skrOXHG732MgveTFl2fAe3BEBnwANFarwgHPb7KarOTzL+URj1PApaGQMzJlOojBermVHnAtNpSFT2/G9RFGdKPYXRHcqM2oEysmAtbfRz2tWa4A/7WwRjTGCSgWzJlwH9Tihn9NGny5pza+A50LXA1E4xhFwJ0LyEWQpHggx0Pr8qMPLV409R4h7RF5vbkPHNlX1AB8g4lLoXSELhBTbiomJmQwmxXOleMVj8yUTom/p2gDVXjPp9uPrxP6E5QWj8OLhcMswMR9FFYym1Zq1/IHjQs8ZcE/fK9kRA4S0NbUgNbrwx83BXD67oDiWIgXOgRvTTkfsqh5u/BtpTim3srE6r4eftDOwaQnGcdz0sO+P"
+    "value": "ZeUJT6VmN7Nul5x7fcOJtyUfaqVvBKVAAnHFfT9ATAOAaDU4eAxydrRGkYcXD4l+e4Br+n/JnNChN5nj3dNnI3VyvXkeuzZe5Zrmveb2csvfE7xhCbwh1BkNk+HB80JN6cPDFvJlbrcdKh+AYqAQT5mvOwkGL/4lnFyRczNq+JLBGnhSNoyJuSfhviMZY+0N69t6azVZ+Lp1bUxqKxbaMdNLrXCis1GW7nPblQ/CPSSgNunLmI5xKU1zLDb1VIhjnWubfqkXejYjO8PFP+PZ6n2Xdz/Wo2Y1B0v1Tz1aiuxeoREcFB307YbMzkbH5Jvjp++2i5MxM4OBDx4A6C/nUFwbUld3b66ZluHdfOvFn+GguqXN2QPJVVUGhhzMzP+Et8jSl6RZxf9oE2TUobkBxo6MdWIXtnQFbB2/WP3dFl1zYPTZY8YPH9RiQcTTyxtVVLhsodOIkGwoJjahNrOmZatLzO2/nhTm9qUAtNVVe/NdtkWSQzaNIQ3CFLQvkN4c"
   }
 }
