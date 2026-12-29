@@ -1,54 +1,54 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798511162822,
-  "publishedAt": "2026-12-29T02:29:43.5138950Z",
-  "expiresAt": "2027-01-12T02:29:43.5138950Z",
+  "manifestVersion": 1798514018855,
+  "publishedAt": "2026-12-29T03:15:50.9256195Z",
+  "expiresAt": "2027-01-12T03:15:50.9256195Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.15.2",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.2/doorpi-0.15.2.doorpiupdate.zip",
-    "sha256": "09aa3529790222c05e9af9000de1f234e4ee38ce504de60f8dddcecfef58e885",
-    "sizeBytes": 145576573,
+    "version": "0.15.3",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.3/doorpi-0.15.3.doorpiupdate.zip",
+    "sha256": "dfa2d971f00f197fbdb08a22bb4d587440e265a4b9a6446ae220de1c78a01633",
+    "sizeBytes": 145576841,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.2/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "f6fcf4985176d41ed2719fe9c642bde2f32197ec4148eb1d9035b47d910251ce",
-    "sizeBytes": 73511786,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.3/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "e8bd6ccd15ceaf1ca8c8248518ffcde7f02b83c7a9c31e96fb0e4971c59b7fce",
+    "sizeBytes": 73511790,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.15.2",
-      "title": "Doorpi 0.15.2",
+      "version": "0.15.3",
+      "title": "Doorpi 0.15.3",
       "items": [
-        "O Jogando agora e as horas compartilhadas usam os jogos deste PC mesmo quando há um backup pendente no Google Drive.",
-        "Escolha o que compartilhar na Conta Doorpi. Você pode importar o backup antigo na hora ou deixar para depois.",
-        "Já entrou no Social? Se houver um backup antigo, abra o aviso na central de notificações para importar os dados.",
-        "Para importar, escolha a conta Google do backup e autorize o acesso no navegador. O Doorpi mantém a cópia original no Drive."
+        "A prévia do backlog na Home agora aparece somente na aba Jogos e some nas demais abas.",
+        "Voltar para um jogo que continua aberto após minimizar ou trocar de aplicativo mantém a sessão e o Jogando agora.",
+        "As horas compartilhadas continuam de onde pararam em vez de reiniciar ao retomar esse jogo.",
+        "Ao fechar o jogo, a sessão e a presença são encerradas; a próxima abertura inicia uma nova contagem."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.15.2",
+          "title": "Doorpi 0.15.3",
           "items": [
-            "O Jogando agora e as horas compartilhadas usam os jogos deste PC mesmo quando há um backup pendente no Google Drive.",
-            "Escolha o que compartilhar na Conta Doorpi. Você pode importar o backup antigo na hora ou deixar para depois.",
-            "Já entrou no Social? Se houver um backup antigo, abra o aviso na central de notificações para importar os dados.",
-            "Para importar, escolha a conta Google do backup e autorize o acesso no navegador. O Doorpi mantém a cópia original no Drive."
+            "A prévia do backlog na Home agora aparece somente na aba Jogos e some nas demais abas.",
+            "Voltar para um jogo que continua aberto após minimizar ou trocar de aplicativo mantém a sessão e o Jogando agora.",
+            "As horas compartilhadas continuam de onde pararam em vez de reiniciar ao retomar esse jogo.",
+            "Ao fechar o jogo, a sessão e a presença são encerradas; a próxima abertura inicia uma nova contagem."
           ]
         },
         "en": {
-          "title": "Doorpi 0.15.2",
+          "title": "Doorpi 0.15.3",
           "items": [
-            "Now Playing and shared playtime use games on this PC even when a Google Drive backup is pending.",
-            "Choose what to share in your Doorpi account. You can import your previous backup now or later.",
-            "Already signed in to Social? If you have a previous backup, open the notification to import it.",
-            "To import, select the Google account that holds your backup and grant access in the browser. Doorpi keeps the original copy in Drive."
+            "The backlog preview on Home now appears only in the Games tab and hides on the other tabs.",
+            "Returning to a game that is still running after minimizing or switching apps keeps the session and Now Playing.",
+            "Shared playtime continues where it left off instead of restarting when you resume that game.",
+            "Closing the game ends the session and presence; the next launch starts a new count."
           ]
         }
       }
@@ -57,6 +57,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "kqj6yZGGuUCLcxJ27SQ2PXYs/8U6BJIV6JdKxlxL9bmRJm8SPTWDwiGdgJAxpf+RFNHZV61RFNIYMceyBFJIdAW0eX7fjmpGwtIuPmOxehKR2MMQnHD0CuUBgzumYYa4PLdwvEgopT1cHAPz53ewwloT6GNFVC2qymb8zY8rVZCEPsupldHIh63Uy/m2fpGMG475Bi+J0b5NZ8XAW+Odi2Mq/wrL0sXPJUFfwqus4X6NBDpSajvGo87zDYoXOMP2Yi46C0IaS6acu2iItIp99eIX7hk5GUpY6UbtR19YpF5Di907ck9y2uqcv18bjDtno+q1DL1Wyj0QBMIeXVYAHhpvKO1xOsBiq9swh4G3UBOPWGgE9Y1DKoh3LaEF4R4Ja857p3FdUQjmabTzE7Si8xAQiA8cYs4JzIHGbM+60ufDPUhBfkoOnjp4+cExOwqQ19ntuA0lTl488HpCOouGTk3hUStX1SBqusI4oD4CHZxLyhZlrsOiN0ndzRqGkbaP"
+    "value": "OP9WgwPNbbtwLlsqcm1T7mNCgcDdiTAo9gLm5Y681SZ/bdW4vUA1EnETVjAOfAp3nAaIs3d03sGJMIqoCxcAxQrr5LAwssWgYNByviyfAliRGHagR9a+rvIAJV4ksyx4dYeEIktSXswS4rkaclWyCTHcVSDp+1VUz/G4ee7Qs3AGk+s8xWMkU4fJk+Tb0WCcsuRyr0neMzGFM4ebu4qs4QPJt/QUaTJNFhOsxX7eqajiUeVInugXXnNop0c1MIv6Ij2kpmDyLRRFV+mTjFKaAGc6E93iH+oG8H2EREBanlfAaVkpb7jiKQ3Ot33uxd6aABSHJTqClho839zTvqpCJR+z4utras4i5fp+GKgX0hbeKNLWs5zMAH1hTMgveCyd8U2ds8PHjxDbpe2h8PX0gQ3AICjOUYm0Gf73TxDWxMAOTKhz7vGf8epOxTYCqilAcgmviXW30i1N0mfhbRxE4A9WTxhgomj1qMSIdPHIvW6VbloYxS6ZReXQPMs/Nssm"
   }
 }
