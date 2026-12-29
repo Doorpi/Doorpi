@@ -1,57 +1,54 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798503205856,
-  "publishedAt": "2026-12-29T00:15:40.8377838Z",
-  "expiresAt": "2027-01-12T00:15:40.8377838Z",
+  "manifestVersion": 1798511162822,
+  "publishedAt": "2026-12-29T02:29:43.5138950Z",
+  "expiresAt": "2027-01-12T02:29:43.5138950Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.15.1",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.1/doorpi-0.15.1.doorpiupdate.zip",
-    "sha256": "eec879abeb1fd2e91cafef7981fd1b5bf1cf7fbbb4d80c6f18af827fc946dd9d",
-    "sizeBytes": 145579850,
+    "version": "0.15.2",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.2/doorpi-0.15.2.doorpiupdate.zip",
+    "sha256": "09aa3529790222c05e9af9000de1f234e4ee38ce504de60f8dddcecfef58e885",
+    "sizeBytes": 145576573,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.1/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "e6ef856a9c455e067140f793c9c15aa456cc200f734b1f309f1eeb4b0fc96118",
-    "sizeBytes": 73511815,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.2/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "f6fcf4985176d41ed2719fe9c642bde2f32197ec4148eb1d9035b47d910251ce",
+    "sizeBytes": 73511786,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.15.1",
-      "title": "Doorpi 0.15.1",
+      "version": "0.15.2",
+      "title": "Doorpi 0.15.2",
       "items": [
-        "No cadastro, escolha entre usar um perfil local e entrar com o Doorpi Social. Quem já usava o Google Drive pode importar o perfil.",
-        "Se o acesso ao Social for liberado durante o uso, abra a notificação na Home para continuar. Se faltar o nome de usuário, conclua o cadastro no console.",
-        "Para quem já entrou no Social, o Doorpi transfere o backup do Drive na primeira abertura e mantém a cópia original. Se a autorização expirar, reconecte o Google pela Home.",
-        "O backup e a sincronização das horas respeitam suas preferências. Em Jogando agora, escolha entre seus seguidores, todos no Social ou apenas você.",
-        "Compare diferenças de nome, foto, capa e controles entre PCs. O cofre privado pode ser ativado separadamente em cada PC para sincronizar chaves de integração."
+        "O Jogando agora e as horas compartilhadas usam os jogos deste PC mesmo quando há um backup pendente no Google Drive.",
+        "Escolha o que compartilhar na Conta Doorpi. Você pode importar o backup antigo na hora ou deixar para depois.",
+        "Já entrou no Social? Se houver um backup antigo, abra o aviso na central de notificações para importar os dados.",
+        "Para importar, escolha a conta Google do backup e autorize o acesso no navegador. O Doorpi mantém a cópia original no Drive."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.15.1",
+          "title": "Doorpi 0.15.2",
           "items": [
-            "No cadastro, escolha entre usar um perfil local e entrar com o Doorpi Social. Quem já usava o Google Drive pode importar o perfil.",
-            "Se o acesso ao Social for liberado durante o uso, abra a notificação na Home para continuar. Se faltar o nome de usuário, conclua o cadastro no console.",
-            "Para quem já entrou no Social, o Doorpi transfere o backup do Drive na primeira abertura e mantém a cópia original. Se a autorização expirar, reconecte o Google pela Home.",
-            "O backup e a sincronização das horas respeitam suas preferências. Em Jogando agora, escolha entre seus seguidores, todos no Social ou apenas você.",
-            "Compare diferenças de nome, foto, capa e controles entre PCs. O cofre privado pode ser ativado separadamente em cada PC para sincronizar chaves de integração."
+            "O Jogando agora e as horas compartilhadas usam os jogos deste PC mesmo quando há um backup pendente no Google Drive.",
+            "Escolha o que compartilhar na Conta Doorpi. Você pode importar o backup antigo na hora ou deixar para depois.",
+            "Já entrou no Social? Se houver um backup antigo, abra o aviso na central de notificações para importar os dados.",
+            "Para importar, escolha a conta Google do backup e autorize o acesso no navegador. O Doorpi mantém a cópia original no Drive."
           ]
         },
         "en": {
-          "title": "Doorpi 0.15.1",
+          "title": "Doorpi 0.15.2",
           "items": [
-            "Choose a local profile or sign in with Doorpi Social during setup. Existing Google Drive users can import their profiles.",
-            "If Social access is approved while you use Doorpi, open the notification on Home to continue. If you still need a username, finish setting up your profile on the console.",
-            "If you are already signed in to Social, Doorpi transfers your Drive backup on first launch and keeps the original copy. If authorization expires, reconnect Google from Home.",
-            "Backups and playtime syncing respect your preferences. Choose who can see Now Playing. You can share with followers or everyone on Social, or keep it private.",
-            "Compare changes to your name, photo, cover and controls across PCs. Enable the private vault on each PC to sync integration keys."
+            "Now Playing and shared playtime use games on this PC even when a Google Drive backup is pending.",
+            "Choose what to share in your Doorpi account. You can import your previous backup now or later.",
+            "Already signed in to Social? If you have a previous backup, open the notification to import it.",
+            "To import, select the Google account that holds your backup and grant access in the browser. Doorpi keeps the original copy in Drive."
           ]
         }
       }
@@ -60,6 +57,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "ZeUJT6VmN7Nul5x7fcOJtyUfaqVvBKVAAnHFfT9ATAOAaDU4eAxydrRGkYcXD4l+e4Br+n/JnNChN5nj3dNnI3VyvXkeuzZe5Zrmveb2csvfE7xhCbwh1BkNk+HB80JN6cPDFvJlbrcdKh+AYqAQT5mvOwkGL/4lnFyRczNq+JLBGnhSNoyJuSfhviMZY+0N69t6azVZ+Lp1bUxqKxbaMdNLrXCis1GW7nPblQ/CPSSgNunLmI5xKU1zLDb1VIhjnWubfqkXejYjO8PFP+PZ6n2Xdz/Wo2Y1B0v1Tz1aiuxeoREcFB307YbMzkbH5Jvjp++2i5MxM4OBDx4A6C/nUFwbUld3b66ZluHdfOvFn+GguqXN2QPJVVUGhhzMzP+Et8jSl6RZxf9oE2TUobkBxo6MdWIXtnQFbB2/WP3dFl1zYPTZY8YPH9RiQcTTyxtVVLhsodOIkGwoJjahNrOmZatLzO2/nhTm9qUAtNVVe/NdtkWSQzaNIQ3CFLQvkN4c"
+    "value": "kqj6yZGGuUCLcxJ27SQ2PXYs/8U6BJIV6JdKxlxL9bmRJm8SPTWDwiGdgJAxpf+RFNHZV61RFNIYMceyBFJIdAW0eX7fjmpGwtIuPmOxehKR2MMQnHD0CuUBgzumYYa4PLdwvEgopT1cHAPz53ewwloT6GNFVC2qymb8zY8rVZCEPsupldHIh63Uy/m2fpGMG475Bi+J0b5NZ8XAW+Odi2Mq/wrL0sXPJUFfwqus4X6NBDpSajvGo87zDYoXOMP2Yi46C0IaS6acu2iItIp99eIX7hk5GUpY6UbtR19YpF5Di907ck9y2uqcv18bjDtno+q1DL1Wyj0QBMIeXVYAHhpvKO1xOsBiq9swh4G3UBOPWGgE9Y1DKoh3LaEF4R4Ja857p3FdUQjmabTzE7Si8xAQiA8cYs4JzIHGbM+60ufDPUhBfkoOnjp4+cExOwqQ19ntuA0lTl488HpCOouGTk3hUStX1SBqusI4oD4CHZxLyhZlrsOiN0ndzRqGkbaP"
   }
 }
