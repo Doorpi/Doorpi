@@ -1,57 +1,54 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798604378889,
-  "publishedAt": "2026-12-30T04:21:46.0293845Z",
-  "expiresAt": "2027-01-13T04:21:46.0293845Z",
+  "manifestVersion": 1798611251123,
+  "publishedAt": "2026-12-30T06:16:32.2101110Z",
+  "expiresAt": "2027-01-13T06:16:32.2101110Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.16.0",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.0/doorpi-0.16.0.doorpiupdate.zip",
-    "sha256": "a6a062264b673d9f252df55017c3dd7c78a97ca196f02b7554e92779d8f357d2",
-    "sizeBytes": 143199578,
+    "version": "0.16.1",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.1/doorpi-0.16.1.doorpiupdate.zip",
+    "sha256": "a5da215e6e05839ea195cac661b023dad732e9e180fd50d9683ebeb52a6a2056",
+    "sizeBytes": 143202877,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.0/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "d259befa1807c76d5ee3a8158b0e952969b0cd1ee5f190066f4b6b623f132186",
-    "sizeBytes": 71422045,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.1/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "96384fc8782ef4d7b2fbdee3721e5dbf659a50f6ba1b5a1d62879ea04e6b7f33",
+    "sizeBytes": 71422024,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.16.0",
-      "title": "Doorpi 0.16.0",
+      "version": "0.16.1",
+      "title": "Doorpi 0.16.1",
       "items": [
-        "A Biblioteca de Jogos ganhou as abas Instalados e Na Steam, com pesquisa e navegação por controle em cada aba.",
-        "Na aba Na Steam, os jogos da conta vinculada aparecem com capa, opção de abrir na Steam e instalação em segundo plano com progresso.",
-        "O filtro No backlog usa a lista do Social para mostrar os jogos da biblioteca Steam que estão no backlog.",
-        "A importação de troféus avisa quando está demorando e permite configurar uma chave API própria da Steam durante o processo.",
-        "A galeria da Home carrega as imagens originais do IGDB, prepara as próximas imagens e reutiliza mídia protegida já baixada."
+        "A confirmação da conexão com a Steam no navegador volta a concluir o vínculo e a carregar o perfil.",
+        "O filtro do Backlog agora abre um menu com Todos, Na biblioteca do Doorpi, Disponíveis na Steam e Fora da biblioteca, com a contagem de cada opção.",
+        "O filtro Disponíveis na Steam mostra os jogos do backlog que estão na conta Steam vinculada e ainda não estão na biblioteca do Doorpi.",
+        "O menu de filtro do Backlog informa quando a conta Steam não está vinculada, quando a biblioteca ainda não foi sincronizada e quando não foi possível lê-la."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.16.0",
+          "title": "Doorpi 0.16.1",
           "items": [
-            "A Biblioteca de Jogos ganhou as abas Instalados e Na Steam, com pesquisa e navegação por controle em cada aba.",
-            "Na aba Na Steam, os jogos da conta vinculada aparecem com capa, opção de abrir na Steam e instalação em segundo plano com progresso.",
-            "O filtro No backlog usa a lista do Social para mostrar os jogos da biblioteca Steam que estão no backlog.",
-            "A importação de troféus avisa quando está demorando e permite configurar uma chave API própria da Steam durante o processo.",
-            "A galeria da Home carrega as imagens originais do IGDB, prepara as próximas imagens e reutiliza mídia protegida já baixada."
+            "A confirmação da conexão com a Steam no navegador volta a concluir o vínculo e a carregar o perfil.",
+            "O filtro do Backlog agora abre um menu com Todos, Na biblioteca do Doorpi, Disponíveis na Steam e Fora da biblioteca, com a contagem de cada opção.",
+            "O filtro Disponíveis na Steam mostra os jogos do backlog que estão na conta Steam vinculada e ainda não estão na biblioteca do Doorpi.",
+            "O menu de filtro do Backlog informa quando a conta Steam não está vinculada, quando a biblioteca ainda não foi sincronizada e quando não foi possível lê-la."
           ]
         },
         "en": {
-          "title": "Doorpi 0.16.0",
+          "title": "Doorpi 0.16.1",
           "items": [
-            "The Games library now has Installed and On Steam tabs, with search and controller navigation in each tab.",
-            "In the On Steam tab, games from the linked account appear with cover art, an Open in Steam action and background installation with progress.",
-            "The In backlog filter uses your Social backlog to show Steam library games that are on it.",
-            "Trophy import warns when it is taking longer than expected and lets you set up your own Steam API key during the process.",
-            "The Home gallery loads original IGDB images, preloads the next images and reuses protected media already downloaded."
+            "Steam connection confirmation in the browser completes the link and loads the profile again.",
+            "The Backlog filter now opens a menu with All, In your Doorpi library, Available on Steam and Not in your library, each with its game count.",
+            "The Available on Steam filter shows backlog games in the linked Steam account that are not yet in the Doorpi library.",
+            "The Backlog filter menu reports when the Steam account is not linked, when the Steam library has not been synced and when it could not be read."
           ]
         }
       }
@@ -60,6 +57,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "cMKm2ydCoy2Zqz1gFknXoxjMTu7BL966aBlLL5CWB6KmeFki7C28KA3qUoj9Ag9w1h749+PmRKNWGWOGWJ/96UAyTijC+LS6lAQDC4arqccp6FkTw4HvLUqYm89pDGOtzvQyF4BOk6CpeeiczkEa1HPIwhlXfqj7kUS2xfPBkBQIMUk7ZIp96Sl3cQzCWzsLiFBhmIgGT+hroUV646JEg1ok3wNvoJGsfuSlHKbwUYXjNIQ55gzVgDW/HgXvjp/qTU2mF3+xUvF7hup2h6F2+HKR/WLK3jhh0fjYhvfeExYvlivZOhAAUsSK0pIHd/ExtLLW5XxSoie4hpT7El3soXGwE68rvle++1PWFYnhYxoqKy217uM/HFyCQFcBeaCYWdoxcm8UqvfHADmXdWlpGiPYtR4orpUWNrg1wF8fU7VeqeogFHP9qNqSiryGfm8G5Uxp+mR3v336lepERknXfUQOu0tvQZdrXKlwcHhYZOW6hengv8ZKWfURT+aQsmxd"
+    "value": "NAfIrfmlRD8qXWVl49c0AdiRCVlBa3pEZIw+SRCQmPQmkyXUiRmGpw54HRT6iY7R1dWmUJKQw1vTWme5Mm4s7RYV4lDXR5dGlNcEVMTlXz1n4e8Ty/31ep7/xng3ZVtWpPZPnRs6MqIc/eZ4jAs+3Wuy3iTQvMuIvK0eBid6ue7CHBKgRNvyrGqbekaVJunc21Z6o+iSGze9XwAbObIyiSMauiHlS79r9gNO6QIhMfIob+fZaL74M7JOSGYzwztuRpRceW5MLbIMdiT7VBTAjqjsbrCR8sEoJeE1ObQ3QBb1uuxlErBuqlZrQYngRzlei/zHr9PpB9iYvCf6BdgFrWmAOVm4eQ9gRxHm3NycwFOY7GrT3uqPl94yjtlAur4RsbRZjpWOzohyJKjs8v5d+qZhsf5VGIBjfT49DuaiZdYp5N8+Un70KzRUwda0LdzsYA7Uh23gao9Wg0zObdiPVdRFd/C+0p3YTkIpsCDGOTPPE+m1XBX7D1GcRTr2hl04"
   }
 }
