@@ -1,54 +1,57 @@
 {
   "schemaVersion": 1,
   "channel": "beta",
-  "manifestVersion": 1798514018855,
-  "publishedAt": "2026-12-29T03:15:50.9256195Z",
-  "expiresAt": "2027-01-12T03:15:50.9256195Z",
+  "manifestVersion": 1798604378889,
+  "publishedAt": "2026-12-30T04:21:46.0293845Z",
+  "expiresAt": "2027-01-13T04:21:46.0293845Z",
   "minimumSupportedManifestVersion": 1,
   "doorpi": {
-    "version": "0.15.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.3/doorpi-0.15.3.doorpiupdate.zip",
-    "sha256": "dfa2d971f00f197fbdb08a22bb4d587440e265a4b9a6446ae220de1c78a01633",
-    "sizeBytes": 145576841,
+    "version": "0.16.0",
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.0/doorpi-0.16.0.doorpiupdate.zip",
+    "sha256": "a6a062264b673d9f252df55017c3dd7c78a97ca196f02b7554e92779d8f357d2",
+    "sizeBytes": 143199578,
     "minUpdaterVersion": "0.1.3",
     "forceUpdate": false,
     "allowRollback": false
   },
   "updater": {
     "version": "0.1.3",
-    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.15.3/updater-0.1.3.doorpiupdate.zip",
-    "sha256": "e8bd6ccd15ceaf1ca8c8248518ffcde7f02b83c7a9c31e96fb0e4971c59b7fce",
-    "sizeBytes": 73511790,
+    "downloadUrl": "https://github.com/Doorpi/Doorpi/releases/download/v0.16.0/updater-0.1.3.doorpiupdate.zip",
+    "sha256": "d259befa1807c76d5ee3a8158b0e952969b0cd1ee5f190066f4b6b623f132186",
+    "sizeBytes": 71422045,
     "forceUpdate": false,
     "allowRollback": false
   },
   "changelog": [
     {
-      "version": "0.15.3",
-      "title": "Doorpi 0.15.3",
+      "version": "0.16.0",
+      "title": "Doorpi 0.16.0",
       "items": [
-        "A prévia do backlog na Home agora aparece somente na aba Jogos e some nas demais abas.",
-        "Voltar para um jogo que continua aberto após minimizar ou trocar de aplicativo mantém a sessão e o Jogando agora.",
-        "As horas compartilhadas continuam de onde pararam em vez de reiniciar ao retomar esse jogo.",
-        "Ao fechar o jogo, a sessão e a presença são encerradas; a próxima abertura inicia uma nova contagem."
+        "A Biblioteca de Jogos ganhou as abas Instalados e Na Steam, com pesquisa e navegação por controle em cada aba.",
+        "Na aba Na Steam, os jogos da conta vinculada aparecem com capa, opção de abrir na Steam e instalação em segundo plano com progresso.",
+        "O filtro No backlog usa a lista do Social para mostrar os jogos da biblioteca Steam que estão no backlog.",
+        "A importação de troféus avisa quando está demorando e permite configurar uma chave API própria da Steam durante o processo.",
+        "A galeria da Home carrega as imagens originais do IGDB, prepara as próximas imagens e reutiliza mídia protegida já baixada."
       ],
       "locales": {
         "pt-BR": {
-          "title": "Doorpi 0.15.3",
+          "title": "Doorpi 0.16.0",
           "items": [
-            "A prévia do backlog na Home agora aparece somente na aba Jogos e some nas demais abas.",
-            "Voltar para um jogo que continua aberto após minimizar ou trocar de aplicativo mantém a sessão e o Jogando agora.",
-            "As horas compartilhadas continuam de onde pararam em vez de reiniciar ao retomar esse jogo.",
-            "Ao fechar o jogo, a sessão e a presença são encerradas; a próxima abertura inicia uma nova contagem."
+            "A Biblioteca de Jogos ganhou as abas Instalados e Na Steam, com pesquisa e navegação por controle em cada aba.",
+            "Na aba Na Steam, os jogos da conta vinculada aparecem com capa, opção de abrir na Steam e instalação em segundo plano com progresso.",
+            "O filtro No backlog usa a lista do Social para mostrar os jogos da biblioteca Steam que estão no backlog.",
+            "A importação de troféus avisa quando está demorando e permite configurar uma chave API própria da Steam durante o processo.",
+            "A galeria da Home carrega as imagens originais do IGDB, prepara as próximas imagens e reutiliza mídia protegida já baixada."
           ]
         },
         "en": {
-          "title": "Doorpi 0.15.3",
+          "title": "Doorpi 0.16.0",
           "items": [
-            "The backlog preview on Home now appears only in the Games tab and hides on the other tabs.",
-            "Returning to a game that is still running after minimizing or switching apps keeps the session and Now Playing.",
-            "Shared playtime continues where it left off instead of restarting when you resume that game.",
-            "Closing the game ends the session and presence; the next launch starts a new count."
+            "The Games library now has Installed and On Steam tabs, with search and controller navigation in each tab.",
+            "In the On Steam tab, games from the linked account appear with cover art, an Open in Steam action and background installation with progress.",
+            "The In backlog filter uses your Social backlog to show Steam library games that are on it.",
+            "Trophy import warns when it is taking longer than expected and lets you set up your own Steam API key during the process.",
+            "The Home gallery loads original IGDB images, preloads the next images and reuses protected media already downloaded."
           ]
         }
       }
@@ -57,6 +60,6 @@
   "signature": {
     "algorithm": "RSA-SHA256-PKCS1",
     "keyId": "6b65ba1c963d49d6",
-    "value": "OP9WgwPNbbtwLlsqcm1T7mNCgcDdiTAo9gLm5Y681SZ/bdW4vUA1EnETVjAOfAp3nAaIs3d03sGJMIqoCxcAxQrr5LAwssWgYNByviyfAliRGHagR9a+rvIAJV4ksyx4dYeEIktSXswS4rkaclWyCTHcVSDp+1VUz/G4ee7Qs3AGk+s8xWMkU4fJk+Tb0WCcsuRyr0neMzGFM4ebu4qs4QPJt/QUaTJNFhOsxX7eqajiUeVInugXXnNop0c1MIv6Ij2kpmDyLRRFV+mTjFKaAGc6E93iH+oG8H2EREBanlfAaVkpb7jiKQ3Ot33uxd6aABSHJTqClho839zTvqpCJR+z4utras4i5fp+GKgX0hbeKNLWs5zMAH1hTMgveCyd8U2ds8PHjxDbpe2h8PX0gQ3AICjOUYm0Gf73TxDWxMAOTKhz7vGf8epOxTYCqilAcgmviXW30i1N0mfhbRxE4A9WTxhgomj1qMSIdPHIvW6VbloYxS6ZReXQPMs/Nssm"
+    "value": "cMKm2ydCoy2Zqz1gFknXoxjMTu7BL966aBlLL5CWB6KmeFki7C28KA3qUoj9Ag9w1h749+PmRKNWGWOGWJ/96UAyTijC+LS6lAQDC4arqccp6FkTw4HvLUqYm89pDGOtzvQyF4BOk6CpeeiczkEa1HPIwhlXfqj7kUS2xfPBkBQIMUk7ZIp96Sl3cQzCWzsLiFBhmIgGT+hroUV646JEg1ok3wNvoJGsfuSlHKbwUYXjNIQ55gzVgDW/HgXvjp/qTU2mF3+xUvF7hup2h6F2+HKR/WLK3jhh0fjYhvfeExYvlivZOhAAUsSK0pIHd/ExtLLW5XxSoie4hpT7El3soXGwE68rvle++1PWFYnhYxoqKy217uM/HFyCQFcBeaCYWdoxcm8UqvfHADmXdWlpGiPYtR4orpUWNrg1wF8fU7VeqeogFHP9qNqSiryGfm8G5Uxp+mR3v336lepERknXfUQOu0tvQZdrXKlwcHhYZOW6hengv8ZKWfURT+aQsmxd"
   }
 }
